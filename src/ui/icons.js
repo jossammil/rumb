@@ -50,5 +50,6 @@ export const icons = {
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
   locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 13h12"/>',
+  print: '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 13h10v8H7z"/>',
   save: '<path d="M5 3h11l4 4v14H4V3zM8 3v6h8M8 21v-7h8v7"/>',
 };

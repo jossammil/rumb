@@ -46,7 +46,7 @@
   --dur-fast: 120ms;
   --appbar-h: 50px;
   --statusbar-h: 28px;
-  --rail-w: 46px;
+  --toolbar-h: 38px;
   --control-h: 30px;
 }
 :root[data-size="small"] {

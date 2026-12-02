@@ -37,30 +37,44 @@
         </a>
         <button class="tag" id="brand-region" type="button" title="Change state"></button>
       </div>
-      <nav aria-label="Workspace" id="nav">
-        <button data-view="map" class="active"><i data-icon="map"></i>Map<kbd>1</kbd></button
-        ><button data-view="compare" aria-label="Compare areas"><i data-icon="chart"></i>Compare<kbd>2</kbd></button
-        ><button data-view="data"><i data-icon="data"></i>Data<kbd>3</kbd></button
-        ><button data-view="sql"><i data-icon="code"></i>SQL<kbd>4</kbd></button>
-      </nav>
+      <div id="menubar" class="menubar-wrap"></div>
       <button id="open-palette" class="palette-trigger" title="Command palette">
         <i data-icon="command"></i><span>Run a command…</span><kbd>⌘K</kbd>
       </button>
-      <div class="project-actions">
-        <button id="open-project" title="Open a project (O)"><i data-icon="folder"></i><span>Open</span></button
-        ><button id="save-project" class="save" title="Save the project (⌘S)"><i data-icon="download"></i><span>Save</span></button>
-      </div>
     </header>
+    <div class="toolbar" id="toolbar" role="toolbar" aria-label="Tools">
+      <div class="tool-group" aria-label="Project">
+        <button data-command="import" title="Import data files (I)" aria-label="Import data"><i data-icon="upload"></i></button
+        ><button id="open-project" title="Open a project (O)" aria-label="Open a project"><i data-icon="folder"></i></button
+        ><button id="save-project" class="save" title="Save the project (⌘S)" aria-label="Save the project"><i data-icon="save"></i><span>Save</span></button>
+      </div>
+      <div class="tool-group" role="group" aria-label="Map tool">
+        <button data-mode="pan" title="Pan: drag the map, clicks pick nothing" aria-label="Pan" aria-pressed="false"><i data-icon="hand"></i></button
+        ><button data-mode="identify" title="Identify: click a feature for its values" aria-label="Identify" aria-pressed="true"><i data-icon="pointer"></i></button
+        ><button data-mode="select" title="Select: click features or drag a box (Shift adds)" aria-label="Select" aria-pressed="false"><i data-icon="select"></i></button
+        ><button data-mode="measure" title="Measure distance and area (M)" aria-label="Measure" aria-pressed="false"><i data-icon="ruler"></i></button>
+      </div>
+      <div class="tool-group" aria-label="Navigate">
+        <button data-command="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><i data-icon="plus"></i></button
+        ><button data-command="zoom-out" title="Zoom out (−)" aria-label="Zoom out"><i data-icon="minus"></i></button
+        ><button data-command="zoom-full" title="Zoom to the whole region" aria-label="Zoom to the whole region"><i data-icon="globe"></i></button
+        ><button id="fit" title="Zoom to the layer (0)" aria-label="Zoom to the layer"><i data-icon="fit"></i></button
+        ><button data-command="zoom-selection" title="Zoom to the selection" aria-label="Zoom to the selection"><i data-icon="expand"></i></button
+        ><button id="find-feature" title="Find a feature (F)" aria-label="Find a feature"><i data-icon="inspect"></i></button
+        ><button data-command="locate" title="Show my location (G)" aria-label="Show my location"><i data-icon="locate"></i></button>
+      </div>
+      <div class="tool-group" aria-label="Output">
+        <button id="export-map" title="Export a PNG (E)" aria-label="Export map image"><i data-icon="photo"></i></button
+        ><button id="share-map" title="Copy a share link (U)" aria-label="Copy a share link"><i data-icon="link"></i></button
+        ><button data-command="report" title="Printable report (P)" aria-label="Printable report"><i data-icon="print"></i></button
+        ><button id="tilt" aria-label="Tilt the map" aria-pressed="false" title="Tilt the map for 3D columns (V)" hidden><i data-icon="tilt"></i></button>
+      </div>
+      <span class="tool-gap"></span>
+      <div class="tool-group" aria-label="Layout">
+        <button id="layout-menu" title="Panels and layouts" aria-label="Panels and layouts" aria-haspopup="menu" aria-expanded="false"><i data-icon="layout"></i><span>Layout</span><i data-icon="chevron-down"></i></button>
+      </div>
+    </div>
     <div class="shell-body">
-      <nav class="rail" aria-label="Tools">
-        <button data-tool="layers" title="Layers (L)"><i data-icon="layers"></i>L</button>
-        <button data-tool="style" title="Map style (S)"><i data-icon="sliders"></i>S</button>
-        <button data-tool="analyze" title="Spatial analysis (A)"><i data-icon="cluster"></i>A</button>
-        <button data-tool="find" title="Find a feature (F)"><i data-icon="inspect"></i>F</button>
-        <span class="rail-gap"></span>
-        <button data-tool="appearance" title="Appearance (T cycles themes)"><i data-icon="palette"></i>T</button>
-        <button data-tool="help" title="Keyboard shortcuts and about (?)"><i data-icon="help"></i>?</button>
-      </nav>
       <main id="workspace" class="workspace" aria-label="Workspace"></main>
     </div>
     <nav id="switcher" class="switcher" aria-label="Panels" hidden></nav>
@@ -76,11 +90,7 @@
         <div class="map-controls">
           <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)"><i data-icon="plus"></i></button
           ><button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)"><i data-icon="minus"></i></button
-          ><button id="fit" aria-label="Fit layer to map" title="Fit the layer (0)"><i data-icon="fit"></i></button
-          ><button id="find-feature" aria-label="Find a feature" title="Find a feature (F)"><i data-icon="inspect"></i></button
-          ><button id="export-map" aria-label="Export map image" title="Export a PNG (E)"><i data-icon="photo"></i></button
-          ><button id="share-map" aria-label="Copy a share link" title="Copy a share link (U)"><i data-icon="link"></i></button
-          ><button id="tilt" aria-label="Tilt the map" aria-pressed="false" title="Tilt the map for 3D columns (V)" hidden><i data-icon="tilt"></i></button>
+          ><button id="compass" aria-label="Face north and lay the map flat" title="Face north (drag with the right button to turn)" hidden><i data-icon="up"></i></button>
         </div>
         <div id="legend" aria-live="polite"></div>
         <div class="attribution">

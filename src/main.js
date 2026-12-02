@@ -12,7 +12,7 @@ import "./styles/print.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
-import { bindCommands, COMMANDS } from "./core/commands.js";
+import { bindCommands, COMMANDS, MENUS } from "./core/commands.js";
 import { featureId } from "./core/features.js";
 import { drawnIds, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
@@ -62,7 +62,9 @@ import { openHelp } from "./ui/help.js";
 import { createPalette, rankItems } from "./ui/palette.js";
 import { createStatusbar } from "./ui/statusbar.js";
 import { createDocks } from "./ui/docks.js";
-import { normalizeLayout, PANEL_IDS } from "./ui/layout-tree.js";
+import { normalizeLayout, PANEL_IDS, PANELS, PRESETS } from "./ui/layout-tree.js";
+import { openMenu } from "./ui/menu.js";
+import { createMenubar } from "./ui/menubar.js";
 import { applySettings, cycleTheme, getSettings, onSettings, openAppearance, update } from "./ui/themes.js";
 
 const VERSION = __RUMB_VERSION__;
@@ -519,7 +521,6 @@ async function start() {
     const id = state.compareLayer || state.active;
     app.compare.open(id, !restoring && id !== state.active);
     app.renderInspector();
-    markNav();
   }
 
   function leaveCompare(restoring = false) {
@@ -530,17 +531,6 @@ async function start() {
     renderAll();
     if (app.mapCamera && !restoring) app.atlas.map.jumpTo(app.mapCamera);
     app.mapCamera = null;
-    markNav();
-  }
-
-  /** The top bar's tabs say which part of the workspace is in front. */
-  function markNav() {
-    const on = (view) =>
-      view === "map" ? store.state.view === "map" : view === "compare" ? store.state.view === "compare" : app.docks.isVisible(view);
-    for (const b of document.querySelectorAll("#nav button")) {
-      b.classList.toggle("active", on(b.dataset.view));
-      b.setAttribute("aria-current", on(b.dataset.view) ? "page" : "false");
-    }
   }
 
   /**
@@ -557,7 +547,6 @@ async function start() {
       }
     } else if (!visible.has("compare") && store.state.view === "compare") leaveCompare();
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
-    markNav();
   }
 
   /**
@@ -908,6 +897,16 @@ async function start() {
       else if (additive) app.togglePick(id);
       else app.selectFeature(id);
     },
+    // The select tool's box: the focus layer's features in it (Shift adds to the selection).
+    onBox: ({ hits, additive }) => {
+      const { active, selected, picks, view } = store.state;
+      if (view === "compare") return app.notify("Pick areas for Compare one at a time, by clicking them.");
+      const before = additive ? [selected, ...picks].filter(Boolean) : [];
+      const ids = new Set([...before, ...hits.filter((h) => h.layer === active).map((h) => h.id)]);
+      app.atlas.closePopup();
+      app.selectMany(ids);
+      if (ids.size > 2000) app.notify("Selected the first 2,000 of " + number(ids.size, 0) + " features.");
+    },
     onPointer: (lngLat) => app.statusbar?.position(lngLat),
   });
   await Promise.all([
@@ -1043,6 +1042,67 @@ function focusSection(app, name) {
 function wire(app) {
   const { store } = app;
   const inMap = () => app.state.view === "map" || app.state.view === "compare";
+
+  /** Picks the map tool: "pan", "identify", "select" or "measure". */
+  function setMode(mode) {
+    if (mode === "measure") return runCommand("measure");
+    if (app.tools.active) app.tools.stop();
+    app.atlas.setMode(mode);
+    refreshTools();
+  }
+  /** The toolbar shows the map tool in use (measuring counts as one). */
+  function refreshTools() {
+    const tool = app.tools.active === "measure" ? "measure" : app.atlas.mode;
+    for (const b of document.querySelectorAll("#toolbar [data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === tool));
+  }
+  const keysOf = Object.fromEntries(SHORTCUTS.map(([id, keys]) => [id, keys.split("  or  ")[0]]));
+  /** Which menu items show a check, and whether it is on. */
+  const checks = {
+    "tool-pan": () => app.tools.active !== "measure" && app.atlas.mode === "pan",
+    "tool-identify": () => app.tools.active !== "measure" && app.atlas.mode === "identify",
+    "tool-select": () => app.tools.active !== "measure" && app.atlas.mode === "select",
+    measure: () => app.tools.active === "measure",
+    graticule: () => !!app.state.graticule,
+    tilt: () => app.atlas.tilted(),
+    "view-compare": () => app.state.view === "compare",
+  };
+  /** A menu's items for ui/menu.js, from command ids, "-" and "@panels" / "@layouts". */
+  function menuItems(list) {
+    return list.flatMap((item) => {
+      if (item === "-") return [{ separator: true }];
+      if (item === "@panels")
+        return [
+          { heading: "Panels" },
+          ...PANEL_IDS.filter((id) => id !== "map").map((id) => ({
+            label: PANELS[id].label,
+            checked: app.docks.isVisible(id),
+            action: () => (app.docks.isVisible(id) ? app.docks.hide(id) : app.docks.show(id)),
+          })),
+        ];
+      if (item === "@layouts")
+        return [
+          { heading: "Layouts" },
+          ...Object.entries(PRESETS).map(([key, p]) => ({
+            label: p.label,
+            icon: "layout",
+            keys: keysOf["layout-" + key],
+            action: () => app.docks.applyPreset(key),
+          })),
+        ];
+      const c = COMMANDS.find((x) => x.id === item);
+      return [
+        {
+          label: c.short || c.label,
+          command: c.id,
+          keys: keysOf[c.id],
+          checked: checks[c.id]?.(),
+          disabled: !commandAllowed(c.id, app.layer()),
+          action: () => Promise.resolve().then(() => runCommand(c.id)).catch(report),
+        },
+      ];
+    });
+  }
+
   const commands = bindCommands({
     palette: () => {
       // The library loads in the background so its layers can be offered.
@@ -1053,6 +1113,25 @@ function wire(app) {
     "view-compare": () => app.setView("compare"),
     "view-data": () => app.setView("data"),
     "view-sql": () => app.setView("sql"),
+    "layout-workstation": () => app.docks.applyPreset("workstation"),
+    "layout-compare": () => app.docks.applyPreset("compare"),
+    "layout-data": () => app.docks.applyPreset("data"),
+    "layout-minimal": () => app.docks.applyPreset("minimal"),
+    "tool-pan": () => setMode("pan"),
+    "tool-identify": () => setMode("identify"),
+    "tool-select": () => setMode("select"),
+    "zoom-full": () => inMap() && app.atlas.map.fitBounds(app.catalog.region.bounds, { padding: 30 }),
+    "select-all": () => {
+      app.selectMany(app.values.keys());
+      if (app.values.size > 2000) app.notify("Selected the first 2,000 of " + number(app.values.size, 0) + " features.");
+    },
+    "zoom-selection": () => {
+      const { selected, picks } = app.state;
+      const features = [...new Set([selected, ...picks])].filter(Boolean).map((id) => app.values.get(id)).filter(Boolean);
+      if (!features.length) return app.notify("Select features first: click them, or drag a box with the Select tool.");
+      app.atlas.fit({ features });
+    },
+    menubar: () => app.menubar.focus(),
     layers: () => focusSection(app, "layers"),
     style: () => focusSection(app, "style"),
     analyze: () => focusSection(app, "analyze"),
@@ -1160,7 +1239,6 @@ function wire(app) {
 
   // The palette lists commands, then layers, measures and themes; places
   // matching the query come last.
-  const keyOf = Object.fromEntries(SHORTCUTS.map(([id, keys]) => [id, keys.split("  or  ")[0]]));
   const available = {
     "filter-clear": () => !!app.state.filter,
     "filter-buffer": () => !!app.state.selected,
@@ -1176,7 +1254,7 @@ function wire(app) {
     ).map((c) => ({
       group: c.group,
       label: c.label,
-      keys: keyOf[c.id],
+      keys: keysOf[c.id],
       run: () => runCommand(c.id),
     }));
     for (const l of [...app.allLayers(), ...state.stack.map((e) => app.layerById(e.id)).filter((l) => l?.library)])
@@ -1237,8 +1315,31 @@ function wire(app) {
     return [...ranked, ...places];
   });
 
-  for (const b of document.querySelectorAll("#nav button")) on(b, "click", () => app.setView(b.dataset.view));
-  for (const b of document.querySelectorAll(".rail [data-tool]")) on(b, "click", () => runCommand(b.dataset.tool));
+  // The toolbar: commands, and the map tool (pan, identify, select, measure).
+  on("toolbar", "click", (e) => {
+    const b = e.target.closest("[data-command], [data-mode]");
+    if (!b) return;
+    Promise.resolve()
+      .then(() => (b.dataset.mode ? setMode(b.dataset.mode) : runCommand(b.dataset.command)))
+      .catch(report);
+  });
+  on("layout-menu", "click", () => openMenu($("layout-menu"), menuItems(["@panels", "-", "@layouts"]), { label: "Panels and layouts" }));
+  app.menubar = createMenubar({
+    root: $("menubar"),
+    menus: MENUS,
+    items: (id) => menuItems(MENUS.find((m) => m.id === id).items),
+  });
+  app.onTool = refreshTools;
+  // The compass shows once the map is tilted or turned, and sets it straight.
+  const compass = $("compass");
+  const turned = () => {
+    const m = app.atlas.map;
+    compass.hidden = m.getPitch() < 0.5 && Math.abs(m.getBearing()) < 0.5;
+    compass.firstElementChild?.style.setProperty("transform", "rotate(" + -m.getBearing() + "deg)");
+  };
+  app.atlas.map.on("rotate", turned);
+  app.atlas.map.on("pitch", turned);
+  on(compass, "click", () => app.atlas.map.resetNorthPitch());
   for (const id of ["open-palette", "sb-palette"]) on(id, "click", () => runCommand("palette"));
   for (const id of ["add-data", "import-data"]) on(id, "click", () => $("file-picker").click());
   on("add-layer", "click", () => openLibrary(app));

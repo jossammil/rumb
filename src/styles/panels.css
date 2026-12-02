@@ -298,8 +298,7 @@
   .appbar {
     gap: 8px;
   }
-  .appbar nav button kbd,
-  .project-actions span,
+  .toolbar button span,
   #sb-time,
   #sb-db {
     display: none;
@@ -317,17 +316,17 @@
     padding: 0 8px;
   }
   /* The region tag stays: it is how a phone changes state. */
-  .appbar nav button {
-    padding: 5px 7px;
-    font-size: 0.74rem;
-  }
-  .appbar nav svg {
+  /* The menus fold into one Menu button. */
+  .menubar {
     display: none;
   }
-  .project-actions button {
-    padding: 5px 7px;
+  .menubar-all {
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
   }
-  .rail {
+  .toolbar .tool-gap,
+  .toolbar #layout-menu {
     display: none;
   }
   .map-title {
@@ -366,9 +365,6 @@
   }
 }
 @media (max-width: 400px) {
-  .appbar nav button {
-    padding: 4px 4px;
-  }
   /* Room for the region tag at 320 px. */
   .brand {
     gap: 5px;

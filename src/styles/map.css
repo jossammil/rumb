@@ -450,3 +450,15 @@
     z-index: 4;
   }
 }
+
+/* The select tool's box (map/map.js). */
+.select-box {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+#compass svg {
+  transition: transform 0.2s;
+}

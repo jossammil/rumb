@@ -19,6 +19,7 @@ export const SCOPED_COMMANDS = new Set([
   "count-points",
   "smooth-rate",
   "access",
+  "select-all",
 ]);
 
 /** { viewOnly, reason } for a layer view (the focus layer). */
