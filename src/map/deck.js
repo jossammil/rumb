@@ -8,7 +8,7 @@
 // colored, so the legend, popups and PNG export agree with what deck draws:
 //   { kind: "hexagons", id, beforeId, data: [{ polygon, color, elevation }], extruded, opacity }
 //   { kind: "heatmap",  id, beforeId, data: [[lon, lat]], radius (px), colors: [[r, g, b]] }
-//   { kind: "arcs",     id, beforeId, data: [{ source, target, color, targetColor, width }], height, opacity, pickable }
+//   { kind: "arcs",     id, beforeId, data: [{ source, target, color, targetColor, width }], height, tilt, opacity, pickable }
 // MapLibre 6 needs @deck.gl/maplibre's overlay: @deck.gl/mapbox's reads a
 // map.transform that MapLibre 6 no longer has.
 import { MapLibreOverlay } from "@deck.gl/maplibre";
@@ -49,6 +49,8 @@ function toLayer(d) {
       getWidth: (x) => x.width ?? 1,
       // 0 draws straight lines on the ground (neighbor links); 1 is deck's arc.
       getHeight: d.height ?? 1,
+      // 90 lays the arc on the ground as a curve (flows), bending to the right of its direction.
+      getTilt: d.tilt ?? 0,
       widthUnits: "pixels",
       widthMinPixels: 0.5,
       opacity: d.opacity ?? 0.8,

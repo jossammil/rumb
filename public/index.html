@@ -86,6 +86,7 @@
           <button class="plain-btn" id="smooth-rate" hidden>Smooth a rate…</button>
           <button class="plain-btn" id="access-tool" hidden>Access to facilities…</button>
           <button class="plain-btn" id="density-tool" hidden>Density surface…</button>
+          <button class="plain-btn" id="flows-tool" hidden>Flows from a table…</button>
           <label class="checkbox" id="hatch-row" hidden
             ><input type="checkbox" id="look-hatch" />Hatch unreliable estimates</label
           >
@@ -126,12 +127,8 @@
             <div class="look-grid">
               <label for="look-color" data-look="single">Color</label
               ><input type="color" id="look-color" data-look="single" />
-              <label for="look-render" data-look="point">Draw as</label
-              ><select id="look-render" data-look="point">
-                <option value="points">Points</option>
-                <option value="hexbin">Hexagons</option>
-                <option value="heatmap">Heatmap</option>
-              </select>
+              <label for="look-render" data-look="render">Draw as</label
+              ><select id="look-render" data-look="render"></select>
               <label for="look-hex" data-look="hexbin">Hexagon size</label
               ><input type="range" id="look-hex" min="0.5" max="50" step="0.5" data-look="hexbin" />
               <label for="look-extrude" data-look="hexbin">3D columns</label

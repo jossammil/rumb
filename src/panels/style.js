@@ -20,7 +20,7 @@ import {
 import { mapColors } from "../map/basemap-style.js";
 import { classItems, renderLegend, renderOthers } from "../map/legend.js";
 import { HEX_MILES } from "../map/hexbin.js";
-import { COLUMN_HEIGHT, HEAT_RADIUS, isExtruded, pointLook, renderOf } from "../map/point-looks.js";
+import { COLUMN_HEIGHT, HEAT_RADIUS, isExtruded, lineLook, pointLook, renderOf } from "../map/point-looks.js";
 import { methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
 import { acsReliability, UNSTABLE_EVENTS } from "../stats/rates.js";
@@ -79,6 +79,8 @@ export function createStyle(app) {
     $("hatch-row").hidden = kind !== "polygon" && kind !== "mixed";
     $("access-tool").hidden = kind !== "polygon";
     $("density-tool").hidden = kind !== "point";
+    // Flows come from an imported origin–destination table.
+    $("flows-tool").hidden = !app.ws.inputs.size;
     $("look-hatch").checked = !!entry?.style?.hatch;
     renderLook(l, kind);
     $("classification").value = state.classification;
@@ -115,18 +117,29 @@ export function createStyle(app) {
     const single = !state.measure && !state.category;
     const render = renderOf(look, kind);
     // "dots": drawn as points (a point layer's own look, or a mixed layer's points).
+    const binned = render === "hexbin" || render === "heatmap";
     const shows = (w) =>
       w === "single"
-        ? single && render === "points"
+        ? single && !binned
         : w === "dots"
           ? kind === "mixed" || (kind === "point" && render === "points")
-          : w === "hexbin" || w === "heatmap"
-            ? render === w
-            : w === "columns"
-              ? render === "hexbin" && !!look.extrude
-              : w === kind || (kind === "mixed" && w !== "point");
+          : w === "render"
+            ? kind === "point" || kind === "line"
+            : w === "hexbin" || w === "heatmap"
+              ? render === w
+              : w === "columns"
+                ? render === "hexbin" && !!look.extrude
+                : w === kind || (kind === "mixed" && w !== "point");
     for (const el of document.querySelectorAll("#look [data-look]")) el.hidden = !el.dataset.look.split(" ").some(shows);
-    $("look-render").value = render;
+    // Points can be hexagons or a heatmap; lines (flows) can be arcs.
+    $("look-render").replaceChildren(
+      ...options(
+        kind === "line"
+          ? [["lines", "Lines"], ["arcs", "Arcs"]]
+          : [["points", "Points"], ["hexbin", "Hexagons"], ["heatmap", "Heatmap"]],
+        render,
+      ),
+    );
     $("look-hex").value = String(look.hexMiles ?? HEX_MILES.default);
     $("look-extrude").checked = !!look.extrude;
     $("look-height").value = String(look.height ?? COLUMN_HEIGHT.default);
@@ -279,7 +292,9 @@ export function createStyle(app) {
             );
       app.atlas.setData(e.id, features);
       // A point layer may be drawn as hexagons or a heatmap (deck.gl) instead.
-      const look = app.kindOf(l) === "point" ? pointLook(e.id, features, e.style, viewOf(l)) : null;
+      const kind = app.kindOf(l);
+      const look =
+        kind === "point" ? pointLook(e.id, features, e.style, viewOf(l)) : kind === "line" ? lineLook(e.id, features, e.style, viewOf(l)) : null;
       app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
       // Access links an access spec asks for (main.js accessDecks).
       app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
@@ -288,7 +303,7 @@ export function createStyle(app) {
         focusLook = look;
       } else if (e.visible)
         others.unshift({
-          ...(look
+          ...(look && look.render !== "arcs"
             ? { name: l.name, kind: "polygon", colors: look.legend.colors, note: look.render === "hexbin" ? "points per hexagon" : "point density" }
             : otherSection(l, drawn)),
           credit: l.meta?.credit,

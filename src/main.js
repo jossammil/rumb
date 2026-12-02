@@ -221,12 +221,15 @@ async function start() {
         },
       };
     },
-    /** Puts a generated layer on the map (replacing one with its id) and focuses it. */
-    showGenerated(layer) {
+    /**
+     * Puts a generated layer on the map (replacing one with its id), focuses
+     * it and gives it a look: by default no outlines, since a surface reads as
+     * one field of color.
+     */
+    showGenerated(layer, style = { outline: 0 }) {
       store.set({ layers: [...store.state.layers.filter((l) => l.id !== layer.id), layer] });
       focusLayer(layer.id, { fit: true });
-      // A surface reads as one field of color: no cell outlines.
-      app.setLook({ style: { outline: 0 } });
+      app.setLook({ style });
     },
     /**
      * Computes the derived rate fields the stack asks for that are not ready
@@ -822,7 +825,12 @@ async function start() {
     regionPath: catalog.path,
     onSelect: ({ layer, id, lngLat, additive, deck }) => {
       if (layer === "cmp") return app.compare.toggle(id);
-      if (deck) return deck.ids ? showBinPopup(layer, deck, lngLat) : null;
+      // deck.gl's objects: a hexagon of points, or an arc that stands for a line feature.
+      if (deck?.ids) return showBinPopup(layer, deck, lngLat);
+      if (deck) {
+        if (deck.id == null) return;
+        ({ id } = deck);
+      }
       // The topmost feature wins: the focus layer's opens the inspector; any other a popup.
       app.atlas.closePopup();
       if (layer !== store.state.active) showPopup(layer, id, lngLat);
@@ -991,6 +999,10 @@ function wire(app) {
     density: () => {
       if (app.state.view !== "map") app.setView("map");
       import("./panels/density.js").then((m) => m.openDensity(app), report);
+    },
+    flows: () => {
+      if (app.state.view !== "map") app.setView("map");
+      import("./panels/flows.js").then((m) => m.openFlows(app), report);
     },
     access: () => {
       if (app.state.view !== "map") app.setView("map");
@@ -1195,7 +1207,7 @@ function wire(app) {
   look("look-outline-color", "outlineColor");
   on("look-label", "change", (ev) => app.setLook({ label: ev.target.value || null }));
   // Point layers drawn as hexagons or a heatmap (map/point-looks.js).
-  look("look-render", "render", (v) => (v === "points" ? undefined : v));
+  look("look-render", "render", (v) => (v === "points" || v === "lines" ? undefined : v));
   look("look-hex", "hexMiles", Number);
   look("look-height", "height", Number);
   look("look-heat", "heatRadius", Number);
@@ -1210,6 +1222,7 @@ function wire(app) {
   on("smooth-rate", "click", () => runCommand("smooth-rate"));
   on("access-tool", "click", () => runCommand("access"));
   on("density-tool", "click", () => runCommand("density"));
+  on("flows-tool", "click", () => runCommand("flows"));
   on("look-hatch", "change", (ev) => app.setLook({ style: { hatch: ev.target.checked || undefined } }));
   on("share-map", "click", () => runCommand("share"));
   on("look-reset", "click", () => {

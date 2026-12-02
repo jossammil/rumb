@@ -38,7 +38,7 @@ export const DEFAULT_STYLE = {
   label: null, // a field name to label features with
   hatch: false, // true: hatch polygons whose estimate is unreliable (properties.__rumb_unreliable)
   faded: false, // true while a filter dims what it leaves out (data-driven opacity)
-  render: "points", // a point layer drawn by deck.gl instead ("hexbin", "heatmap"; map/point-looks.js) has no MapLibre layers
+  render: "points", // a point layer drawn by deck.gl instead ("hexbin", "heatmap"), or a line layer as "arcs" (map/point-looks.js), has no MapLibre layers
 };
 
 /** The MapLibre look for a stack entry's choices ({ opacity, size, shape, outline, outlineColor }, label). */
@@ -58,6 +58,7 @@ export function entryStyle(entry, kind) {
   if (look.outlineColor) out.outlineColor = look.outlineColor;
   if (look.hatch && (kind === "polygon" || kind === "mixed")) out.hatch = true;
   if (kind === "point" && (look.render === "hexbin" || look.render === "heatmap")) out.render = look.render;
+  if (kind === "line" && look.render === "arcs") out.render = "arcs";
   return out;
 }
 
@@ -140,6 +141,8 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
       filter: ["all", is("Polygon"), ["==", ["get", "__rumb_unreliable"], true]],
       paint: { "fill-pattern": "rumb-hatch", "fill-opacity": fade(0.9) },
     });
+  // Lines drawn as arcs (flows) are deck.gl's too.
+  if (kind === "line" && st.render === "arcs") return out;
   if (kind === "line" || mixed)
     add("line", "area", true, {
       type: "line",

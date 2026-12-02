@@ -140,3 +140,76 @@ test("accessLinks draws every catchment pair, or each area's nearest past the li
   assert.equal(near.nearestOnly, true);
   assert.deepEqual(near.links.map((l) => l.target), [[5, 5], [6, 6]]);
 });
+
+test("idLookup matches ids a table holds as numbers or without leading zeros", async () => {
+  const { idLookup } = await import("../src/map/flows.js");
+  const find = idLookup(["01001020100", "28049010100", "c7"]);
+  assert.equal(find("28049010100"), "28049010100");
+  assert.equal(find(28049010100), "28049010100");
+  assert.equal(find(1001020100), "01001020100", "a number lost its leading zero");
+  assert.equal(find(" 01001020100 "), "01001020100");
+  assert.equal(find("1001020100.0"), "01001020100");
+  assert.equal(find("c7"), "c7");
+  assert.equal(find("99"), null);
+  assert.equal(find(null), null);
+  assert.equal(find(""), null);
+});
+
+test("odFeatures turns table rows into flows between areas or coordinates", async () => {
+  const { odFeatures, idLookup, miles } = await import("../src/map/flows.js");
+  const at = { a: [-90, 32], b: [-89, 33], c: [-88, 34] };
+  const rows = [
+    { o: "a", d: "b", n: 12 },
+    { o: "b", d: "a", n: "3" },
+    { o: "a", d: "zz", n: 1 },
+    { o: "c", d: "c", n: 4 },
+    { o: "c", d: "a", n: null },
+  ];
+  const { features, unplaced, same } = odFeatures(rows, { mode: "areas", from: "o", to: "d", value: "n" }, { lookup: idLookup(Object.keys(at)), positionOf: (id) => at[id] || null });
+  assert.equal(unplaced, 1);
+  assert.equal(same, 1);
+  assert.deepEqual(features.map((f) => f.properties.name), ["a → b", "b → a", "c → a"]);
+  assert.deepEqual(features.map((f) => f.properties.n), [12, 3, null]);
+  assert.deepEqual(features.map((f) => f.id), ["f0", "f1", "f2"]);
+  assert.deepEqual(features[0].geometry.coordinates, [at.a, at.b]);
+  // One degree of latitude and longitude near 32° N is about 85 miles.
+  assert.ok(Math.abs(features[0].properties.miles - miles(at.a, at.b)) < 0.01 && features[0].properties.miles > 80 && features[0].properties.miles < 95);
+  const coords = odFeatures(
+    [{ x1: -90, y1: 32, x2: "-89.5", y2: "32.5" }, { x1: -90, y1: 32, x2: 200, y2: 0 }, { x1: "", y1: 32, x2: -89, y2: 33 }],
+    { mode: "points", fromLon: "x1", fromLat: "y1", toLon: "x2", toLat: "y2" },
+  );
+  assert.equal(coords.features.length, 1);
+  assert.equal(coords.unplaced, 2, "out-of-range and empty coordinates are left out");
+  assert.equal(coords.features[0].properties.name, "-90, 32 → -89.5, 32.5");
+});
+
+test("lineLook draws a flow layer's lines as ground arcs, wider for larger values", async () => {
+  const { lineLook, renderOf } = await import("../src/map/point-looks.js");
+  const { entryStyle, layerSpecs } = await import("../src/map/layer-specs.js");
+  const line = (id, v, color = "#336699") => ({
+    type: "Feature",
+    properties: { __rumb_id: id, __rumb_color: color, trips: v },
+    geometry: { type: "LineString", coordinates: [[-90, 32], [-89.5, 32.2], [-89, 33]] },
+  });
+  const features = [line("f0", 100), line("f1", 25), line("f2", null), { ...line("f3", 50), properties: { ...line("f3", 50).properties, __rumb_out: true } }];
+  assert.equal(lineLook("x", features, {}, { measure: "trips" }), null, "lines by default");
+  assert.equal(renderOf({ render: "hexbin" }, "line"), "lines");
+  const look = lineLook("x", features, { render: "arcs" }, { measure: "trips" });
+  const [d] = look.descriptions;
+  assert.equal(d.kind, "arcs");
+  assert.equal(d.tilt, 90);
+  assert.equal(d.data.length, 3, "what a filter dims is left out");
+  assert.deepEqual(d.data[0].source, [-90, 32]);
+  assert.deepEqual(d.data[0].target, [-89, 33], "an arc runs from a line's first point to its last");
+  assert.deepEqual(d.data[0].targetColor, [51, 102, 153, 255]);
+  assert.equal(d.data[0].color[3], 90, "arcs fade in toward the destination");
+  assert.equal(d.data[0].width, 8);
+  assert.ok(Math.abs(d.data[1].width - (0.75 + 7.25 * 0.5)) < 1e-9, "width grows with the square root");
+  assert.equal(d.data[2].width, 0.75, "no value: the thinnest");
+  assert.equal(lineLook("x", features, { render: "arcs", size: 4 }, {}).descriptions[0].data[0].width, 2, "no measure: the look's size");
+  assert.equal(d.data[0].id, "f0");
+  // A line layer drawn as arcs has no MapLibre lines.
+  const colors = { outline: "#fff", pointStroke: "#000", label: "#111", halo: "#eee", selected: "#f00", neighbor: "#0f0" };
+  assert.deepEqual(layerSpecs("l", "line", colors, entryStyle({ style: { render: "arcs" } }, "line")), []);
+  assert.ok(layerSpecs("l", "line", colors, entryStyle({}, "line")).length > 0);
+});

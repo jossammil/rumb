@@ -914,6 +914,60 @@ await check("links", async () => {
   await p.context().close();
 });
 
+await check("flows-od", async () => {
+  const p = await openPage();
+  // Three flows between tracts, one row whose origin is no tract, one from a tract to itself.
+  const rows = [[ids[0], ids[100], 50], [ids[1], ids[200], 10], [ids[2], ids[300], 5], ["99999999999", ids[3], 7], [ids[4], ids[4], 9]];
+  await p.setInputFiles("#file-picker", {
+    name: "commutes.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("origin,destination,trips\n" + rows.map((r) => r.join(",")).join("\n")),
+  });
+  await waitText("#work-content", "Table preview", p);
+  await p.click('[data-view="map"]');
+  await p.click("#flows-tool");
+  await p.waitForSelector("dialog[open] #flows-go");
+  expect((await p.inputValue("#flows-from")) === "origin" && (await p.inputValue("#flows-to")) === "destination", "origin and destination guessed");
+  expect((await p.inputValue("#flows-value")) === "trips", "value column guessed");
+  await p.click("#flows-go");
+  await waitText("#toast", "Added 3 flows (1 could not be placed; 1 start and end in the same place).", p);
+  await waitText("#map-title", "Flows: commutes", p);
+  const style = await p.evaluate(() => window.rumb.state.stack.find((e) => e.id === "flows_commutes")?.style);
+  expect(style?.render === "arcs", "flows drawn as arcs");
+  expect((await p.inputValue("#look-render")) === "arcs", "the look shows arcs");
+  await p.evaluate(() => window.rumb.app.atlas.deckReady());
+  // A click on the widest arc selects its flow. Arcs bend on the ground, so look across its chord's middle.
+  const found = await p.waitForFunction(() => {
+    const f = window.rumb.app.layer().collection.features[0],
+      [a, b] = f.geometry.coordinates,
+      map = window.rumb.map,
+      p0 = map.project(a),
+      p1 = map.project(b),
+      r = map.getCanvas().getBoundingClientRect();
+    const mx = (p0.x + p1.x) / 2,
+      my = (p0.y + p1.y) / 2,
+      nx = p0.y - p1.y,
+      ny = p1.x - p0.x;
+    // Whole pixels, as a click reports them; the middle of the run that hits the arc.
+    const on = [];
+    for (let t = -0.4; t <= 0.4; t += 0.002) {
+      const pt = { x: Math.round(mx + nx * t), y: Math.round(my + ny * t) };
+      if (window.rumb.app.atlas.deckAt(pt)?.object?.id === "f0") on.push(pt);
+    }
+    const pt = on[on.length >> 1];
+    return pt ? { x: r.left + pt.x, y: r.top + pt.y } : null;
+  });
+  const arc = await found.jsonValue();
+  await p.mouse.click(arc.x, arc.y);
+  await p.waitForFunction(() => window.rumb.state.selected === "f0");
+  await waitText("#inspect-panel", ids[0] + " → " + ids[100], p);
+  // Back to plain lines, and MapLibre draws them.
+  await p.evaluate(() => (document.querySelector("#look").open = true));
+  await p.selectOption("#look-render", "lines");
+  await p.waitForFunction(() => window.rumb.map.querySourceFeatures("lyr-flows_commutes").length > 0);
+  await p.context().close();
+});
+
 await check("identity", async () => {
   const p = await openPage();
   const ids = ["lyr-tracts-fill", "lyr-tracts-outline", "anchor-areas", "anchor-points", "anchor-labels", "sel-line"];

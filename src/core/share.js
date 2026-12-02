@@ -201,7 +201,7 @@ export function readShare(data, { known, palettes, region }) {
         outline: num(st.outline, 0, 5),
         outlineColor: color(st.outlineColor),
         hatch: st.hatch === true ? true : undefined,
-        render: ["hexbin", "heatmap"].includes(st.render) ? st.render : undefined,
+        render: ["hexbin", "heatmap", "arcs"].includes(st.render) ? st.render : undefined,
         hexMiles: num(st.hexMiles, 0.5, 50),
         extrude: st.extrude === true ? true : undefined,
         height: num(st.height, 1, 10),
