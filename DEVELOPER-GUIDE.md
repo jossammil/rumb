@@ -30,6 +30,7 @@ Contents
 15. [Publishing on GitHub Pages](#15-publishing-on-github-pages)
 16. [Debugging](#16-debugging)
 17. [Glossary](#17-glossary)
+18. [Possible future work](#18-possible-future-work)
 
 ---
 
@@ -858,3 +859,27 @@ In the browser console, `window.rumb` has:
 - **Shell:** the files that make the app run, as opposed to data and the
   large runtimes.
 - **Token:** a CSS variable that a theme sets.
+
+## 18. Possible future work
+
+Ideas that were tried or suggested and set aside, with what they wait on.
+
+- **Threaded DuckDB.** DuckDB-Wasm's `coi` build runs queries on several
+  threads, which could speed up large SQL queries, spatial joins on big
+  imports, and large imports and exports. It needs a cross-origin isolated
+  page, which the service worker can give every page it controls by adding
+  the COOP, COEP and CORP headers. That part works in Chromium and WebKit.
+  What blocks it: the official `wasm_threads` extensions (parquet, json,
+  spatial; checked for DuckDB 1.4.3, 1.4.4 and 1.5.2 in December 2026) are
+  built for unshared memory, so the browser will not link them into the
+  `coi` build's shared memory ("mismatch in shared state of memory"), and
+  rumb cannot run without them. It can go ahead when DuckDB publishes
+  threaded extensions that use shared memory: check with a quick load of
+  `coi` and `LOAD parquet` before starting. Work already done (isolation
+  headers with an `?isolate=0` switch, vendoring both builds, choosing one
+  at load with a fallback, the thread count in the status bar, and keeping
+  only the needed build offline) is kept on the maintainer's
+  `isolation-threads` branch.
+- **Calmer access links.** At state zoom, access links with a 30-mile
+  catchment cover the map. Lower opacity at low zoom, or a "nearest
+  facility only" option, would make the pattern easier to read.
