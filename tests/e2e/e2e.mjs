@@ -737,9 +737,15 @@ await check("access", async () => {
   const p = await openPage();
   await p.click("#access-tool");
   await p.selectOption("#access-layer", "pharmacies_2010");
+  await p.check("#access-links");
   await p.click("#access-go");
   await waitText("#toast", "Added access to Pharmacies", p);
   await waitText("#legend", "access (E2SFCA", p);
+  // Links from each tract to the pharmacies in its 30-mile catchment (deck.gl).
+  const arcs = () =>
+    window.rumb.app.accessDecks(window.rumb.state.stack.find((e) => e.id === window.rumb.state.active))?.[0]?.data.length;
+  expect((await p.evaluate(arcs)) === 48157, "access links " + (await p.evaluate(arcs)));
+  await p.evaluate(() => window.rumb.app.atlas.deckReady());
   // The same distances, counts and E2SFCA ratios as R on sf's distances.
   const got = await p.evaluate(() =>
     Object.fromEntries(
@@ -767,6 +773,8 @@ await check("access", async () => {
   await q.goto(url.replace(/^https?:\/\/[^/]+/, origin));
   await ready(q);
   await waitText("#legend", "access (E2SFCA", q);
+  await q.waitForFunction(arcs);
+  expect((await q.evaluate(arcs)) === 48157, "shared access links " + (await q.evaluate(arcs)));
   await q.context().close();
 });
 

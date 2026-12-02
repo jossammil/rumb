@@ -31,7 +31,10 @@ import { createWorkspace } from "./core/workspace.js";
 import { createOffline } from "./data/offline.js";
 import { exportMapImage } from "./map/export-png.js";
 import { parseBreaks } from "./map/classify.js";
-import { entryStyle, kindOf } from "./map/layer-specs.js";
+import { ANCHORS, entryStyle, kindOf } from "./map/layer-specs.js";
+import { mapColors } from "./map/basemap-style.js";
+import { accessLinks } from "./map/flows.js";
+import { rgb } from "./map/hexbin.js";
 import { initMap } from "./map/map.js";
 import { readout, startReadouts } from "./ui/readouts.js";
 import { createAnalysis } from "./panels/analysis.js";
@@ -531,7 +534,9 @@ async function start() {
     if (!derivedValues.has(collection)) derivedValues.set(collection, new Map());
     return derivedValues.get(collection);
   };
-  const derivedOf = (view, spec) => derivedValues.get(view.collection)?.get(JSON.stringify(spec));
+  // An access spec's `links` only changes the drawing, so its fields are stored without it.
+  const storeKey = (spec) => JSON.stringify(spec.kind === "access" ? { ...spec, links: undefined } : spec);
+  const derivedOf = (view, spec) => derivedValues.get(view.collection)?.get(storeKey(spec));
   /** A layer with the derived fields its stack entry asks for, once computed. */
   function withDerived(view, specs) {
     const parts = specs.map(derivedSpec).filter(Boolean).map((s) => derivedOf(view, s)).filter(Boolean);
@@ -597,7 +602,15 @@ async function start() {
     const [near, within, ratio] = accessFields(spec);
     const name = facilities.name || spec.layer,
       unit = spec.size ? app.label(spec.size, facilities).toLowerCase() : name.toLowerCase();
-    derivedStore(fresh.collection).set(JSON.stringify(spec), {
+    derivedStore(fresh.collection).set(storeKey(spec), {
+      // What access links draw (map/flows.js), positions in [lon, lat].
+      links: {
+        pairs: out.pairs,
+        nearestIndex: out.nearestIndex,
+        demand: ids.map((i) => (points[i] ? projection.inverse(points[i]) : null)),
+        supply: supply.map((f) => f.geometry.coordinates),
+        name,
+      },
       fields: [near, within, ratio],
       extraFields: {
         [near]: { label: "Miles to the nearest of " + name, format: "number", unit: " mi", smoothed: true },
@@ -612,6 +625,35 @@ async function start() {
     });
     return true;
   }
+  /**
+   * deck.gl arcs for a stack entry's access specs that ask for links, from
+   * each area to the facilities in its catchment (map/flows.js), or null.
+   */
+  const accessArcs = new WeakMap();
+  app.accessDecks = (entry) => {
+    const specs = (entry.derived || []).map(derivedSpec).filter((d) => d?.kind === "access" && d.links);
+    const view = specs.length && countedLayer(entry.id);
+    if (!view) return null;
+    const { selected, neighbor } = mapColors();
+    const out = [];
+    for (const spec of specs) {
+      const stored = derivedOf(view, spec);
+      if (!stored?.links) continue;
+      const key = selected + neighbor;
+      let made = accessArcs.get(stored);
+      if (made?.key !== key) {
+        const drawn = accessLinks(stored.links, stored.links.demand, stored.links.supply, { color: rgb(neighbor), targetColor: rgb(selected) });
+        made = { key, drawn };
+        accessArcs.set(stored, made);
+        if (drawn.nearestOnly)
+          app.notify(
+            "Access links to " + stored.links.name + ": " + number(drawn.pairs, 0) + " area–facility pairs are too many to draw, so each area shows its nearest facility.",
+          );
+      }
+      out.push({ kind: "arcs", id: "deck-access-" + entry.id + "-" + spec.layer, beforeId: ANCHORS.point, data: made.drawn.links, height: 0.35, opacity: 0.7, pickable: false });
+    }
+    return out.length ? out : null;
+  };
   /** Queen contiguity as neighbor indices by feature, for spatial smoothing. */
   async function contiguityRows(view) {
     const graph = view.reference

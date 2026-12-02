@@ -46,6 +46,7 @@ export async function openAccess(app) {
       ["step", "Step: every facility in the catchment counts fully"],
     ]),
   );
+  const links = h("input", { id: "access-links", type: "checkbox" });
   async function apply() {
     const spec = {
       kind: "access",
@@ -55,6 +56,7 @@ export async function openAccess(app) {
       within: Number(within.value),
       catchment: Number(catchment.value),
       decay: decay.value,
+      links: links.checked,
     };
     if (!app.state.stack.some((e) => e.id === spec.layer)) await app.ws.loadLayer(spec.layer);
     const others = (app.state.stack.find((e) => e.id === l.id)?.derived || []).filter((d) => !(d.kind === "access" && d.layer === spec.layer));
@@ -88,6 +90,7 @@ export async function openAccess(app) {
       ),
       h("label", { for: "access-decay", text: "Distance decay" }),
       decay,
+      h("label", { class: "checkbox" }, links, "Draw a line from each area to the facilities in its catchment"),
       h("div", { class: "actions" }, h("button", { class: "primary", id: "access-go", text: "Add fields", onclick: (ev) => app.perform(ev.currentTarget, apply) })),
     ),
   );

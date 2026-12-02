@@ -126,3 +126,17 @@ test("neighborLinks draws each pair once, one-way pairs too, and caps the count"
   assert.equal(capped.links.length, 2);
   assert.equal(capped.truncated, true);
 });
+
+test("accessLinks draws every catchment pair, or each area's nearest past the limit", async () => {
+  const { accessLinks } = await import("../src/map/flows.js");
+  const demand = [[0, 0], [1, 1], null];
+  const supply = [[5, 5], [6, 6]];
+  const result = { pairs: [0, 0, 1, 0, 1, 0.25, 1, 1, 0.5, 2, 0, 1], nearestIndex: [0, 1, -1] };
+  const all = accessLinks(result, demand, supply);
+  assert.equal(all.links.length, 3, "an area without a position draws nothing");
+  assert.equal(all.pairs, 4);
+  assert.ok(all.links[0].width > all.links[1].width, "nearer (heavier) pairs are wider");
+  const near = accessLinks(result, demand, supply, { max: 2 });
+  assert.equal(near.nearestOnly, true);
+  assert.deepEqual(near.links.map((l) => l.target), [[5, 5], [6, 6]]);
+});

@@ -281,6 +281,8 @@ export function createStyle(app) {
       // A point layer may be drawn as hexagons or a heatmap (deck.gl) instead.
       const look = app.kindOf(l) === "point" ? pointLook(e.id, features, e.style, viewOf(l)) : null;
       app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
+      // Access links an access spec asks for (main.js accessDecks).
+      app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
       if (e.id === state.active) {
         focus = drawn;
         focusLook = look;
