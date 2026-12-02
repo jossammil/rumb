@@ -186,19 +186,28 @@ function boot() {
   const page = performance.getEntriesByType("navigation")[0];
   line("shell", "index.html" + (page?.encodedBodySize ? " · " + Math.round(page.encodedBodySize / 1024) + " KB" : ""));
 
-  let done = false;
+  // Leaving: after the first map it fades out on timers; a key or click
+  // removes it at once, even mid-fade (timers run late while app.js parses).
+  let done = false,
+    gone = false,
+    timer = 0;
+  const remove = () => {
+    if (gone) return;
+    gone = done = true;
+    clearTimeout(timer);
+    removeEventListener("rumb:boot", onStage);
+    removeEventListener("keydown", onKey, true);
+    stop();
+    root.remove();
+    style.remove();
+  };
   const finish = (delay = 0) => {
     if (done) return;
     done = true;
     removeEventListener("rumb:boot", onStage);
-    removeEventListener("keydown", onKey, true);
-    setTimeout(() => {
+    timer = setTimeout(() => {
       root.classList.add("leaving");
-      setTimeout(() => {
-        stop();
-        root.remove();
-        style.remove();
-      }, FADE_MS);
+      timer = setTimeout(remove, FADE_MS);
     }, delay);
   };
   const onStage = ({ detail }) => {
@@ -210,11 +219,11 @@ function boot() {
   const onKey = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    finish();
+    remove();
   };
   addEventListener("rumb:boot", onStage);
   addEventListener("keydown", onKey, true);
-  root.addEventListener("pointerdown", () => finish());
+  root.addEventListener("pointerdown", remove);
   setTimeout(() => {
     if (done) return;
     line("wait", "the map is taking longer than usual");
