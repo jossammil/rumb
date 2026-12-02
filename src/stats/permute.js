@@ -112,10 +112,46 @@ export function makeJob({ values, rows, weights = null, shift, scale, divide, ex
 }
 
 /**
- * Conditional-permutation pseudo p-values for a job: { p, computedOn }, where
- * computedOn is { device: "cpu" }.
+ * Jobs below this much work (areas × permutations) stay on the CPU, where
+ * they finish before a GPU dispatch would pay off (scripts/benchmark-gpu.mjs).
  */
-export async function conditionalP(job, permutations, seed) {
+export const GPU_MIN_WORK = 2_000_000;
+
+/**
+ * Conditional-permutation pseudo p-values for a job: { p, computedOn }.
+ * With gpu "auto", a large enough job runs on the GPU where there is one
+ * (stats/gpu/conditional.js); near-ties it leaves are recomputed here in
+ * f64 and areas it cannot take run here, so p equals the CPU's exactly.
+ * computedOn is { device: "cpu" } or { device: "gpu", name, rechecked, cpuAreas }.
+ */
+export async function conditionalP(job, permutations, seed, { gpu = "off", minWork = GPU_MIN_WORK } = {}) {
+  checkJob(job);
+  const n = job.values.length;
+  // "always" (for tests) uses any adapter on any job; "auto" skips small jobs
+  // and software adapters, which are slower than the CPU.
+  if (gpu === "always" || (gpu === "auto" && n * permutations >= minWork)) {
+    const [{ gpuDevice }, { gpuConditionalCounts }] = await Promise.all([import("./gpu/device.js"), import("./gpu/conditional.js")]);
+    let device = await gpuDevice();
+    if (device?.fallback && gpu !== "always") device = null;
+    const run = device && (await gpuConditionalCounts(device, job, permutations, seed).catch((error) => (console.warn("GPU permutations:", error), null)));
+    if (run) {
+      const { counts, ties, skipped } = run;
+      let most = 0;
+      for (const [i] of ties) most = Math.max(most, job.k[i]);
+      const picks = new Int32Array(Math.max(1, most)),
+        scratch = pickScratch(most);
+      for (const [i, draw] of ties)
+        if (isExtreme(simulateLocal(job, seed, draw, i, picks, scratch), job.expected[i], job.threshold[i])) counts[i]++;
+      if (skipped.length) {
+        const rest = conditionalCounts(job, permutations, seed, skipped);
+        for (const i of skipped) counts[i] = rest[i];
+      }
+      return {
+        p: countsToP(job, counts, permutations),
+        computedOn: { device: "gpu", name: device.name, rechecked: ties.length, cpuAreas: skipped.length },
+      };
+    }
+  }
   return { p: countsToP(job, conditionalCounts(job, permutations, seed), permutations), computedOn: { device: "cpu" } };
 }
 

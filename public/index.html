@@ -215,6 +215,9 @@
               </div>
             </div>
             <label class="checkbox"><input type="checkbox" id="fdr" />Adjust for multiple tests (FDR)</label>
+            <label class="checkbox" title="Large permutation tests run on the graphics card where the browser has WebGPU; the p-values are the same either way."
+              ><input type="checkbox" id="use-gpu" checked />Use the GPU for large tests</label
+            >
           </details>
           <button class="primary full" id="analyze"><i data-icon="cluster"></i>Run</button>
         </section>

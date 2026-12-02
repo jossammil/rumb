@@ -650,5 +650,19 @@ export const basisOf = (result, rule) => methodOf(result).basis?.(result) || res
 /** The method that made a result (Local Moran for results saved before methods). */
 export const methodOf = (result) => METHODS[result?.method] || METHODS.lisa;
 
+/**
+ * Where a result's permutation tests ran, for the inspector: "Computed on the
+ * GPU (Apple metal-3; 3 near-ties rechecked on the CPU)" or "Computed on the
+ * CPU", or "" when the result does not say.
+ */
+export function computedOnText(c) {
+  if (!c) return "";
+  if (c.device !== "gpu") return "Computed on the CPU";
+  const notes = [c.name];
+  if (c.rechecked) notes.push(c.rechecked.toLocaleString() + " near-" + (c.rechecked === 1 ? "tie" : "ties") + " rechecked on the CPU");
+  if (c.cpuAreas) notes.push(c.cpuAreas.toLocaleString() + (c.cpuAreas === 1 ? " area" : " areas") + " with many neighbors on the CPU");
+  return "Computed on the GPU (" + notes.filter(Boolean).join("; ") + ")";
+}
+
 /** A known method id, or "lisa". */
 export const methodId = (id) => (METHODS[id] ? id : "lisa");

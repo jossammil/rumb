@@ -55,9 +55,10 @@ test("settings are normalized and themes cycle", () => {
     coords: "dd",
     boot: "first",
     readouts: true,
+    gpu: "auto",
   });
   assert.deepEqual(
-    normalizeSettings({ theme: "hud", size: "huge", decor: false, scanlines: 1, coords: "dms", boot: "always", readouts: false }),
+    normalizeSettings({ theme: "hud", size: "huge", decor: false, scanlines: 1, coords: "dms", boot: "always", readouts: false, gpu: "off" }),
     {
       theme: "hud",
       size: "medium",
@@ -66,9 +67,11 @@ test("settings are normalized and themes cycle", () => {
       coords: "dms",
       boot: "always",
       readouts: false,
+      gpu: "off",
     },
   );
   assert.equal(normalizeSettings({ boot: "sometimes" }).boot, "first");
+  assert.equal(normalizeSettings({ gpu: "yes" }).gpu, "auto");
   assert.equal(nextTheme("terminal"), THEMES[1].id);
   assert.equal(nextTheme(THEMES.at(-1).id), "terminal");
   assert.equal(new Set(THEMES.map((t) => t.id)).size, THEMES.length);

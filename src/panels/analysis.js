@@ -11,6 +11,7 @@ import { METHOD_LIST, methodId, methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
 import { modelSpec } from "../core/derived.js";
 import { COUNT_TYPES } from "../stats/models.js";
+import { getSettings } from "../ui/themes.js";
 import { centroid, DISTANCE_KINDS, distanceWeights, graphKey, summaryText } from "../stats/neighbors.js";
 import { mapColors } from "../map/basemap-style.js";
 import { neighborLinks } from "../map/flows.js";
@@ -74,6 +75,7 @@ export function createAnalysis(app) {
     }))
       $(id).value = String(value);
     $("fdr").checked = state.fdr;
+    $("use-gpu").checked = getSettings().gpu !== "off";
     renderWeights();
     // Contiguity needs polygons; distance weights work between any features.
     // A point pattern needs points and no measure.
@@ -352,6 +354,7 @@ export function createAnalysis(app) {
           permutations: state.permutations,
           seed: state.seed,
           fdr: state.fdr,
+          gpu: getSettings().gpu,
         },
         control.signal,
         (f) => (button.textContent = "Scanning " + Math.round(f * 100) + "%"),

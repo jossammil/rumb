@@ -70,6 +70,9 @@ export function normalizeSettings(raw) {
     coords: s.coords === "dms" ? "dms" : "dd",
     boot: BOOT_CHOICES.some(([id]) => id === s.boot) ? s.boot : "first",
     readouts: s.readouts !== false,
+    // Permutation tests on the GPU where WebGPU is available and the job is
+    // large; "always" (set from the console, for tests) uses any adapter.
+    gpu: s.gpu === "off" || s.gpu === "always" ? s.gpu : "auto",
   };
 }
 
