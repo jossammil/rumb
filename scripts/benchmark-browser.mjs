@@ -15,8 +15,22 @@ const browser = await chromium.launch({
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
 });
 try {
+  // The first map with and without the boot screen (a first visit shows it;
+  // reduced motion skips it): the median of five fresh loads each.
+  for (const reducedMotion of ["reduce", "no-preference"]) {
+    const times = [];
+    for (let i = 0; i < 5; i++) {
+      const page = await browser.newPage({ reducedMotion });
+      await page.goto(url);
+      await page.waitForFunction(() => window.rumb?.timings.firstMap, null, { timeout: 60000 });
+      times.push(await page.evaluate(() => window.rumb.timings.firstMap));
+      await page.close();
+    }
+    times.sort((a, b) => a - b);
+    console.log(JSON.stringify({ firstMap: reducedMotion === "reduce" ? "no boot screen" : "boot screen", medianMs: times[2], times }));
+  }
   for (const size of [50, 500]) {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ reducedMotion: "reduce" });
     const file = join(directory, "points" + size + ".parquet");
     const byteSize = (await stat(file)).size;
 

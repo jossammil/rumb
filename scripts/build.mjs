@@ -138,6 +138,23 @@ const options = {
   plugins: [mapWorker],
 };
 
+// 3b. The boot screen (src/ui/boot.js) is its own small bundle with nothing
+//     shared, so it paints while app.js downloads. It must stay under 20 KB.
+const BOOT_LIMIT = 20 * 1024;
+const bootOptions = {
+  entryPoints: { boot: "src/ui/boot.js" },
+  bundle: true,
+  format: "esm",
+  outdir: "dist",
+  platform: "browser",
+  target,
+  minify: !debug && !watch,
+  sourcemap: debug || watch ? "linked" : false,
+  legalComments: "none",
+  metafile: true,
+  logLevel: "warning",
+};
+
 async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -164,10 +181,14 @@ if (watch) {
   };
   const ctx = await context({ ...options, plugins: [...options.plugins, recopy] });
   await ctx.watch();
+  await (await context(bootOptions)).watch();
   await import("./serve.mjs");
   console.log("Watching src/ and public/ for changes.");
 } else {
   const result = await build(options);
+  const bootBytes = (await build(bootOptions)).metafile.outputs["dist/boot.js"].bytes;
+  if (!debug && bootBytes > BOOT_LIMIT)
+    throw new Error(`dist/boot.js is ${bootBytes} bytes; the boot screen must stay under ${BOOT_LIMIT}.`);
 
   // 4. What each JavaScript file contains, by library (for learning and size checks).
   const report = [];
@@ -199,6 +220,7 @@ if (watch) {
     ["hyparquet", "reads attribute tables stored as Parquet"],
     ["pmtiles", "reads tract tiles from one file by range requests"],
     ["fflate", "decompresses PMTiles directories"],
+    ["gsap", "animated readouts (with ScrambleTextPlugin), loaded only when motion is allowed"],
     ["@fontsource-variable/jetbrains-mono", "font, Field Terminal"],
     ["@fontsource-variable/antonio", "font, Starship"],
     ["@fontsource/chakra-petch", "font, Tactical HUD"],
@@ -287,6 +309,10 @@ if (watch) {
     .replace('"__PRECACHE__"', JSON.stringify(["./", ...shellFiles, "offline.json"]))
     .replace('"__PREDATA__"', JSON.stringify(predata));
   await writeFile("dist/sw.js", sw);
+  // The boot screen shows once per version: write it in after hashing, as for sw.js.
+  const bootFile = await readFile("dist/boot.js", "utf8");
+  if (!bootFile.includes('"__RUMB_BUILD__"')) throw new Error("dist/boot.js has no version placeholder.");
+  await writeFile("dist/boot.js", bootFile.replace('"__RUMB_BUILD__"', JSON.stringify(version)));
 
   const outputs = Object.entries(result.metafile.outputs);
   const js = outputs.filter(([f]) => f.endsWith(".js"));
@@ -298,6 +324,7 @@ if (watch) {
   console.log(
     `  app.js ${(first / 1024).toFixed(0)} KB; all JS ${(all / 1024).toFixed(0)} KB across ${js.length} files. Details: dist/bundle-report.txt`,
   );
+  console.log(`  boot.js ${(bootBytes / 1024).toFixed(1)} KB of ${BOOT_LIMIT / 1024} KB`);
   console.log(
     `  MapLibre ${maplibrePkg.version}; ${duckdbFolder} and ${lisaFolder} in dist/vendor/, loaded on first use`,
   );

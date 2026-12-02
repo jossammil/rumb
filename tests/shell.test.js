@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { COMMANDS, bindCommands } from "../src/core/commands.js";
 import { KEY_OF, SHORTCUTS, isTyping, keyHint, shortcutFor } from "../src/core/keys.js";
 import { THEMES, formatPosition, nextTheme, normalizeSettings } from "../src/core/settings.js";
+import { bootWanted, moveDuration, readoutsAnimate } from "../src/ui/motion.js";
 import { fuzzyScore, rankItems } from "../src/ui/palette.js";
 
 const ids = new Set(COMMANDS.map((c) => c.id));
@@ -52,17 +53,42 @@ test("settings are normalized and themes cycle", () => {
     decor: true,
     scanlines: false,
     coords: "dd",
+    boot: "first",
+    readouts: true,
   });
-  assert.deepEqual(normalizeSettings({ theme: "hud", size: "huge", decor: false, scanlines: 1, coords: "dms" }), {
-    theme: "hud",
-    size: "medium",
-    decor: false,
-    scanlines: false,
-    coords: "dms",
-  });
+  assert.deepEqual(
+    normalizeSettings({ theme: "hud", size: "huge", decor: false, scanlines: 1, coords: "dms", boot: "always", readouts: false }),
+    {
+      theme: "hud",
+      size: "medium",
+      decor: false,
+      scanlines: false,
+      coords: "dms",
+      boot: "always",
+      readouts: false,
+    },
+  );
+  assert.equal(normalizeSettings({ boot: "sometimes" }).boot, "first");
   assert.equal(nextTheme("terminal"), THEMES[1].id);
   assert.equal(nextTheme(THEMES.at(-1).id), "terminal");
   assert.equal(new Set(THEMES.map((t) => t.id)).size, THEMES.length);
+});
+
+test("motion: the boot screen once per version, nothing when motion is reduced", () => {
+  const first = normalizeSettings({});
+  const base = { settings: first, version: "1.0.0-abc", reduced: false };
+  assert.equal(bootWanted({ ...base, seen: null }), true);
+  assert.equal(bootWanted({ ...base, seen: "1.0.0-abc" }), false);
+  assert.equal(bootWanted({ ...base, seen: "1.0.0-old" }), true);
+  assert.equal(bootWanted({ ...base, seen: "1.0.0-abc", settings: { ...first, boot: "always" } }), true);
+  assert.equal(bootWanted({ ...base, seen: null, settings: { ...first, boot: "off" } }), false);
+  assert.equal(bootWanted({ ...base, seen: null, reduced: true }), false);
+  assert.equal(bootWanted({ ...base, seen: "1.0.0-abc", reduced: true, forced: true }), true);
+  assert.equal(readoutsAnimate(first, false), true);
+  assert.equal(readoutsAnimate(first, true), false);
+  assert.equal(readoutsAnimate({ ...first, readouts: false }, false), false);
+  assert.equal(moveDuration(400, false), 400);
+  assert.equal(moveDuration(400, true), 0);
 });
 
 test("positions in decimal degrees and degrees-minutes-seconds", () => {

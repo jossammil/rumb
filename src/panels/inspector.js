@@ -10,6 +10,7 @@ import { basisOf, methodOf } from "../stats/methods.js";
 import { acsReliability, rateLimits, UNSTABLE_EVENTS } from "../stats/rates.js";
 import { histogram, lineChart, pointChart, scatter } from "../ui/chart.js";
 import { $, fill, h, icon } from "../ui/dom.js";
+import { readout } from "../ui/readouts.js";
 
 const row = (key, val) => h("div", null, h("dt", { text: key }), h("dd", { text: String(val) }));
 
@@ -280,7 +281,15 @@ export function createInspector(app) {
       { class: "inspect-block" },
       h("div", { class: "inspection-head" }, h("h3", { text: method.title })),
       h("p", { class: "subtle", text: result.studyName + " · " + basisOf(result, state.rule) }),
-      h("dl", { class: "metrics" }, method.summaryRows(result).map(([k, v]) => row(k, v))),
+      h(
+        "dl",
+        { class: "metrics" },
+        method.summaryRows(result).map(([k, v]) => {
+          const r = row(k, v);
+          readout(r.lastChild, String(v), "analysis:" + k);
+          return r;
+        }),
+      ),
       result.caution && h("p", { class: "caution", id: "analysis-caution", text: result.caution }),
       h("div", { class: "segmented" }, mode("value", "Measure"), mode("cluster", method.modeLabel)),
       method.scatter && scatter(result, state.selected, (id) => app.selectFeature(id), method.scatterLabels),

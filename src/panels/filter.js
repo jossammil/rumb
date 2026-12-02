@@ -9,6 +9,7 @@ import { applyFilter, describeFilter, normalizeFilter, projectedIndex } from "..
 import { mapGeometry } from "../geo/spatial.js";
 import { callStats } from "../stats/client.js";
 import { $, fill, h } from "../ui/dom.js";
+import { readoutCell } from "../ui/readouts.js";
 import { getSettings } from "../ui/themes.js";
 
 const KINDS = [
@@ -267,7 +268,7 @@ export function createFilter(app) {
           "div",
           { "data-count": e.id },
           h("dt", { text: l.name }),
-          h("dd", { text: number(kept.size, 0) + " of " + number(l.collection.features.length, 0) }),
+          readoutCell(h("dd"), number(kept.size, 0) + " of " + number(l.collection.features.length, 0), "filter:" + e.id),
         ),
       );
     }

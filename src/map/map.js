@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { buildStyle, graticuleLines, mapColors, themedPaint } from "./basemap-style.js";
 import { ANCHORS, layerSpecs, sourceId, specShape } from "./layer-specs.js";
 import { addShapeImages } from "./shapes.js";
+import { moveDuration } from "../ui/motion.js";
 // MapLibre's tile worker as text (scripts/build.mjs says why it starts from a blob).
 import workerSource from "map-worker:source";
 
@@ -160,7 +161,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       map.fitBounds(b, {
         padding: { top: 65, bottom: 55, left: 45, right: 45 },
         maxZoom: 13,
-        duration,
+        duration: moveDuration(duration),
       });
   }
 
@@ -195,7 +196,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
     },
     /** Flies to a [lon, lat] at a zoom (never zooming out). */
     flyTo(lonlat, zoom = 12) {
-      map.flyTo({ center: lonlat, zoom: Math.max(map.getZoom(), zoom), duration: 700 });
+      map.flyTo({ center: lonlat, zoom: Math.max(map.getZoom(), zoom), duration: moveDuration(700) });
     },
     /** Opens a popup holding `content` (an element) at a position; closes any other. */
     popup(lngLat, content) {

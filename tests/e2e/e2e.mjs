@@ -51,6 +51,12 @@ const browser = await (which === "webkit"
       args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
     }));
 
+// Every context asks for reduced motion unless a check says otherwise, so the
+// boot screen and animated readouts (checked in "boot-screen" and "readouts")
+// stay out of the way of the other checks' clicks and text.
+const newContext = browser.newContext.bind(browser);
+browser.newContext = (options = {}) => newContext({ reducedMotion: "reduce", ...options });
+
 // Reference data, read from the repository (the region folder or the old flat layout).
 async function dataFile(name) {
   for (const p of [`public/data/ms/${name}`, `public/data/${name}`])
@@ -351,6 +357,110 @@ await check("boot", async () => {
   expect(!requests.some((u) => /tables\/tracts-(acs|places)/.test(u)), "table values loaded without being asked for");
   await page.waitForTimeout(500);
   await shot("map");
+});
+
+await check("boot-screen", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, reducedMotion: "no-preference" });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  pages.push(p);
+  // A first visit shows it: the log names each stage, then it leaves at the first map.
+  await p.goto(base);
+  await p.waitForSelector(".boot .boot-log li");
+  await p.waitForSelector(".boot", { state: "detached", timeout: 20000 });
+  await ready(p);
+  const shown = await p.evaluate(() => JSON.parse(localStorage.getItem("rumb.boot")));
+  expect(typeof shown === "string" && shown.length > 0, "the boot screen did not record the version it showed for");
+  // The page's own requests (the service worker precaches chunks on its own).
+  // firstMap is rounded to the millisecond, and GSAP starts in the same tick.
+  const early = await p.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((e) => /duckdb|geoda-lisa|gsap|ScrambleText/.test(e.name) && e.startTime < window.rumb.timings.firstMap - 1)
+      .map((e) => e.name),
+  );
+  expect(early.length === 0, "analytics or animation code loaded before the first map: " + early.join(", "));
+  // A second load of the same version skips it.
+  await p.reload();
+  await ready(p);
+  expect((await p.$(".boot")) === null, "the boot screen showed again for the same version");
+  // ?boot=1 forces it, and its log names every stage, in order.
+  await p.addInitScript(() => {
+    window.bootStages = [];
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes) if (n.matches?.(".boot-log li")) window.bootStages.push(n.querySelector(".s").textContent.trim());
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await p.goto(base + "?boot=1");
+  await p.waitForSelector(".boot", { state: "detached", timeout: 20000 });
+  const stages = await p.evaluate(() => window.bootStages);
+  const order = ["SHELL", "APP", "CATALOG", "DISPLAY", "FIRST-MAP"];
+  expect(
+    order.every((stage, i) => stages.includes(stage) && (i === 0 || stages.indexOf(stage) > stages.indexOf(order[i - 1]))),
+    "the boot log's stages: " + stages.join(", "),
+  );
+  // Any key skips it at once.
+  await p.goto(base + "?boot=1");
+  await p.waitForSelector(".boot");
+  await p.keyboard.press("x");
+  await p.waitForSelector(".boot", { state: "detached", timeout: 1500 });
+  await ready(p);
+  // Reduced motion: never shown, even on a first visit.
+  const quiet = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+  const q = await quiet.newPage();
+  watchErrors(q);
+  pages.push(q);
+  await q.goto(base);
+  await ready(q);
+  expect((await q.$(".boot")) === null && (await q.evaluate(() => localStorage.getItem("rumb.boot"))) === null, "the boot screen showed with reduced motion");
+  await quiet.close();
+  await ctx.close();
+});
+
+await check("readouts", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, reducedMotion: "no-preference" });
+  await ctx.addInitScript(() => {
+    localStorage.setItem("rumb.settings", JSON.stringify({ boot: "off" }));
+  });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  pages.push(p);
+  await p.goto(base);
+  await ready(p);
+  // GSAP is a lazy chunk that follows the first map.
+  const gsapAt = await p.waitForFunction(
+    () => performance.getEntriesByType("resource").find((e) => /ScrambleText/.test(e.name))?.startTime,
+  );
+  expect((await gsapAt.jsonValue()) >= (await p.evaluate(() => window.rumb.timings.firstMap)) - 1, "GSAP loaded before the first map");
+  // Watches every frame for a value that is still scrambling.
+  const watchBusy = () =>
+    p.evaluate(() => {
+      window.busy = 0;
+      const look = () => {
+        window.busy += document.querySelectorAll("#inspect-panel [aria-busy]").length;
+        if (window.busy < 1e6) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  await watchBusy();
+  await p.click("#analyze");
+  // The result scrambles into place and settles on the exact value.
+  await p.waitForFunction(() => window.busy > 0);
+  await p.locator("#inspect-panel dd", { hasText: /^0\.2768/ }).first().waitFor();
+  await p.waitForFunction(() => !document.querySelector("#inspect-panel [aria-busy]"));
+  await p.waitForFunction(() => /features/.test(document.querySelector("#foot-status").textContent) && !document.querySelector("#foot-status[aria-busy]"));
+  // Turned off in Appearance, values are written at once.
+  await p.evaluate(() => window.rumb.appearance({ readouts: false }));
+  await p.selectOption("#rule", "rook");
+  await watchBusy();
+  await p.click("#analyze");
+  await p.locator("#inspect-panel dd", { hasText: /^0\.2846/ }).first().waitFor();
+  await p.waitForTimeout(500);
+  expect((await p.evaluate(() => window.busy)) === 0, "readouts animated with the setting off");
+  await ctx.close();
 });
 
 await check("clusters", async () => {

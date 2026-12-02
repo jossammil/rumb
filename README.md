@@ -127,6 +127,10 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   switches layers and measures, changes theme and jumps to places. Single
   keys reach every tool, and a status bar shows the cursor position, zoom,
   timings, the SQL engine and the network.
+- **A little motion, if you want it.** On the first visit after an update, a
+  boot screen draws a contour field and logs each step of loading, with
+  timings. Changed readouts scramble into place. Both stay off when your
+  system asks for reduced motion, and Appearance › Motion turns them off.
 
 ## Use it
 
@@ -312,6 +316,7 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 | [JSTS](https://github.com/bjornharrtell/jsts) | EDL-1.0 or EPL-1.0 | Polygon contiguity for imported layers |
 | [zip.js](https://gildas-lormeau.github.io/zip.js/) | BSD-3-Clause | `.rumb` project files |
 | [hyparquet](https://github.com/hyparam/hyparquet) | MIT | Reading attribute tables and tract values stored as Parquet |
+| [GSAP](https://gsap.com/) and its ScrambleTextPlugin | [GSAP Standard "no charge" licence](https://gsap.com/standard-license) (not an open-source licence) | Animated readouts, loaded only when motion is allowed |
 | [PMTiles](https://github.com/protomaps/PMTiles) (`pmtiles`, with [fflate](https://github.com/101arrowz/fflate), MIT) | BSD-3-Clause | Reading the national tract tiles by range requests |
 | [tippecanoe](https://github.com/felt/tippecanoe) 2.79.0, [@mapbox/vector-tile](https://github.com/mapbox/vector-tile-js) and [pbf](https://github.com/mapbox/pbf) | BSD-2-Clause, BSD-3-Clause | Building and checking the tract tiles (not shipped) |
 | [ColorBrewer](https://colorbrewer2.org/) diverging schemes (Cynthia Brewer, Mark Harrower and The Pennsylvania State University) | Apache-2.0 | Red–blue, pink–green and brown–teal palettes |
