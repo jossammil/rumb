@@ -33,7 +33,7 @@ export async function openFlows(app) {
     "select",
     { id: "flows-mode" },
     options([
-      ...polygons.map((l) => ["areas:" + l.id, "Area ids of " + l.name.toLowerCase()]),
+      ...polygons.map((l) => ["areas:" + l.id, "Area ids of " + l.name]),
       ["points", "Longitude and latitude columns"],
     ]),
   );
@@ -113,6 +113,7 @@ export async function openFlows(app) {
     const layer = {
       id: "flows_" + table.value,
       name: "Flows: " + table.value,
+      flows: table.value,
       collection: { type: "FeatureCollection", features },
       preferredMeasure: spec.value || "miles",
       extraFields: {

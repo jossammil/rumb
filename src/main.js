@@ -458,7 +458,11 @@ async function start() {
             title: l.name,
             subtitle:
               number(l.collection.features.length) +
-              (l.generated ? " cells · kernel density surface" : " features · " + (l.reference ? ref.name : "Local query layer")),
+              (l.generated
+                ? " cells · kernel density surface"
+                : l.flows
+                  ? " flows · from the imported table " + l.flows
+                  : " features · " + (l.reference ? ref.name : "Local query layer")),
             credit: l.name,
             context: l.name,
           },

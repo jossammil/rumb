@@ -3,7 +3,8 @@
 // layers, a filter, a pooled selection, natural breaks, measuring and a
 // 320px phone; then the statistics (tract tables, hot spots, bivariate and
 // EB clusters, hatching, smoothing and the scan; regressions, count models,
-// access, point patterns and density); then the national counties and the
+// access, point patterns and density); then deck.gl's hexagons, columns,
+// heatmap, links and flows; then the national counties and the
 // national tract map at several zooms; then the boot screen, as numbered JPEGs. Not a test; run
 // after `npm run build` when the look changes:
 //   node scripts/screens.mjs stats-b
@@ -235,6 +236,65 @@ await page.click("#density-go");
 await page.locator("#toast", { hasText: "Added Density" }).waitFor();
 await page.waitForTimeout(800);
 await shot("density-surface");
+
+// deck.gl: hexagon bins, 3D columns and a heatmap of nursing homes; the
+// weights as links; access links; flows from an imported table.
+const deckSettle = async () => {
+  await page.evaluate(() => window.rumb.app.atlas.deckReady());
+  await page.waitForFunction(() => window.rumb.map.loaded());
+  await page.waitForTimeout(900);
+};
+await page.click('[data-layer="nursing_homes_2024"]');
+await page.evaluate(() => (document.querySelector("#look").open = true));
+await page.selectOption("#look-render", "hexbin");
+await deckSettle();
+await shot("hexbins");
+await page.check("#look-extrude");
+await page.waitForFunction(() => window.rumb.map.getPitch() === 45);
+await deckSettle();
+await shot("hex-columns");
+await page.uncheck("#look-extrude");
+await page.keyboard.press("v");
+await page.selectOption("#look-render", "heatmap");
+await deckSettle();
+await shot("heatmap");
+await page.selectOption("#look-render", "points");
+await page.evaluate(() => window.rumb.app.toggleLayer("nursing_homes_2024"));
+await page.click('[data-layer="tracts"]');
+await page.selectOption("#method", "lisa");
+await page.check("#show-links");
+await page.locator("#links-note", { hasText: "links between" }).waitFor();
+await deckSettle();
+await shot("weights-links");
+await page.uncheck("#show-links");
+await page.click("#access-tool");
+await page.selectOption("#access-layer", "pharmacies_2010");
+await page.check("#access-links");
+await page.click("#access-go");
+await page.locator("#legend", { hasText: "access (E2SFCA" }).waitFor();
+await deckSettle();
+await shot("access-links");
+{
+  const ids = await page.evaluate(() => window.rumb.app.layerById("tracts").collection.features.map((f) => String(f.properties.GEOID)));
+  // Made-up flows from every ninth tract toward three others, weighted.
+  const hubs = [ids[300], ids[520], ids[760]];
+  const rows = ids.filter((_, i) => i % 9 === 0).map((id, i) => [id, hubs[i % hubs.length], 5 + ((i * 37) % 120)]);
+  await page.setInputFiles("#file-picker", {
+    name: "example_flows.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("origin,destination,count\n" + rows.map((r) => r.join(",")).join("\n")),
+  });
+  await page.locator("#work-content", { hasText: "Table preview" }).waitFor();
+  await page.keyboard.press("1");
+  await page.evaluate(() => window.rumb.runCommand("flows"));
+  await page.waitForSelector("dialog[open] #flows-go");
+  await shot("flows-dialog");
+  await page.click("#flows-go");
+  await page.locator("#toast", { hasText: "flows" }).waitFor();
+  await page.evaluate(() => window.rumb.app.toggleLayer("tracts"));
+  await deckSettle();
+  await shot("flows");
+}
 
 // The national region and tract map, where the build has them
 // (scripts/build-regions.mjs us, scripts/build-tiles.mjs).

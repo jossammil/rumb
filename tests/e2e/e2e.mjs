@@ -932,6 +932,7 @@ await check("flows-od", async () => {
   await p.click("#flows-go");
   await waitText("#toast", "Added 3 flows (1 could not be placed; 1 start and end in the same place).", p);
   await waitText("#map-title", "Flows: commutes", p);
+  await waitText("#map-subtitle", "3 flows · from the imported table commutes", p);
   const style = await p.evaluate(() => window.rumb.state.stack.find((e) => e.id === "flows_commutes")?.style);
   expect(style?.render === "arcs", "flows drawn as arcs");
   expect((await p.inputValue("#look-render")) === "arcs", "the look shows arcs");
