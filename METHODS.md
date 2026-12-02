@@ -147,8 +147,10 @@ statistics to 1e-12, variances to 1e-9.
 
 ## Inference
 
-- **Permutation tests** are seeded (Mulberry32, default seed 12345, 999
-  draws).
+- **Permutation tests** are seeded (default seed 12345, 999 draws). Each
+  draw comes from a keyed stream (see "Distributions and random numbers"),
+  so it depends only on the seed, the draw and, for local tests, the area:
+  results repeat across browsers, and in any order of work.
   - Global statistics shuffle every value.
   - Local statistics hold the area's own value and draw its neighbors'
     values without replacement from the other areas (conditional
@@ -201,7 +203,7 @@ The scan is the Poisson model, purely spatial (Kulldorff 1997):
   p ≤ 0.05 are reported.
 - **p-values:** (1 + #{replicates whose largest LLR ≥ the cluster's}) /
   (R + 1). Each replicate redistributes C cases in proportion to population
-  by a seeded multinomial draw.
+  by a multinomial draw from its own keyed stream.
 - **Relative risk:** (c / E) / ((C − c) / (C − E)).
 - **Work budget:** window entries × replicates up to 2 billion. A larger
   scan does not run; it suggests the widest whole-mile radius that fits, or
@@ -398,6 +400,35 @@ where R's own upper tail shows rumb's value is the closer one.
 
 **Check:** their moments and a chi-square goodness-of-fit pass at fixed
 seeds.
+
+**Keyed streams.** Permutation tests, scan replicates and point-pattern
+envelopes draw from Philox2x32-10 (Salmon, Moraes, Dror & Shaw 2011), a
+counter-based generator: word w of a stream is a pure function of the seed
+(the key), the kind of draw, the draw or replicate number and w. Every kind
+of draw has its own streams (local tests, global Moran, General G, Geary's
+C, the scan, point patterns), and in a local test area i's draw d starts at
+its own block of 2¹⁶ words, so no two draws share numbers.
+- An index below m is ⌊word · m / 2³²⌋, the high half of a 32 × 32-bit
+  product, which the GPU computes exactly too.
+- A local test draws area i's k neighbors by a partial Fisher–Yates
+  shuffle of the other n − 1 areas, in order, so each neighbor's weight
+  goes with its draw.
+- Global tests shuffle all values from their original order in every draw.
+
+Model diagnostics (the residual Moran test) and the spatial models'
+Monte Carlo traces still use Mulberry32, so their results did not change.
+
+**Seeded results changed once.** Before December 2026, every test drew from
+one sequential Mulberry32 stream. The same seed now gives different draws,
+so seeded p-values differ slightly from earlier versions, and an area near
+the significance level can change class. The statistics themselves do not
+change.
+
+**Check:** Philox matches Random123's known-answer vectors; the high-half
+product matches 64-bit integer arithmetic on edge and random inputs; local
+picks are uniform over the other areas (chi-square) and never repeat or
+include the area; permutation p-values still approach the exhaustive nulls
+of the tests above.
 
 `stats/linalg.js` covers the linear algebra (Golub & Van Loan):
 - Householder QR;

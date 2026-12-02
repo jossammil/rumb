@@ -14,6 +14,7 @@
 import { pnorm } from "./dist.js";
 import { pointInPolygon } from "../geo/spatial.js";
 import { GRID_MIN, nearest, pointGrid, within } from "./grid.js";
+import { STREAMS, keyedStream } from "./random.js";
 
 export const METRES_PER_MILE = 1609.344;
 const SQ_MILE = METRES_PER_MILE * METRES_PER_MILE;
@@ -138,12 +139,15 @@ export function randomPoints(n, polygons, random) {
   return out;
 }
 
-/** The pointwise min and max of L(d) − d over simulated CSR patterns of the same size. */
-export function envelope(n, polygons, area, distances, simulations, random) {
+/**
+ * The pointwise min and max of L(d) − d over simulated CSR patterns of the
+ * same size; `streamOf(s)` gives simulation s its random numbers.
+ */
+export function envelope(n, polygons, area, distances, simulations, streamOf) {
   const lo = distances.map(() => Infinity),
     hi = distances.map(() => -Infinity);
   for (let s = 0; s < simulations; s++) {
-    const L = ripleyL(randomPoints(n, polygons, random), area, distances);
+    const L = ripleyL(randomPoints(n, polygons, streamOf(s)), area, distances);
     L.forEach((v, i) => {
       lo[i] = Math.min(lo[i], v);
       hi[i] = Math.max(hi[i], v);
@@ -298,7 +302,7 @@ export function densityGrid(xy, weights, polygons, { bandwidth, cell, grid } = {
  * nearest neighbor, L(d) − d with a CSR envelope, and centrography. `points`
  * and `pointWeights` are keyed by id; `polygons` is the projected outline.
  */
-export function pointPattern({ points, pointWeights: weights, polygons, permutations = 99, seed = 12345 }, random) {
+export function pointPattern({ points, pointWeights: weights, polygons, permutations = 99, seed = 12345 }) {
   const ids = Object.keys(points).sort().filter((id) => points[id]);
   const xy = ids.map((id) => points[id]);
   const w = weights ? ids.map((id) => (Number.isFinite(weights[id]) && weights[id] > 0 ? weights[id] : 0)) : null;
@@ -318,7 +322,7 @@ export function pointPattern({ points, pointWeights: weights, polygons, permutat
   const L = ripleyL(xy, area, distances);
   // Large patterns take fewer simulated patterns for the envelope.
   const simulations = Math.min(permutations, xy.length > 1500 ? 19 : xy.length > 500 ? 39 : 99);
-  const band = envelope(xy.length, polygons, area, distances, simulations, random);
+  const band = envelope(xy.length, polygons, area, distances, simulations, (s) => keyedStream(seed, STREAMS.points, s));
   const nearest = nearestDistances(xy);
   const byId = Object.create(null);
   ids.forEach((id, i) => (byId[id] = { cluster: "P", nearest: nearest[i] / METRES_PER_MILE, weight: w?.[i] ?? null, neighbors: [], reason: null }));

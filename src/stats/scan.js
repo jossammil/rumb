@@ -8,7 +8,7 @@
 // largest ratio recorded each time. Secondary clusters may not overlap a
 // stronger one. Checked against smerc::scan.test. Pure.
 import { GRID_MIN, pointGrid, within } from "./grid.js";
-import { multinomial, randomGenerator, suffixSums } from "./random.js";
+import { STREAMS, keyedStream, multinomial, suffixSums } from "./random.js";
 
 /**
  * The window's log-likelihood ratio, for c cases where e were expected out of
@@ -299,12 +299,13 @@ export function scan({
     for (const j of members) taken[j] = 1;
     found.push({ ...best, members });
   }
-  // Monte Carlo: the largest ratio under the null, for every replicate.
-  const random = randomGenerator(seed),
-    tail = suffixSums(population),
+  // Monte Carlo: the largest ratio under the null, for every replicate. Each
+  // replicate draws from its own keyed stream (random.js), so replicates can
+  // run in any order, or on the GPU, with the same counts.
+  const tail = suffixSums(population),
     maxima = new Float64Array(replicates);
   for (let r = 0; r < replicates; r++) {
-    const simulated = multinomial(C, population, random, tail);
+    const simulated = multinomial(C, population, keyedStream(seed, STREAMS.scan, r), tail);
     maxima[r] = largestRatio(simulated, expectedPer, C, zones, direction, minCases);
     if (r % 50 === 49) onProgress((r + 1) / replicates);
   }

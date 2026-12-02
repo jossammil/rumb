@@ -11,8 +11,8 @@ self.onmessage = async ({ data }) => {
       const { densityGrid } = await import("./points.js");
       result = densityGrid(data.xy, data.weights, data.polygons, { bandwidth: data.bandwidth, cell: data.cell });
     } else if (type === "points") {
-      const [{ pointPattern }, { randomGenerator }] = await Promise.all([import("./points.js"), import("./random.js")]);
-      result = pointPattern(data, randomGenerator(data.seed ?? 12345));
+      const { pointPattern } = await import("./points.js");
+      result = pointPattern(data);
     } else if (type === "model") {
       const { fitModel } = await import("./models.js");
       result = fitModel(data);
