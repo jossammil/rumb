@@ -73,6 +73,8 @@ only when the reader first needs them:
 - the **layer library** (`data/ms/layers/library.json`, 33 add-on layers) and
   each library layer's file;
 - the roads, which wait for the first map;
+- GSAP, for animated readouts, after the first map and only when motion is
+  allowed;
 - DuckDB (about 59 MB) and the statistics code;
 - for a tile layer (the national tract map), the PMTiles reader, its tiles
   and its values, read by range requests (section 6).
@@ -330,6 +332,9 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
 | `ui/themes.js`, `ui/help.js`, `ui/statusbar.js`, `ui/drop.js`, `ui/splitter.js` | no | Appearance, help sheet, readouts, drag-and-drop, the Compare divider | — |
+| `ui/motion.js` | yes (one `matchMedia` call aside) | When the boot screen shows, whether readouts animate, camera-move durations | `bootWanted`, `readoutsAnimate`, `moveDuration` |
+| `ui/boot.js` | no | The boot screen, its own bundle `dist/boot.js` | — |
+| `ui/readouts.js` | no | Values that scramble into place (GSAP, lazy) | `readout`, `startReadouts` |
 
 **Conventions.**
 - Build DOM with `h(tag, props, ...children)`; never assemble HTML strings.
@@ -472,7 +477,24 @@ every committed region.
   neutrals (`--na`, `--cluster-ns`) follow it. Terminal Night filters the map
   and data chips red with `--data-filter`; exported PNGs are not filtered.
 - Motion is near zero: `--dur-fast` fades, a pulsing status dot, and a global
-  `prefers-reduced-motion` switch.
+  `prefers-reduced-motion` switch. `src/ui/motion.js` decides the optional
+  motion, and the system's reduce-motion setting wins over Appearance:
+  - **Boot screen** (`src/ui/boot.js`, its own bundle `dist/boot.js`, which
+    the build fails above 20 KB). It loads before `app.js` and draws a WebGL2
+    contour field in the theme's colors behind a load log. `main.js` reports
+    each stage as a `rumb:boot` event (`app`, `catalog`, `engine`, `display`,
+    `first-map`, `error`), and the log prints them with the time since
+    navigation. It shows once per app version (`rumb.boot` holds the version
+    it last showed for), leaves at the first map (no sooner than 700 ms after
+    it appeared) or on any key or click, and gives up after 10 s. `?boot=1`
+    forces it.
+  - **Readouts** (`src/ui/readouts.js`). `readout(el, text, key)` writes a
+    value; after the first map, with motion allowed, GSAP and its
+    ScrambleTextPlugin load as a chunk and a changed value scrambles into
+    place, with `aria-busy` set until it settles. `key` names values in
+    panels that rebuild their elements (the analysis summary, a filter's
+    counts). Pointer-move readouts never go through it.
+  - Map camera moves (`fit`, `flyTo`) jump instead of flying.
 
 **To add a theme:**
 1. Add an entry to `THEMES` in `src/core/settings.js` (id, name, note, swatch,
@@ -535,9 +557,13 @@ does not need it.
 
 ## 10. Storage and file formats
 
-- `localStorage`: only `rumb.settings` (theme, text size, decoration,
-  scanlines, coordinate format). The inline script in `index.html` applies it
-  before first paint.
+- `localStorage`:
+  - `rumb.settings`: theme, text size, decoration, scanlines, coordinate
+    format, when the boot screen shows (`boot`: `first`, `always`, `off`) and
+    whether readouts animate (`readouts`). The inline script in `index.html`
+    applies the look before first paint.
+  - `rumb.region`: the last state opened.
+  - `rumb.boot`: the app version the boot screen last showed for.
 - **`.rumb` project** (a stored ZIP):
   - `project.json`: `{ format: "rumb", version: 1, state, files }`; the state
     includes query layers (GeoJSON), settings, comparisons, results and the
@@ -566,6 +592,7 @@ least two weeks old.
 | jsts | 2.12.1 | EDL-1.0 / EPL-1.0 | DE-9IM contiguity for imported polygons |
 | @zip.js/zip.js | 2.8.11 | BSD-3-Clause | Project files |
 | hyparquet | 1.32.0 | MIT | Parquet tables and tile-layer values, a lazy chunk |
+| gsap (with ScrambleTextPlugin) | 3.15.1 | GSAP Standard "no charge" licence (not OSI open source; free for this use) | Animated readouts, a lazy chunk loaded only with motion allowed |
 | pmtiles (with fflate) | 4.5.0 | BSD-3-Clause (MIT) | Vector tiles from one file by range requests, a lazy chunk |
 | @mapbox/vector-tile, pbf | 3.0.0, 5.2.0 | BSD-3-Clause | Decoding tiles in `scripts/check-tiles.mjs` (dev) |
 | @fontsource(-variable)/* | 5.3.0 | OFL-1.1 | Theme fonts |

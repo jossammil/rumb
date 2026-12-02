@@ -21,8 +21,14 @@ away, and decoration never competes with the data.
   - Ctrl/⌘ K finds any command, layer, measure, theme or place.
   - Single keys reach each tool, and the rail and section titles show them.
   - The status bar always says what the app is doing.
-- **Near-zero motion.** Fades of about 120 ms and a pulsing status dot. Motion
-  stops with the system's reduce-motion setting. No animation library.
+- **Near-zero motion in the shell.** Fades of about 120 ms and a pulsing
+  status dot. Two optional extras, both off with the system's reduce-motion
+  setting and in Appearance › Motion:
+  - the **boot screen**, a contour field drawn by WebGL2 behind an honest
+    load log, shown once per app version while the first map loads;
+  - **animated readouts**: changed numbers scramble into place in about
+    350 ms (GSAP's ScrambleTextPlugin, a lazy chunk). Values written on every
+    pointer move (position, zoom, measure) never animate.
 - **Ornament is optional.**
   - Corner ticks, HUD brackets and grid, the Field Kit hazard stripe, Starship
     bands and elbows.
@@ -83,8 +89,6 @@ published.
 - A logo kit in the family's format: `logo/` with `details.json`,
   `usage.txt`, `logo-theme.css`, and auto and dark SVGs. `public/rumb.svg` (a
   compass ring crossed by a rhumb line) is a placeholder.
-- A procedural boot screen: a contour field drawn by WebGL2, with an honest
-  load log.
 - GPU layers (deck.gl) for large point sets.
 - `stage-stats-a`: spatial statistics, part A. The parity screens, then:
   - a CDC PLACES tract estimate with its 95% interval in the inspector;

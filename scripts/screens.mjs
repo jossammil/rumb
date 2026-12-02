@@ -4,7 +4,7 @@
 // 320px phone; then the statistics (tract tables, hot spots, bivariate and
 // EB clusters, hatching, smoothing and the scan; regressions, count models,
 // access, point patterns and density); then the national counties and the
-// national tract map at several zooms, as numbered JPEGs. Not a test; run
+// national tract map at several zooms; then the boot screen, as numbered JPEGs. Not a test; run
 // after `npm run build` when the look changes:
 //   node scripts/screens.mjs stats-b
 import { chromium } from "playwright";
@@ -41,6 +41,10 @@ for (const theme of ["terminal", "terminal-night", "terminal-day", "hud", "field
   await shot("theme-" + theme);
 }
 await page.evaluate(() => window.rumb.appearance({ theme: "terminal" }));
+await page.evaluate(() => window.rumb.runCommand("appearance"));
+await page.waitForTimeout(300);
+await shot("appearance-motion");
+await page.keyboard.press("Escape");
 await page.keyboard.press("2");
 await page.locator("#cmp-count", { hasText: "870" }).waitFor();
 await page.waitForTimeout(400);
@@ -269,6 +273,19 @@ if (existsSync("dist/data/us/tiles/tiles.json")) {
   await page.locator("#inspect-panel", { hasText: "29510125500" }).waitFor();
   await page.click("#sec-analyze h2");
   await shot("us-tracts-inspector-scope");
+}
+// The boot screen, forced (screens otherwise ask for reduced motion), in two
+// themes. The tracts file is held back 2 s, as on a slow network, so the shot
+// is taken mid-load rather than during the fade.
+for (const theme of ["terminal", "hud"]) {
+  const boot = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await boot.addInitScript((t) => localStorage.setItem("rumb.settings", JSON.stringify({ theme: t })), theme);
+  await boot.route("**/tracts.geojson", (route) => setTimeout(() => route.continue(), 2000));
+  await boot.goto(`http://127.0.0.1:${port}/rumb/?boot=1`);
+  await boot.waitForFunction(() => /ENGINE/.test(document.querySelector(".boot-log")?.textContent || ""), null, { timeout: 60000 });
+  await boot.waitForTimeout(700);
+  await boot.screenshot({ path: `${dir}/${++n}-boot-${theme}.jpg`, type: "jpeg", quality: 82 });
+  await boot.close();
 }
 await browser.close();
 server.kill();
