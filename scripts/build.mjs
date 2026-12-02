@@ -155,6 +155,32 @@ const bootOptions = {
   logLevel: "warning",
 };
 
+// 3c. deck.gl (src/map/deck.js and the deck.gl packages) is its own bundle in
+//     a content-hashed vendor folder: like DuckDB it is cached the first time
+//     it loads and never precached, and it loads only when a layer is drawn as
+//     hexagons, a heatmap or arcs. The app finds it by __DECK_URL__.
+const deckBuild = await build({
+  entryPoints: ["src/map/deck.js"],
+  bundle: true,
+  format: "esm",
+  outfile: "deck.js",
+  write: false,
+  platform: "browser",
+  target,
+  minify: !debug && !watch,
+  legalComments: "none",
+  metafile: true,
+  logLevel: "warning",
+});
+const deckCode = deckBuild.outputFiles.find((f) => f.path.endsWith(".js")).contents;
+const deckFolder = "vendor/deck-" + createHash("sha256").update(deckCode).digest("hex").slice(0, 10);
+options.define.__DECK_URL__ = JSON.stringify(deckFolder + "/deck.js");
+async function writeDeck() {
+  await mkdir("dist/" + deckFolder, { recursive: true });
+  await writeFile(`dist/${deckFolder}/deck.js`, deckCode);
+  await cp("node_modules/@deck.gl/core/LICENSE", `dist/${deckFolder}/LICENSE`);
+}
+
 async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -180,12 +206,14 @@ if (watch) {
     },
   };
   const ctx = await context({ ...options, plugins: [...options.plugins, recopy] });
+  await writeDeck();
   await ctx.watch();
   await (await context(bootOptions)).watch();
   await import("./serve.mjs");
   console.log("Watching src/ and public/ for changes.");
 } else {
   const result = await build(options);
+  await writeDeck();
   const bootBytes = (await build(bootOptions)).metafile.outputs["dist/boot.js"].bytes;
   if (!debug && bootBytes > BOOT_LIMIT)
     throw new Error(`dist/boot.js is ${bootBytes} bytes; the boot screen must stay under ${BOOT_LIMIT}.`);
@@ -205,6 +233,16 @@ if (watch) {
     for (const [name, bytes] of Object.entries(byLibrary).sort((a, b) => b[1] - a[1]))
       report.push(`    ${name.padEnd(30)} ${(bytes / 1024).toFixed(1)} KB`);
   }
+  // deck.gl's bundle, by library too (vendor/deck-*/deck.js).
+  const deckOut = Object.values(deckBuild.metafile.outputs).find((o) => o.entryPoint);
+  const deckLibraries = {};
+  for (const [input, info] of Object.entries(deckOut.inputs)) {
+    const name = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(input)?.[1] || "src (rumb)";
+    deckLibraries[name] = (deckLibraries[name] || 0) + info.bytesInOutput;
+  }
+  report.push(`${deckFolder}/deck.js  ${(deckCode.length / 1024).toFixed(0)} KB`);
+  for (const [name, bytes] of Object.entries(deckLibraries).sort((a, b) => b[1] - a[1]))
+    report.push(`    ${name.padEnd(30)} ${(bytes / 1024).toFixed(1)} KB`);
   await writeFile("dist/bundle-report.txt", `${report.join("\n")}\n`);
 
   // 4b. Third-party notices: what ships in dist/ and under which licence, with
@@ -326,7 +364,7 @@ if (watch) {
   );
   console.log(`  boot.js ${(bootBytes / 1024).toFixed(1)} KB of ${BOOT_LIMIT / 1024} KB`);
   console.log(
-    `  MapLibre ${maplibrePkg.version}; ${duckdbFolder} and ${lisaFolder} in dist/vendor/, loaded on first use`,
+    `  MapLibre ${maplibrePkg.version}; ${duckdbFolder}, ${lisaFolder} and ${deckFolder.slice(7)} (${(deckCode.length / 1024).toFixed(0)} KB) in dist/vendor/, loaded on first use`,
   );
   console.log(
     `  service worker ${version}: ${shellFiles.length} shell files and ${predata.length} data files precached; offline.json lists ${vendorFiles.length} vendor files and ${dataFiles.length} data files in ${Object.keys(regions).length} regions`,

@@ -1,6 +1,9 @@
 // The MapLibre map: the region backdrop, the stack of data layers (one source
 // each, see map/layer-specs.js), Compare's own source, the selection, click
 // picking with layer identity, fitting, and repainting when the theme changes.
+// Looks MapLibre has no layer for (hexagon bins, a heatmap, arcs) are drawn by
+// deck.gl in the same WebGL context (map/deck.js), loaded the first time a
+// layer asks for one.
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { buildStyle, graticuleLines, mapColors, themedPaint } from "./basemap-style.js";
@@ -97,6 +100,49 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
   const cmpById = new Map();
   /** MapLibre layer id → rumb layer id, for the layers a click can pick. */
   const pickable = new Map([["cmp-fill", "cmp"]]);
+  /** MapLibre layer id → band ("area", "point", "label"), so clicks can put deck's hits between them. */
+  const bandOf = new Map();
+  // deck.gl looks: each rumb layer's descriptions (map/deck.js), drawn in
+  // stack order while the layer shows; `deckOwner` maps deck ids to rumb ids.
+  const decked = new Map(),
+    deckOwner = new Map();
+  let deck = null,
+    deckLoading = null;
+  function pushDeck() {
+    const list = [];
+    deckOwner.clear();
+    for (const id of order) {
+      const l = layers.get(id),
+        ds = decked.get(id);
+      if (!ds || !l?.visible || comparing) continue;
+      for (const d of ds) {
+        list.push(d);
+        deckOwner.set(d.id, id);
+      }
+    }
+    if (deck) deck.setLayers(list);
+    else if (list.length) loadDeck();
+  }
+  function loadDeck() {
+    // A computed URL, so the bundler leaves this import to the browser.
+    deckLoading ??= import(new URL(__DECK_URL__, document.baseURI).href).then(
+      (m) => {
+        deck = m.createDeck(map);
+        pushDeck();
+      },
+      (e) => {
+        deckLoading = null;
+        throw e;
+      },
+    );
+    return deckLoading;
+  }
+  /** The deck object under a screen point, as { layer (rumb id), object }, or null. */
+  const deckHit = (point) => {
+    if (!deck || !deckOwner.size) return null;
+    const hit = deck.pick(point.x, point.y);
+    return hit && deckOwner.has(hit.layer) ? { layer: deckOwner.get(hit.layer), object: hit.object } : null;
+  };
 
   const specsFor = (id) => {
     const l = layers.get(id);
@@ -117,6 +163,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
   function applyVisibility() {
     for (const [, l] of layers) for (const s of l.specs) show(s.id, l.visible && !comparing);
     for (const id of ["cmp-fill", "cmp-outline"]) show(id, comparing);
+    if (decked.size) pushDeck();
   }
   function interactiveLayers() {
     if (comparing) return ["cmp-fill"];
@@ -132,10 +179,21 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
   let captured = null;
   map.on("click", (e) => {
     if (captured) return captured.click?.(e.lngLat.toArray(), e);
-    // Every layer hit at the point, top first, one feature per layer.
+    // Every layer hit at the point, top first, one feature per layer; deck's
+    // looks draw above the areas and below MapLibre's points.
     const seen = new Set();
     const found = [];
-    for (const f of hits(e.point)) {
+    const all = hits(e.point);
+    const atop = all.filter((f) => bandOf.get(f.layer.id) !== "area");
+    const hex = deckHit(e.point);
+    for (const f of atop) {
+      const layer = pickable.get(f.layer.id);
+      if (seen.has(layer)) continue;
+      seen.add(layer);
+      found.push({ layer, id: pickedId(f) });
+    }
+    if (!found.length && hex) return onSelect({ layer: hex.layer, deck: hex.object, hits: [], lngLat: e.lngLat, additive: false });
+    for (const f of all) {
       const layer = pickable.get(f.layer.id);
       if (seen.has(layer)) continue;
       seen.add(layer);
@@ -150,7 +208,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       onPointer(e.lngLat);
       return;
     }
-    map.getCanvas().style.cursor = hits(e.point).length ? "pointer" : "";
+    map.getCanvas().style.cursor = hits(e.point).length || deckHit(e.point) ? "pointer" : "";
     onPointer(e.lngLat);
   });
   map.getCanvasContainer().addEventListener("mouseleave", () => onPointer(null));
@@ -229,6 +287,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       l.specs = specsFor(id);
       for (const s of l.specs) {
         map.addLayer(s.spec, ANCHORS[s.band]);
+        bandOf.set(s.id, s.band);
         if (s.interactive) pickable.set(s.id, id);
       }
       order.push(id);
@@ -247,6 +306,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       layers.delete(id);
       order = order.filter((x) => x !== id);
       orderKey = "";
+      if (decked.delete(id)) pushDeck();
     },
     has: (id) => layers.has(id),
     /**
@@ -285,6 +345,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
           }
         for (const s of l.specs) {
           map.addLayer(s.spec, ANCHORS[s.band]);
+          bandOf.set(s.id, s.band);
           if (s.interactive) pickable.set(s.id, id);
         }
         orderKey = "";
@@ -297,6 +358,17 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
         for (const [prop, value] of Object.entries(s.spec.layout || {})) map.setLayoutProperty(s.id, prop, value);
       }
     },
+    /**
+     * Draws a layer with deck.gl (descriptions as map/deck.js takes them, with
+     * ids of their own), or stops with null. deck.gl loads on first use.
+     */
+    setDeck(id, descriptions) {
+      if (descriptions?.length) decked.set(id, descriptions);
+      else if (!decked.delete(id)) return;
+      pushDeck();
+    },
+    /** Resolves once deck.gl has loaded (at once when nothing asked for it). */
+    deckReady: () => deckLoading || Promise.resolve(),
     /** The style a layer was last given. */
     styleOf: (id) => layers.get(id)?.style,
     setVisible(id, visible) {
@@ -313,6 +385,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       orderKey = key;
       order = next;
       for (const id of order) for (const s of layers.get(id).specs) map.moveLayer(s.id, ANCHORS[s.band]);
+      if (decked.size) pushDeck();
     },
     /** Shows Compare's areas (features with __rumb_id and __rumb_color) instead of the stack, or null to leave. */
     setCompare(features) {
