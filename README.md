@@ -15,6 +15,22 @@ navigator's course of constant bearing. It was called Field Atlas (repository
 
 ## What it does
 
+- **A desktop GIS workspace.** A menu bar (Project, View, Layer, Select,
+  Vector, Analysis, Help), a toolbar, and docked panels around the map, as in
+  QGIS.
+  - Panels: Layers, Data, Style, Analysis, Filter, Identify, Compare, SQL and
+    a Log of every message.
+  - Drag a panel's tab to another dock, split a dock with its ⋯ menu, fold a
+    dock to its tabs, and drag or arrow-key the dividers. The layout is kept
+    for your next visit. Layouts 1–4 (Workstation, Compare, Data and SQL, Map
+    only) set it back.
+  - Map tools on the toolbar: pan, identify, select (click features, or drag
+    a box) and measure.
+  - Bookmarks: named views, saved with the project.
+  - The status bar shows the cursor position, a scale you can type (1:24000),
+    the zoom, the CRS, timings, whether the project is saved, and new
+    messages.
+  - On a phone, one panel at a time, picked along the foot.
 - **Maps.** Choropleths of any numeric field, colors by category, or a single
   color.
   - Classes: quantile, equal interval, natural breaks (Jenks), standard
@@ -131,7 +147,9 @@ navigator's course of constant bearing. It was called Field Atlas (repository
 - **Offline.** Install it as an app, or choose **Download for offline** in the
   palette. The map, SQL and statistics then work with no network.
 - **Themes for the conditions you work in.**
-  - **Field Terminal** (amber and phosphor on black) is the default.
+  - **Workstation** (plain greys, a blue accent, the system's font) is the
+    default. It follows your system's light or dark setting, or pin either.
+  - **Field Terminal**: amber and phosphor on black.
   - **Terminal · Night** turns everything, the map included, dim red, to keep
     night vision.
   - **Terminal · Daylight** is high contrast for sunlight.
@@ -139,8 +157,7 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     theme.
 - **Keyboard first.** Ctrl/⌘ K opens a command palette that runs any command,
   switches layers and measures, changes theme and jumps to places. Single
-  keys reach every tool, and a status bar shows the cursor position, zoom,
-  timings, the SQL engine and the network.
+  keys reach every tool, and F10 reaches the menu bar.
 - **A little motion, if you want it.** On the first visit after an update, a
   boot screen draws a contour field and logs each step of loading, with
   timings. Changed readouts scramble into place. Both stay off when your
@@ -158,7 +175,8 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | Key | Does |
 | --- | --- |
 | Ctrl/⌘ K or `:` | Command palette: commands, layers, measures, themes, places, coordinates |
-| 1 2 3 4 | Map, Compare, Data, SQL |
+| 1 2 3 4 | Layouts: Workstation, Compare, Data and SQL, Map only |
+| F10 | The menu bar (arrow keys move through it) |
 | L S A | Layers, map style, spatial analysis settings |
 | N, J / K | Add a layer from the library; focus the layer below / above |
 | R | Run Find clusters |

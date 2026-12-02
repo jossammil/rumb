@@ -64,7 +64,7 @@ import { openHelp } from "./ui/help.js";
 import { createPalette, rankItems } from "./ui/palette.js";
 import { createStatusbar } from "./ui/statusbar.js";
 import { createDocks } from "./ui/docks.js";
-import { normalizeLayout, PANEL_IDS, PANELS, PRESETS } from "./ui/layout-tree.js";
+import { normalizeLayout, PANEL_IDS, PANELS, placed, PRESETS } from "./ui/layout-tree.js";
 import { openMenu } from "./ui/menu.js";
 import { createMenubar } from "./ui/menubar.js";
 import { applySettings, cycleTheme, getSettings, onSettings, openAppearance, update } from "./ui/themes.js";
@@ -547,7 +547,10 @@ async function start() {
         app.notify(layerScope(app.layer()).reason);
         app.docks.hide("compare");
       }
-    } else if (!visible.has("compare") && store.state.view === "compare") leaveCompare();
+    } else if (!visible.has("compare") && store.state.view === "compare" && !(app.docks.phone && placed(app.docks.tree).includes("compare")))
+      // On a phone one panel shows at a time: Compare stays on, coloring the
+      // map, while its panel is in the layout.
+      leaveCompare();
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
     if (visible.has("log")) app.statusbar.seen();
   }
@@ -995,6 +998,23 @@ async function start() {
     app,
     map: app.atlas.map,
     runCommand: app.runCommand,
+    /**
+     * Shows the panel that holds the first element matching a CSS selector,
+     * as a click on its tab would (the e2e checks, scripts/screens.mjs).
+     * Returns the panel id, or null when the element is in no panel.
+     */
+    reveal(selector) {
+      let el = null;
+      try {
+        el = document.querySelector(selector);
+      } catch {
+        return null;
+      }
+      const body = el?.closest("#panel-store > *, .pane-body > *");
+      const id = body ? Object.keys(PANEL_BODIES).find((k) => PANEL_BODIES[k] === body.id) || null : null;
+      if (id && !app.docks.isVisible(id)) app.docks.show(id);
+      return id;
+    },
     /** Appearance settings: rumb.appearance({ theme: "hud" }). */
     appearance: update,
     get state() {

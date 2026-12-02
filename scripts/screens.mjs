@@ -30,18 +30,27 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 await page.goto(`http://127.0.0.1:${port}/rumb/`);
 await page.waitForFunction(() => window.rumb?.timings.firstMap, null, { timeout: 60000 });
+// Controls in panels behind other tabs: their panel shows first (rumb.reveal).
+for (const name of ["click", "fill", "check", "selectOption", "focus"]) {
+  const act = page[name].bind(page);
+  page[name] = async (selector, ...rest) => {
+    await page.evaluate((s) => window.rumb?.reveal?.(s), selector).catch(() => null);
+    return act(selector, ...rest);
+  };
+}
+const openPanel = (id) => page.evaluate((panel) => window.rumb.app.docks.show(panel), id);
 let n = 0;
 const shot = (name) => page.screenshot({ path: `${dir}/${++n}-${name}.jpg`, type: "jpeg", quality: 82 });
 
 await page.click("#analyze");
 await page.locator("#inspect-panel", { hasText: "0.2768" }).waitFor();
 await page.evaluate(() => window.rumb.app.selectFeature("28049010100"));
-for (const theme of ["terminal", "terminal-night", "terminal-day", "hud", "fieldkit", "starship"]) {
+for (const theme of ["workstation-light", "workstation-dark", "terminal", "terminal-night", "terminal-day", "hud", "fieldkit", "starship"]) {
   await page.evaluate((t) => window.rumb.appearance({ theme: t }), theme);
   await page.waitForTimeout(400);
   await shot("theme-" + theme);
 }
-await page.evaluate(() => window.rumb.appearance({ theme: "terminal" }));
+await page.evaluate(() => window.rumb.appearance({ theme: "workstation" }));
 await page.evaluate(() => window.rumb.runCommand("appearance"));
 await page.waitForTimeout(300);
 await shot("appearance-motion");
@@ -50,11 +59,15 @@ await page.keyboard.press("2");
 await page.locator("#cmp-count", { hasText: "870" }).waitFor();
 await page.waitForTimeout(400);
 await shot("compare");
-await page.keyboard.press("4");
+await page.keyboard.press("3");
 await page.click("#run-query");
 await page.locator("#query-grid table").waitFor({ timeout: 60000 });
 await shot("sql");
 await page.keyboard.press("1");
+await page.click('.menubar-item[data-menu="view"]');
+await page.waitForTimeout(200);
+await shot("menu-view");
+await page.keyboard.press("Escape");
 await page.keyboard.press("Control+k");
 await page.keyboard.type("hinds");
 await page.waitForTimeout(200);
@@ -331,13 +344,13 @@ if (existsSync("dist/data/us/tiles/tiles.json")) {
   const at = await page.evaluate(() => window.rumb.map.project([-90.2, 38.63]));
   await page.mouse.click(box.x + at.x, box.y + at.y);
   await page.locator("#inspect-panel", { hasText: "29510125500" }).waitFor();
-  await page.click("#sec-analyze h2");
+  await openPanel("analysis");
   await shot("us-tracts-inspector-scope");
 }
 // The boot screen, forced (screens otherwise ask for reduced motion), in two
 // themes. The tracts file is held back 2 s, as on a slow network, so the shot
 // is taken mid-load rather than during the fade.
-for (const theme of ["terminal", "hud"]) {
+for (const theme of ["workstation", "terminal"]) {
   const boot = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await boot.addInitScript((t) => localStorage.setItem("rumb.settings", JSON.stringify({ theme: t })), theme);
   await boot.route("**/tracts.geojson", (route) => setTimeout(() => route.continue(), 2000));

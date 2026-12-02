@@ -100,7 +100,29 @@ const isTeardown = (text) => {
 const TEARDOWN_MS = 5000;
 let teardown = 0,
   teardownLatest = 0;
+// The workstation shows some panels as tabs behind others. A check acts on a
+// control the way a person would: its panel's tab first, then the control.
+// rumb.reveal(selector) shows the panel that holds the element (main.js).
+const ACTIONS = ["click", "dblclick", "fill", "check", "uncheck", "selectOption", "focus", "hover", "type", "press"];
+const revealFor = (p, selector) => p.evaluate((s) => window.rumb?.reveal?.(s) ?? null, selector).catch(() => null);
+function reachPanels(p) {
+  if (p.__panels) return;
+  p.__panels = true;
+  for (const name of ACTIONS) {
+    const act = p[name].bind(p);
+    p[name] = async (selector, ...rest) => {
+      await revealFor(p, selector);
+      return act(selector, ...rest);
+    };
+  }
+}
+/** Leaves Compare, back to the plain map (the old Map tab). */
+const toMap = (p) => p.evaluate(() => window.rumb.runCommand("view-map"));
+/** Shows a panel by id (layers, data, style, analysis, filter, identify, compare, sql, log). */
+const openPanel = (p, id) => p.evaluate((panel) => window.rumb.app.docks.show(panel), id);
+
 function watchErrors(target) {
+  reachPanels(target);
   const opener = running;
   let navigated = 0,
     closing = false;
@@ -212,8 +234,10 @@ const expect = (ok, message) => {
 };
 const shot = (name, p = page) =>
   shots ? p.screenshot({ path: path.join(shots, `${which}-${name}.png`) }) : null;
-const waitText = (selector, text, p = page) =>
-  p.locator(selector).filter({ hasText: text }).first().waitFor();
+const waitText = async (selector, text, p = page) => {
+  await revealFor(p, selector);
+  return p.locator(selector).filter({ hasText: text }).first().waitFor();
+};
 let lastDownloadName = "";
 async function download(selector, p = page) {
   const [file] = await Promise.all([p.waitForEvent("download"), p.click(selector)]);
@@ -994,7 +1018,7 @@ await check("flows-od", async () => {
     buffer: Buffer.from("origin,destination,trips\n" + rows.map((r) => r.join(",")).join("\n")),
   });
   await waitText("#work-content", "Table preview", p);
-  await p.click('[data-view="map"]');
+  await toMap(p);
   await p.click("#flows-tool");
   await p.waitForSelector("dialog[open] #flows-go");
   expect((await p.inputValue("#flows-from")) === "origin" && (await p.inputValue("#flows-to")) === "destination", "origin and destination guessed");
@@ -1088,13 +1112,13 @@ await check("restore", async () => {
   await waitText("#inspect-panel", "Global Moran", p);
   await waitText("#inspect-panel", ids[0], p);
   expect((await p.inputValue("#measure")) === "service_rate", "restored measure");
-  await p.click('[data-view="sql"]');
+  await openPanel(p, "sql");
   await p.fill("#sql-input", "SELECT count(*) AS total FROM measures");
   await p.click("#run-query");
   await waitText("#query-grid", "878", p);
   const csv = (await download("#export-query", p)).toString("utf8");
   expect(/total\r?\n878/.test(csv), "restored query CSV");
-  await p.click('[data-view="map"]');
+  await toMap(p);
   await p.click('[data-layer="tracts"]');
   await waitText("#inspect-panel", "0.2846", p);
   await p.selectOption("#study", "county:Adams County");
@@ -1135,11 +1159,13 @@ await check("points", async () => {
 
 await check("mobile", async () => {
   const p = await openPage({ width: 390, height: 844 });
-  await p.click("#mobile-settings");
-  await p.locator("#settings.open").waitFor();
+  // One panel at a time, picked along the foot.
+  await p.click('[data-switch="layers"]');
+  await p.locator("#sec-layers").waitFor();
+  expect(!(await p.locator("#map").isVisible()), "the map stayed up behind the Layers panel");
   await p.click('[data-layer="tracts"]');
-  if (await p.locator("#settings.open").count()) await p.click("#close-side");
-  await p.locator("#settings:not(.open)").waitFor();
+  await p.click('[data-switch="map"]');
+  await p.locator("#map").waitFor();
   await p.waitForTimeout(400);
   expect(await noOverflow(p), "page wider than a 390px phone");
   await shot("mobile", p);
@@ -1180,9 +1206,9 @@ await check("layers", async () => {
   expect((await p.inputValue("#measure")) === "poverty_pct", "tract measure restored");
   await p.click("#analyze");
   await waitText("#inspect-panel", "0.2768", p);
-  await p.click('[data-view="compare"]');
+  await openPanel(p, "compare");
   await waitText("#cmp-count", "870 of 878 areas ranked", p);
-  await p.click('[data-view="map"]');
+  await toMap(p);
   // A project keeps the stack and carries the library layers' files.
   const saved = await download("#save-project", p);
   const q = await openPage();
@@ -1809,7 +1835,7 @@ await check("report", async () => {
   expect((await p.$eval("#print-root .print-map", (img) => img.src.length)) > 10000, "map image");
   // Printing shows only the report.
   await p.emulateMedia({ media: "print" });
-  const shown = await p.evaluate(() => [getComputedStyle(document.querySelector("#print-root")).display, getComputedStyle(document.querySelector("#map-view")).display]);
+  const shown = await p.evaluate(() => [getComputedStyle(document.querySelector("#print-root")).display, getComputedStyle(document.querySelector(".shell-body")).display]);
   expect(shown.join() === "block,none", "print layout " + shown);
   if (which === "chromium") {
     const pdf = await p.pdf({ format: "Letter" });
@@ -1826,7 +1852,7 @@ await check("compare", async () => {
     if (r.url().includes("places-2025.json")) places.push(r.url());
   });
   expect(places.length === 0, "PLACES fetched before Compare opened");
-  await p.click('[data-view="compare"]');
+  await openPanel(p, "compare");
   await waitText("#cmp-count", "870 of 878", p);
   expect((await p.locator("#cmp-plot circle").count()) === 870, "870 plot points");
   let rows = csvRows(await download("#cmp-export", p));
@@ -1858,10 +1884,11 @@ await check("compare", async () => {
   await waitText("#cmp-selection", "0 selected", p);
   await first.locator("button").click();
   await p.selectOption("#cmp-color", "quadrant");
-  await p.focus("#cmp-split");
+  // The divider before the right dock widens it from the keyboard.
+  await p.focus('[data-split="s2"] > .divider');
   const prev = await p.locator("#cmp-panel").boundingBox();
   await p.keyboard.press("ArrowLeft");
-  expect((await p.locator("#cmp-panel").boundingBox()).width > prev.width, "splitter key");
+  expect((await p.locator("#cmp-panel").boundingBox()).width > prev.width, "divider key");
   await chooseSettings(
     p,
     ["poverty_pct", "housing_insecurity_pct", "food_insecurity_pct"],
@@ -1897,8 +1924,8 @@ await check("compare-districts", async () => {
     buffer: Buffer.from(JSON.stringify(districts)),
   });
   await p.click("#map-source");
-  await p.locator("#map-view:not([hidden])").waitFor();
-  await p.click('[data-view="compare"]');
+  await p.locator("#map").waitFor();
+  await openPanel(p, "compare");
   await chooseSettings(p, ["need", "reach", "capacity"], [40, 35, 25], ["higher", "lower", "higher"]);
   await waitText("#cmp-count", "3 of 4", p);
   const rows = csvRows(await download("#cmp-export", p));
@@ -1920,12 +1947,15 @@ await check("compare-mobile", async () => {
   const p = page;
   await p.setViewportSize({ width: 390, height: 844 });
   expect(await noOverflow(p), "page wider than a 390px phone");
-  const mobile = await p.locator("#cmp-panel").boundingBox();
-  expect(mobile.y >= (await p.locator("#map").boundingBox()).height, "panel below map");
-  await p.focus("#cmp-split");
-  await p.keyboard.press("ArrowUp");
-  expect((await p.locator("#cmp-panel").boundingBox()).height > mobile.height, "splitter key");
+  // One panel at a time: Compare, then the map it colors, still comparing.
+  await p.click('[data-switch="compare"]');
+  await p.locator("#cmp-panel").waitFor();
+  expect(!(await p.locator("#map").isVisible()), "the map stayed up behind Compare");
+  await p.click('[data-switch="map"]');
+  await p.locator("#map").waitFor();
+  expect((await p.evaluate(() => window.rumb.state.view)) === "compare", "Compare ended when the map showed");
   await p.setViewportSize({ width: 1440, height: 960 });
+  await p.locator("#cmp-panel").waitFor();
 });
 
 await check("legacy-project", async () => {
@@ -1941,7 +1971,7 @@ await check("legacy-project", async () => {
 });
 
 // ---- the shell: themes, palette, keys, status bar --------------------------------
-const THEMES = ["terminal", "terminal-night", "terminal-day", "hud", "fieldkit", "starship"];
+const THEMES = ["workstation", "workstation-light", "workstation-dark", "terminal", "terminal-night", "terminal-day", "hud", "fieldkit", "starship"];
 await check("themes", async () => {
   const p = await openPage();
   await p.click("#analyze");
@@ -1964,7 +1994,7 @@ await check("themes", async () => {
     );
     expect(roads, `${theme}: roads did not follow the theme`);
     expect(
-      (await p.evaluate(() => document.documentElement.dataset.theme)) === theme,
+      (await p.evaluate(() => document.documentElement.dataset.theme)) === (theme === "workstation" ? "workstation-light" : theme),
       `${theme} not applied`,
     );
     await p.waitForTimeout(300);
@@ -1984,7 +2014,7 @@ await check("palette", async () => {
   await p.keyboard.type("sql edit");
   await p.keyboard.press("Enter");
   await p.locator("#sql-input").waitFor();
-  expect((await p.evaluate(() => window.rumb.state.view)) === "sql", "palette did not open SQL");
+  expect(await p.locator("#sql-input").isVisible(), "palette did not open SQL");
   // Places are found by name, and choosing one selects it on the map.
   await p.keyboard.press("Control+k");
   await p.locator("#palette[open]").waitFor();
@@ -2008,10 +2038,13 @@ await check("palette", async () => {
 
 await check("keys", async () => {
   const p = await openPage();
+  // 1-4 pick layouts: Data and SQL, then the workstation.
   await p.keyboard.press("3");
   await waitText("#work-content", "rows", p);
+  await p.locator("#sql-input").waitFor();
   await p.keyboard.press("1");
-  await p.locator("#map-view:not([hidden])").waitFor();
+  await p.locator("#map").waitFor();
+  await p.locator("#sql-input").waitFor({ state: "hidden" });
   await p.keyboard.press("?");
   await p.locator("#dialog[open] .help-sheet").waitFor();
   await p.keyboard.press("Escape");
@@ -2023,10 +2056,157 @@ await check("keys", async () => {
   const after = await p.evaluate(() => document.documentElement.dataset.theme);
   expect(before !== after, "T did not change the theme");
   // Keys typed into a text box stay there.
-  await p.keyboard.press("4");
+  await openPanel(p, "sql");
   await p.click("#sql-input");
   await p.keyboard.type("1");
-  expect((await p.evaluate(() => window.rumb.state.view)) === "sql", "a key in the editor switched views");
+  expect(await p.locator("#sql-input").isVisible(), "a key in the editor switched layouts");
+  await p.context().close();
+});
+
+await check("docks", async () => {
+  const p = await openPage();
+  const paneOf = (panel) => p.evaluate((id) => document.querySelector(`.pane-tab-wrap[data-panel="${id}"]`)?.closest(".pane").dataset.pane, panel);
+  // Resize: the divider before the right dock, from the keyboard.
+  const width = async () => (await p.locator('[data-pane="right"]').boundingBox()).width;
+  const before = await width();
+  await p.focus('[data-split="s2"] > .divider');
+  await p.keyboard.press("ArrowLeft");
+  await p.keyboard.press("ArrowLeft");
+  expect((await width()) > before + 20, "divider keys did not widen the right dock");
+  // Fold and unfold: the bottom dock starts folded to its tabs.
+  await p.locator("#sql-input").waitFor({ state: "hidden" });
+  await p.click('[data-pane="bottom"] .pane-fold');
+  await p.locator("#sql-input").waitFor();
+  await p.click('[data-pane="bottom"] .pane-fold');
+  await p.locator("#sql-input").waitFor({ state: "hidden" });
+  // Move: drag the Style tab onto the left dock's tab strip.
+  const tab = await p.locator('.pane-tab-wrap[data-panel="style"] .pane-tab').boundingBox();
+  const strip = await p.locator('[data-pane="left"] .pane-tabs').boundingBox();
+  await p.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(strip.x + strip.width - 10, strip.y + strip.height / 2, { steps: 12 });
+  await p.mouse.up();
+  expect((await paneOf("style")) === "left", "Style did not move to the left dock: " + (await paneOf("style")));
+  // Split: the pane menu puts the right dock's tab in a pane of its own.
+  const panes = await p.locator(".pane").count();
+  await p.click('[data-pane="right"] .pane-menu');
+  await p.locator(".menu .menu-item", { hasText: /^Split down/ }).click();
+  expect((await p.locator(".pane").count()) === panes + 1, "split made no pane");
+  // The layout is kept for the next visit, and 1 puts the workstation back.
+  await p.reload();
+  await ready(p);
+  expect((await paneOf("style")) === "left", "layout not kept");
+  await p.keyboard.press("1");
+  expect((await paneOf("style")) === "right", "the workstation layout did not come back");
+  await shot("docks", p);
+  await p.context().close();
+});
+
+await check("menubar", async () => {
+  const p = await openPage();
+  const menus = await p.locator(".menubar-item").allTextContents();
+  expect(menus.join() === "Project,View,Layer,Select,Vector,Analysis,Help", "menus " + menus);
+  // F10, then arrows along the bar and into a menu; Enter runs the item.
+  await p.keyboard.press("F10");
+  expect((await p.evaluate(() => document.activeElement.dataset.menu)) === "project", "F10 did not reach the menu bar");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Enter");
+  await p.locator('.menu[aria-label="Layer"]').waitFor();
+  await p.keyboard.press("ArrowRight");
+  await p.locator('.menu[aria-label="Select"]').waitFor();
+  await p.keyboard.press("Escape");
+  await p.locator(".menu").waitFor({ state: "detached" });
+  // View ▸ Panels shows what is on screen and shows the rest.
+  await p.click('.menubar-item[data-menu="view"]');
+  expect((await p.locator('.menu-item[role="menuitemcheckbox"]', { hasText: /^Layers$/ }).getAttribute("aria-checked")) === "true", "Layers not checked");
+  await p.locator(".menu-item", { hasText: /^Log$/ }).click();
+  await p.locator("#log-list").waitFor();
+  // Analysis ▸ Find hot and cold spots runs Gi*.
+  await p.click('.menubar-item[data-menu="analysis"]');
+  await p.locator('.menu-item[data-command="hot-spots"]').click();
+  await waitText("#legend", "Gi* hot and cold spots", p);
+  await shot("menubar", p);
+  await p.context().close();
+});
+
+await check("toolbar-modes", async () => {
+  const p = await openPage();
+  const pressed = () => p.$$eval("#toolbar [data-mode]", (bs) => bs.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.mode).join());
+  expect((await pressed()) === "identify", "identify is the starting tool");
+  const box = await p.locator("#map").boundingBox();
+  const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
+  // Pan: a click picks nothing.
+  await p.click('[data-mode="pan"]');
+  expect((await pressed()) === "pan", "pan not shown as the tool");
+  await p.click("#fit");
+  await p.waitForTimeout(600);
+  await p.mouse.click(...at(0.55, 0.5));
+  await p.waitForTimeout(300);
+  expect((await p.evaluate(() => window.rumb.state.selected)) === null, "the pan tool selected a feature");
+  // Select: a dragged box selects many features, and the map does not move.
+  await p.click('[data-mode="select"]');
+  const center = await p.evaluate(() => window.rumb.map.getCenter().toArray().join());
+  await p.mouse.move(...at(0.45, 0.4));
+  await p.mouse.down();
+  await p.mouse.move(...at(0.6, 0.6), { steps: 8 });
+  await p.mouse.up();
+  await p.waitForFunction(() => window.rumb.state.picks.length > 5);
+  expect((await p.evaluate(() => window.rumb.map.getCenter().toArray().join())) === center, "the map panned while selecting");
+  // Measure shows as the tool while it runs; Identify takes over again.
+  await p.click('[data-mode="measure"]');
+  expect((await pressed()) === "measure", "measure not shown as the tool");
+  await p.locator("#tool-card:not([hidden])").waitFor();
+  await p.click('[data-mode="identify"]');
+  await p.locator("#tool-card").waitFor({ state: "hidden" });
+  expect((await pressed()) === "identify", "identify not back");
+  // The status bar's scale takes a typed one.
+  await p.fill("#sb-scale-input", "1:250k");
+  await p.press("#sb-scale-input", "Enter");
+  await p.waitForFunction(() => document.querySelector("#sb-scale-input").value === "250,000");
+  await p.context().close();
+});
+
+await check("bookmarks", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.18, 32.3], zoom: 10 }));
+  await p.click("#bookmark-menu");
+  await p.locator(".menu-item", { hasText: "Bookmark this view" }).click();
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-89.6, 32.7], zoom: 6 }));
+  await p.click("#bookmark-menu");
+  await p.locator(".menu-item", { hasText: "Bookmark 1" }).click();
+  await p.waitForFunction(() => Math.abs(window.rumb.map.getZoom() - 10) < 0.01 && !window.rumb.map.isMoving());
+  // Renamed in Bookmarks…, kept in the project.
+  await p.evaluate(() => window.rumb.runCommand("bookmarks"));
+  await p.fill(".bookmark-list input", "Jackson");
+  await p.press(".bookmark-list input", "Tab");
+  await p.keyboard.press("Escape");
+  const saved = await download("#save-project", p);
+  const q = await openPage();
+  await restore(q, saved, "bookmarks.rumb");
+  expect((await q.evaluate(() => window.rumb.state.bookmarks.map((b) => b.name).join())) === "Jackson", "bookmark not restored");
+  await q.keyboard.press("Control+k");
+  await q.keyboard.type("Jackson");
+  await q.locator("#palette-list li", { hasText: "Jackson" }).first().waitFor();
+  await q.context().close();
+  await p.context().close();
+});
+
+await check("phone-layout", async () => {
+  const p = await openPage({ width: 390, height: 844 });
+  expect(await noOverflow(p), "page wider than a 390px phone");
+  expect(!(await p.locator(".menubar").isVisible()) && (await p.locator(".menubar-all").isVisible()), "menus not folded into one button");
+  await p.click(".menubar-all");
+  await p.locator(".menu .menu-heading", { hasText: "Analysis" }).waitFor();
+  await p.keyboard.press("Escape");
+  for (const panel of ["layers", "style", "analysis", "identify"]) {
+    await p.click(`[data-switch="${panel}"]`);
+    await p.locator(`[data-pane="phone"][data-panel="${panel}"]`).waitFor();
+    expect(await noOverflow(p), panel + " wider than a 390px phone");
+  }
+  await p.click('[data-switch="map"]');
+  await p.locator("#map").waitFor();
+  await shot("phone", p);
   await p.context().close();
 });
 
@@ -2042,7 +2222,6 @@ await check("statusbar", async () => {
   expect((await p.textContent("#sb-db span")) === "idle", "database idle before use");
   await p.click("#analyze");
   await waitText("#sb-time", "lisa", p);
-  await p.keyboard.press("4");
   await p.click("#run-query");
   await waitText("#sb-db", "ready", p);
   await waitText("#sb-state", "READY", p);
@@ -2052,9 +2231,10 @@ await check("statusbar", async () => {
 await check("narrow", async () => {
   const p = await openPage({ width: 320, height: 640 });
   expect(await noOverflow(p), "page wider than 320px");
-  await p.keyboard.press("4");
-  expect(await noOverflow(p), "SQL view wider than 320px");
-  await p.keyboard.press("2");
+  await p.click('[data-switch="sql"]');
+  await p.locator("#sql-input").waitFor();
+  expect(await noOverflow(p), "SQL panel wider than 320px");
+  await p.click('[data-switch="compare"]');
   await waitText("#cmp-count", "870", p);
   expect(await noOverflow(p), "Compare wider than 320px");
   await shot("narrow-320", p);
