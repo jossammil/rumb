@@ -33,45 +33,12 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { connectingBand, band, knn, symmetrize } from "../src/stats/neighbors.js";
-import { randomGenerator } from "../src/stats/random.js";
+import { byId, graph, inputs } from "./benchmark-inputs.mjs";
 import { scan, windows } from "../src/stats/scan.js";
 import { analyze } from "../src/stats/stats.js";
 import { fitModel } from "../src/stats/models.js";
 
-const N = 9129,
-  COLUMNS = 179,
-  ROWS = 51;
-
-/** The synthetic inputs, the same on every run. */
-function inputs() {
-  const random = randomGenerator(20261123);
-  const xy = Array.from({ length: N }, () => [random() * 1e6, random() * 1.2e6]);
-  const population = xy.map(() => 1000 + Math.round(random() * 7000));
-  const cases = population.map((p) => Math.round(p * 0.01 * (0.5 + random())));
-  const ids = xy.map((_, i) => "a" + String(i).padStart(5, "0"));
-  // The lattice cell of area i: row ⌊i / 179⌋, column i mod 179.
-  const queen = ids.map((_, i) => {
-    const r = Math.floor(i / COLUMNS),
-      c = i % COLUMNS,
-      out = [];
-    for (let dr = -1; dr <= 1; dr++)
-      for (let dc = -1; dc <= 1; dc++) {
-        const rr = r + dr,
-          cc = c + dc;
-        if ((dr || dc) && rr >= 0 && rr < ROWS && cc >= 0 && cc < COLUMNS) out.push(rr * COLUMNS + cc);
-      }
-    return out;
-  });
-  // A smooth surface plus noise, so the models find dependence.
-  const x1 = ids.map((_, i) => Math.sin(i / 400) + random()),
-    x2 = ids.map(() => random() * 10);
-  const y = ids.map((_, i) => 2 + x1[i] - 0.2 * x2[i] + Math.cos((i % COLUMNS) / 20) + random());
-  return { xy, population, cases, ids, queen, x1, x2, y };
-}
-
-const byId = (ids, values) => Object.fromEntries(ids.map((id, i) => [id, values[i]]));
-const graph = (ids, rows) => Object.fromEntries(ids.map((id, i) => [id, rows[i].map((j) => ids[j])]));
-
+const N = 9129;
 const STEPS = {
   knn6: { budget: [5, 300], run: ({ xy }) => `${knn(xy, 6).length} rows` },
   band: {

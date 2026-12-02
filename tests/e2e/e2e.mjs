@@ -602,7 +602,11 @@ await check("gpu-parity", async () => {
   const pValues = () =>
     p.evaluate(() => {
       const r = window.rumb.state.result;
-      return { byId: Object.fromEntries(Object.entries(r.byId).map(([id, v]) => [id, v.p ?? null])), globalP: r.globalP ?? null, on: r.computedOn };
+      return {
+        byId: Object.fromEntries(Object.entries(r.byId).map(([id, v]) => [id, v.p ?? v.cluster ?? null])),
+        globalP: JSON.stringify([r.globalP ?? null, (r.clusters || []).map((k) => [k.center, k.p, k.llr, k.members.length])]),
+        on: r.computedOn,
+      };
     });
   const runWith = async (gpu) => {
     await p.evaluate((g) => {
@@ -615,9 +619,10 @@ await check("gpu-parity", async () => {
     await p.waitForSelector("#computed-on", { timeout: 120000 });
     return pValues();
   };
-  const compare = async (label) => {
+  const compare = async (label, first = false) => {
     const gpu = await runWith("always");
-    if (gpu.on?.device !== "gpu") return false;
+    if (gpu.on?.device !== "gpu" && first) return false;
+    expect(gpu.on?.device === "gpu", `${label} ran on ${gpu.on?.device}`);
     await waitText("#computed-on", "Computed on the GPU", p);
     const cpu = await runWith("off");
     await waitText("#computed-on", "Computed on the CPU", p);
@@ -627,7 +632,7 @@ await check("gpu-parity", async () => {
     expect(cpu.globalP === gpu.globalP, `${label}: global p ${cpu.globalP} vs ${gpu.globalP}`);
     return true;
   };
-  if (!(await compare("Local Moran"))) {
+  if (!(await compare("Local Moran", true))) {
     await p.context().close();
     if (strict) throw new Error("No WebGPU adapter in this browser.");
     return "skip";
@@ -640,6 +645,15 @@ await check("gpu-parity", async () => {
   await p.waitForSelector("#gi-inference");
   await p.selectOption("#gi-inference", "permutation");
   await compare("Gi*");
+  // The scan: replicate maxima bounded on the GPU, near ones redone on the CPU.
+  await p.keyboard.press("n");
+  await p.click('[data-library="chr_counties_2025"]');
+  await waitText("#toast", "Added County Health Rankings", p);
+  await p.evaluate(() => window.rumb.app.setMeasure("v138_rawvalue"));
+  await p.selectOption("#method", "scan");
+  await p.waitForSelector("#scan-pop");
+  await p.selectOption("#scan-pop", "0.5");
+  await compare("Scan");
   await p.evaluate(() => window.rumb.appearance({ gpu: "auto" }));
   await p.context().close();
 });

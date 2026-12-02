@@ -18,7 +18,11 @@ self.onmessage = async ({ data }) => {
       result = fitModel(data);
     } else if (type === "scan") {
       const { scanAreas } = await import("./scan.js");
-      result = scanAreas({ ...data, onProgress: (progress) => self.postMessage({ id, progress }) });
+      const onProgress = (progress) => self.postMessage({ id, progress });
+      if (data.gpu && data.gpu !== "off") {
+        const { scanOnDevice } = await import("./gpu/scan.js");
+        result = await scanAreas({ ...data, onProgress }, (options) => scanOnDevice(options, data.gpu));
+      } else result = scanAreas({ ...data, onProgress });
     } else if (type === "bilisa" || type === "eblisa") {
       const { bivariate, ebMoran } = await import("./variants.js");
       result = await (type === "bilisa" ? bivariate(data) : ebMoran(data));

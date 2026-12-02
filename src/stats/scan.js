@@ -259,7 +259,32 @@ function largestRatio(cases, expectedPer, C, zones, direction, minCases) {
  * the most likely one always). A scan whose window entries × replicates pass
  * `budget` does not run and returns { advice } (scanAdvice) instead.
  */
-export function scan({
+export function scan(options) {
+  const run = scanSetup(options);
+  return run.advice ? run : cpuScan(run);
+}
+
+/** The replicates of a set-up scan (scanSetup) on the CPU, and the result. */
+export function cpuScan(run) {
+  const maxima = new Float64Array(run.replicates);
+  for (let r = 0; r < run.replicates; r++) {
+    maxima[r] = replicateMaximum(run, r);
+    if (r % 50 === 49) run.onProgress((r + 1) / run.replicates);
+  }
+  const result = scanResult(run, maxima, (v) => maxima.reduce((s, m) => s + (m >= atLeast(v) ? 1 : 0), 0));
+  result.computedOn = { device: "cpu" };
+  return result;
+}
+
+/** The smallest replicate maximum that counts as reaching an observed LLR v (ties included). */
+export const atLeast = (v) => v - 1e-9 * Math.max(1, v);
+
+/**
+ * The scan's inputs checked and its windows built, with the observed
+ * clusters: everything but the replicates. Returns { advice } for a scan past
+ * the work budget.
+ */
+export function scanSetup({
   ids,
   cases,
   population,
@@ -299,17 +324,30 @@ export function scan({
     for (const j of members) taken[j] = 1;
     found.push({ ...best, members });
   }
-  // Monte Carlo: the largest ratio under the null, for every replicate. Each
-  // replicate draws from its own keyed stream (random.js), so replicates can
-  // run in any order, or on the GPU, with the same counts.
-  const tail = suffixSums(population),
-    maxima = new Float64Array(replicates);
-  for (let r = 0; r < replicates; r++) {
-    const simulated = multinomial(C, population, keyedStream(seed, STREAMS.scan, r), tail);
-    maxima[r] = largestRatio(simulated, expectedPer, C, zones, direction, minCases);
-    if (r % 50 === 49) onProgress((r + 1) / replicates);
-  }
-  const pOf = (v) => (maxima.reduce((s, m) => s + (m >= v - 1e-9 * Math.max(1, v) ? 1 : 0), 0) + 1) / (replicates + 1);
+  return {
+    ids, cases, population, points, n, C, P, expectedPer, zones, found, direction, minCases,
+    replicates, seed, alpha, onProgress, tail: suffixSums(population),
+  };
+}
+
+/**
+ * Replicate r's simulated cases: C cases spread in proportion to population
+ * by a multinomial draw from the replicate's own keyed stream (random.js), so
+ * replicates can be drawn in any order, or for the GPU, with the same counts.
+ */
+export const replicateCases = (run, r) => multinomial(run.C, run.population, keyedStream(run.seed, STREAMS.scan, r), run.tail);
+
+/** Replicate r's largest LLR over every window, in f64. */
+export const replicateMaximum = (run, r) =>
+  largestRatio(replicateCases(run, r), run.expectedPer, run.C, run.zones, run.direction, run.minCases);
+
+/**
+ * The result from the replicates: `maxima` (one per replicate) and
+ * `reaching(v)`, how many replicates reach an observed LLR v.
+ */
+export function scanResult(run, maxima, reaching) {
+  const { ids, cases, population, points, expectedPer, found, replicates, alpha, C, P } = run;
+  const pOf = (v) => (reaching(v) + 1) / (replicates + 1);
   const result = found.map((f, rank) => {
     const c = f.members.reduce((s, j) => s + cases[j], 0),
       e = f.members.reduce((s, j) => s + expectedPer[j], 0),
@@ -345,19 +383,22 @@ export function scan({
  * method registry reads (stats/methods.js, "scan"), or { method: "scan",
  * advice } for a scan past the work budget.
  */
-export function scanAreas({
-  cases,
-  population,
-  points,
-  studyIds,
-  maxPop = 0.25,
-  maxMiles = null,
-  direction = "high",
-  permutations = 999,
-  seed = 12345,
-  budget = SCAN_BUDGET,
-  onProgress,
-}) {
+export function scanAreas(
+  {
+    cases,
+    population,
+    points,
+    studyIds,
+    maxPop = 0.25,
+    maxMiles = null,
+    direction = "high",
+    permutations = 999,
+    seed = 12345,
+    budget = SCAN_BUDGET,
+    onProgress,
+  },
+  runScan = scan,
+) {
   const study = studyIds == null ? null : new Set(studyIds.map(String));
   const byId = Object.create(null),
     ids = [];
@@ -372,7 +413,7 @@ export function scanAreas({
     byId[id] = { cases: Number.isFinite(c) ? c : null, population: p > 0 ? p : null, reason, cluster: "NA", neighbors: [] };
     if (!reason) ids.push(id);
   }
-  const out = scan({
+  const out = runScan({
     ids,
     cases: ids.map((id) => cases[id]),
     population: ids.map((id) => population[id]),
@@ -385,33 +426,38 @@ export function scanAreas({
     budget,
     onProgress,
   });
-  if (out.advice) return { method: "scan", n: ids.length, advice: out.advice };
-  const { total } = out;
-  for (const id of ids) {
-    const r = byId[id];
-    r.expected = (total.cases * r.population) / total.population;
-    r.cluster = "NS";
+  // runScan may answer later (scanOnDevice, stats/gpu/scan.js).
+  return out instanceof Promise ? out.then(finish) : finish(out);
+  function finish(out) {
+    if (out.advice) return { method: "scan", n: ids.length, advice: out.advice };
+    const { total } = out;
+    for (const id of ids) {
+      const r = byId[id];
+      r.expected = (total.cases * r.population) / total.population;
+      r.cluster = "NS";
+    }
+    for (const k of out.clusters) for (const id of k.members) byId[id].cluster = "K" + k.rank;
+    const missing = Object.values(byId).filter((r) => r.reason === "Missing count").length;
+    return {
+      method: "scan",
+      n: ids.length,
+      missing,
+      clusters: out.clusters,
+      total,
+      byId,
+      permutations,
+      seed,
+      alpha: 0.05,
+      fdr: false,
+      maxPop,
+      maxMiles,
+      direction,
+      methodNote:
+        "Kulldorff spatial scan, Poisson model, purely spatial: circular windows around each area's center of population up to " +
+        Math.round(maxPop * 100) + "% of the population" + (maxMiles ? " and " + maxMiles + " mi" : "") +
+        "; expected counts at the overall rate; Monte Carlo p-values from " + permutations +
+        " multinomial replicates; secondary clusters do not overlap a stronger one.",
+      computedOn: out.computedOn ?? null,
+    };
   }
-  for (const k of out.clusters) for (const id of k.members) byId[id].cluster = "K" + k.rank;
-  const missing = Object.values(byId).filter((r) => r.reason === "Missing count").length;
-  return {
-    method: "scan",
-    n: ids.length,
-    missing,
-    clusters: out.clusters,
-    total,
-    byId,
-    permutations,
-    seed,
-    alpha: 0.05,
-    fdr: false,
-    maxPop,
-    maxMiles,
-    direction,
-    methodNote:
-      "Kulldorff spatial scan, Poisson model, purely spatial: circular windows around each area's center of population up to " +
-      Math.round(maxPop * 100) + "% of the population" + (maxMiles ? " and " + maxMiles + " mi" : "") +
-      "; expected counts at the overall rate; Monte Carlo p-values from " + permutations +
-      " multinomial replicates; secondary clusters do not overlap a stronger one.",
-  };
 }

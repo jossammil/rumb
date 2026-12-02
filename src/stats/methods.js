@@ -659,7 +659,12 @@ export function computedOnText(c) {
   if (!c) return "";
   if (c.device !== "gpu") return "Computed on the CPU";
   const notes = [c.name];
-  if (c.rechecked) notes.push(c.rechecked.toLocaleString() + " near-" + (c.rechecked === 1 ? "tie" : "ties") + " rechecked on the CPU");
+  if (c.rechecked)
+    notes.push(
+      c.unit === "replicate"
+        ? c.rechecked.toLocaleString() + (c.rechecked === 1 ? " replicate" : " replicates") + " near a cluster's ratio redone on the CPU"
+        : c.rechecked.toLocaleString() + " near-" + (c.rechecked === 1 ? "tie" : "ties") + " rechecked on the CPU",
+    );
   if (c.cpuAreas) notes.push(c.cpuAreas.toLocaleString() + (c.cpuAreas === 1 ? " area" : " areas") + " with many neighbors on the CPU");
   return "Computed on the GPU (" + notes.filter(Boolean).join("; ") + ")";
 }
