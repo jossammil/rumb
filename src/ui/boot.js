@@ -38,7 +38,7 @@ float noise(vec2 p) {
 }
 float fbm(vec2 p) {
   float v = 0.0, a = 0.5;
-  for (int k = 0; k < 5; k++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
+  for (int k = 0; k < 4; k++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
   return v;
 }
 void main() {
@@ -46,7 +46,7 @@ void main() {
   float v = fbm(uv * 2.2 + vec2(t * 0.02, -t * 0.013)) + 0.15 * fbm(uv * 5.0 - t * 0.03);
   float level = v * 16.0;
   float d = abs(fract(level - 0.5) - 0.5) / fwidth(level);
-  float line = 1.0 - clamp(d - 0.5, 0.0, 1.0);
+  float line = 1.0 - clamp(d, 0.0, 1.0);
   float index = step(4.5, mod(floor(level + 0.5), 5.0));
   vec2 c = gl_FragCoord.xy / res - 0.5;
   float fade = clamp(t * 0.8, 0.0, 1.0) * (1.0 - smoothstep(0.35, 0.75, length(c)));
@@ -97,8 +97,9 @@ function field(canvas) {
   gl.uniform3fv(at("bg"), rgb("--bg1"));
   gl.uniform3fv(at("ink"), rgb("--line-strong"));
   gl.uniform3fv(at("hi"), rgb("--accent"));
-  // Adaptive frame budget: draw at a fraction of the CSS size, and lower it
-  // when frames run long, so the field never competes with the map's start.
+  // Adaptive frame budget: at most 30 frames a second, at a fraction of the
+  // CSS size, lowered when frames run long, so the field leaves the main
+  // thread and GPU to the map's start.
   let scale = 0.5,
     frame = 0,
     slow = 0,
@@ -107,10 +108,11 @@ function field(canvas) {
   const start = performance.now();
   const draw = (now) => {
     raf = requestAnimationFrame(draw);
-    if (last && now - last > 24) slow++;
+    if (last && now - last < 30) return;
+    if (last && now - last > 50) slow++;
     last = now;
     if (++frame % 20 === 0) {
-      if (slow > 6 && scale > 0.2) scale *= 0.7;
+      if (slow > 6 && scale > 0.15) scale *= 0.7;
       slow = 0;
     }
     const w = Math.max(1, Math.round(canvas.clientWidth * scale)),
