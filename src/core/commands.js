@@ -33,6 +33,7 @@ export const COMMANDS = [
   { id: "filter-draw", label: "Filter by a drawn area", group: "Filter" },
   { id: "filter-clear", label: "Clear the filter", group: "Filter" },
   { id: "locate", label: "Show my location", group: "Tools" },
+  { id: "tilt", label: "Tilt the map (or lay it flat)", group: "View" },
   { id: "run-analysis", label: "Run the chosen spatial analysis", group: "Analysis" },
   { id: "hot-spots", label: "Find hot and cold spots (Getis–Ord Gi*)", group: "Analysis" },
   { id: "export-stats", label: "Export analysis statistics as CSV", group: "Analysis" },

@@ -341,6 +341,7 @@ await check("boot", async () => {
     !requests.some((u) => /duckdb|geoda-lisa.*wasm/.test(u)),
     "analytics downloaded before the first map",
   );
+  expect(!requests.some((u) => /vendor\/deck-/.test(u)), "deck.gl downloaded for a map that draws no hexagons, heatmap or arcs");
   // Roads and add-on layers wait for the first map; roads then draw on their own.
   await page.waitForFunction(() => window.rumb.map.querySourceFeatures("roads").length > 0);
   const late = await page.evaluate(() => {
@@ -377,7 +378,7 @@ await check("boot-screen", async () => {
   const early = await p.evaluate(() =>
     performance
       .getEntriesByType("resource")
-      .filter((e) => /duckdb|geoda-lisa|gsap|ScrambleText/.test(e.name) && e.startTime < window.rumb.timings.firstMap - 1)
+      .filter((e) => /duckdb|geoda-lisa|gsap|ScrambleText|vendor\/deck-/.test(e.name) && e.startTime < window.rumb.timings.firstMap - 1)
       .map((e) => e.name),
   );
   expect(early.length === 0, "analytics or animation code loaded before the first map: " + early.join(", "));
@@ -801,6 +802,93 @@ await check("points", async () => {
   await waitText("#toast", "Opened a shared map", q);
   const rebuilt = await q.evaluate(() => window.rumb.state.layers.find((l) => l.generated)?.collection.features.length);
   expect(rebuilt === cells, "rebuilt cells " + rebuilt);
+  await q.context().close();
+});
+
+// Point layers drawn by deck.gl: hexagon bins (flat and 3D), their popup,
+// tilt, the PNG, a share link, and a heatmap.
+await check("hexbin", async () => {
+  const p = await openPage();
+  await p.keyboard.press("n");
+  await p.click('[data-library="places_of_worship_2020"]');
+  await waitText("#toast", "Added Places of worship", p);
+  const canvas = () => p.evaluate(() => window.rumb.map.getCanvas().toDataURL("image/png"));
+  const changed = (a, b) =>
+    p.evaluate(
+      async ([a, b]) => {
+        const load = (u) => new Promise((r) => { const i = new Image(); i.onload = () => r(i); i.src = u; });
+        const [x, y] = await Promise.all([load(a), load(b)]);
+        const c = new OffscreenCanvas(x.width, x.height), g = c.getContext("2d");
+        g.drawImage(x, 0, 0);
+        const da = g.getImageData(0, 0, x.width, x.height).data;
+        g.drawImage(y, 0, 0);
+        const db = g.getImageData(0, 0, x.width, x.height).data;
+        let n = 0;
+        for (let i = 0; i < da.length; i += 4) if (Math.abs(da[i] - db[i]) + Math.abs(da[i + 1] - db[i + 1]) + Math.abs(da[i + 2] - db[i + 2]) > 30) n++;
+        return n / (da.length / 4);
+      },
+      [a, b],
+    );
+  await p.waitForFunction(() => window.rumb.map.loaded());
+  const before = await canvas();
+  await p.evaluate(() => (document.querySelector("#look").open = true));
+  await p.selectOption("#look-render", "hexbin");
+  await waitText("#legend", "Points per hexagon", p);
+  await waitText("#legend", "416 hexagons, 5 mi center to corner", p);
+  await p.evaluate(() => window.rumb.app.atlas.deckReady());
+  expect(
+    await p.evaluate(() => performance.getEntriesByType("resource").some((e) => /vendor\/deck-.*\/deck\.js/.test(e.name))),
+    "deck.gl loaded from its vendor folder",
+  );
+  expect(!(await p.evaluate(() => window.rumb.map.getLayer("lyr-places_of_worship_2020-point"))), "points hidden under hexagons");
+  await p.waitForFunction(() => window.rumb.map.loaded());
+  // The map canvas (which the PNG export and the report read) has deck's pixels.
+  const share = await changed(before, await canvas());
+  expect(share > 0.05, "hexagons drawn into the map canvas: " + (share * 100).toFixed(1) + "% of pixels changed");
+  // Jackson's hexagon holds 89 places; its popup lists them and zooms to them.
+  const at = await p.evaluate(() => {
+    const q = window.rumb.map.project([-90.18, 32.3]),
+      r = window.rumb.map.getCanvas().getBoundingClientRect();
+    return { x: q.x + r.x, y: q.y + r.y };
+  });
+  await p.mouse.click(at.x, at.y);
+  await waitText("[data-bin]", "89 points", p);
+  await waitText("[data-bin]", "and 83 more", p);
+  const zoom = await p.evaluate(() => window.rumb.map.getZoom());
+  await p.click("[data-bin] button");
+  await p.waitForFunction((z) => window.rumb.map.getZoom() > z + 1, zoom);
+  await p.keyboard.press("0");
+  // 3D columns tilt the map; V toggles it; without columns it lies flat.
+  await p.check("#look-extrude");
+  await p.waitForFunction(() => window.rumb.map.getPitch() === 45);
+  expect(await p.isVisible("#tilt"), "tilt button shown with 3D columns");
+  await p.keyboard.press("v");
+  await p.waitForFunction(() => window.rumb.map.getPitch() === 0);
+  await p.keyboard.press("v");
+  await p.waitForFunction(() => window.rumb.map.getPitch() === 45);
+  // The look travels in a share link.
+  await p.evaluate(() => window.rumb.runCommand("share"));
+  await p.locator("#share-link").waitFor();
+  const url = await p.inputValue("#share-link");
+  await p.keyboard.press("Escape");
+  await p.uncheck("#look-extrude");
+  await p.waitForFunction(() => window.rumb.map.getPitch() === 0);
+  expect(!(await p.isVisible("#tilt")), "tilt button hidden without 3D columns");
+  // A heatmap instead: its own legend, no pickable objects.
+  await p.selectOption("#look-render", "heatmap");
+  await waitText("#legend", "Point density, relative to the view", p);
+  await waitText("#legend", "A screen heatmap of 2,067 points", p);
+  await p.selectOption("#look-render", "points");
+  await p.waitForFunction(() => !!window.rumb.map.getLayer("lyr-places_of_worship_2020-point"));
+  const q = await openPage();
+  await q.goto(url.replace(/^https?:\/\/[^/]+/, origin));
+  await ready(q);
+  await waitText("#toast", "Opened a shared map", q);
+  await waitText("#legend", "Points per hexagon", q);
+  const look = await q.evaluate(() => window.rumb.state.stack.find((e) => e.id === "places_of_worship_2020")?.style);
+  expect(look?.render === "hexbin" && look.extrude === true, "shared look " + JSON.stringify(look));
+  await q.waitForFunction(() => window.rumb.map.getPitch() === 45);
+  await p.context().close();
   await q.context().close();
 });
 

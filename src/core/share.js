@@ -17,7 +17,10 @@ const VIEW_KEYS = [
   "measure", "category", "palette", "classification", "count", "breaks",
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
 ];
-const LOOK_KEYS = ["color", "opacity", "size", "shape", "outline", "outlineColor", "hatch"];
+const LOOK_KEYS = [
+  "color", "opacity", "size", "shape", "outline", "outlineColor", "hatch",
+  "render", "hexMiles", "extrude", "height", "heatRadius",
+];
 
 const toBase64Url = (bytes) => {
   let binary = "";
@@ -198,6 +201,11 @@ export function readShare(data, { known, palettes, region }) {
         outline: num(st.outline, 0, 5),
         outlineColor: color(st.outlineColor),
         hatch: st.hatch === true ? true : undefined,
+        render: ["hexbin", "heatmap"].includes(st.render) ? st.render : undefined,
+        hexMiles: num(st.hexMiles, 0.5, 50),
+        extrude: st.extrude === true ? true : undefined,
+        height: num(st.height, 1, 10),
+        heatRadius: num(st.heatRadius, 5, 100),
       }),
     );
     stack.push({

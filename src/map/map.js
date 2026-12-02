@@ -256,6 +256,13 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
     flyTo(lonlat, zoom = 12) {
       map.flyTo({ center: lonlat, zoom: Math.max(map.getZoom(), zoom), duration: moveDuration(700) });
     },
+    /** Tilts the map 45° for 3D columns, or lays it flat. */
+    tilt(on) {
+      const pitch = on ? 45 : 0;
+      if (Math.abs(map.getPitch() - pitch) < 0.5) return;
+      map.easeTo({ pitch, duration: moveDuration(500) });
+    },
+    tilted: () => map.getPitch() > 0.5,
     /** Opens a popup holding `content` (an element) at a position; closes any other. */
     popup(lngLat, content) {
       popupNow?.remove();
@@ -367,6 +374,8 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       else if (!decked.delete(id)) return;
       pushDeck();
     },
+    /** The deck object at a screen point ({ x, y }): { layer (rumb id), object }, or null. */
+    deckAt: (point) => deckHit(point),
     /** Resolves once deck.gl has loaded (at once when nothing asked for it). */
     deckReady: () => deckLoading || Promise.resolve(),
     /** The style a layer was last given. */
@@ -423,6 +432,11 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
     visibleIds(id) {
       const l = layers.get(id);
       const shown = (l?.specs || []).filter((s) => s.interactive && map.getLayer(s.id)).map((s) => s.id);
+      // Points drawn by deck.gl (hexagons, a heatmap): the ones inside the view.
+      if (!shown.length && decked.has(id)) {
+        const b = map.getBounds();
+        return [...l.byId].filter(([, f]) => f.geometry?.type === "Point" && b.contains(f.geometry.coordinates)).map(([fid]) => fid);
+      }
       if (!shown.length) return [];
       return [...new Set(map.queryRenderedFeatures({ layers: shown }).map(pickedId))];
     },

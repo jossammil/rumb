@@ -38,7 +38,8 @@ export async function buildReport(app, { sections, title, notes }) {
   const filter = app.filter.current();
   const kept = app.filter.keptFor(l);
   const selected = [...new Set([...(state.picks || []), state.selected].filter(Boolean).map(String))];
-  const measureLabel = state.category ? app.label(state.category) : state.measure ? app.label(state.measure) : l.name;
+  const measureLabel =
+    app.style.lookTitle() || (state.category ? app.label(state.category) : state.measure ? app.label(state.measure) : l.name);
   const parts = [];
   const section = (id, heading, ...body) => parts.push(h("section", { class: "print-section", "data-section": id }, heading && h("h2", { text: heading }), body));
 

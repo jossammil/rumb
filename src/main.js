@@ -9,7 +9,7 @@ import "./styles/panels.css";
 import "./styles/themes.css";
 import "./styles/print.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
-import { number } from "./catalog/format.js";
+import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
 import { bindCommands, COMMANDS } from "./core/commands.js";
 import { featureId } from "./core/features.js";
@@ -742,11 +742,45 @@ async function start() {
     );
   }
 
+  /** A popup for one hexagon of a point layer drawn as hexagons: its points, and a way to zoom to them. */
+  function showBinPopup(layerId, bin, lngLat) {
+    const l = app.layerById(layerId);
+    if (!l) return;
+    const fields = app.searchFields(l);
+    const wanted = new Set(bin.ids);
+    const members = l.collection.features.filter((f) => wanted.has(featureId(f)));
+    const title = (f) => featureTitle(f.properties || {}, featureId(f), fields.labelField);
+    app.atlas.popup(
+      lngLat,
+      h(
+        "div",
+        { class: "map-popup", "data-popup": layerId, "data-bin": String(bin.count) },
+        h("h3", { text: plural(bin.count, "point") }),
+        h("p", { class: "subtle", text: l.name + " · one hexagon" }),
+        h(
+          "ul",
+          { class: "bin-list" },
+          members.slice(0, 6).map((f) => h("li", { text: title(f) })),
+          members.length > 6 && h("li", { class: "subtle", text: "and " + number(members.length - 6, 0) + " more" }),
+        ),
+        h("button", {
+          class: "plain-btn",
+          text: "Zoom to these",
+          onclick: () => {
+            app.atlas.closePopup();
+            app.atlas.fit({ type: "FeatureCollection", features: members });
+          },
+        }),
+      ),
+    );
+  }
+
   app.atlas = initMap({
     region: catalog.region,
     regionPath: catalog.path,
-    onSelect: ({ layer, id, lngLat, additive }) => {
+    onSelect: ({ layer, id, lngLat, additive, deck }) => {
       if (layer === "cmp") return app.compare.toggle(id);
+      if (deck) return deck.ids ? showBinPopup(layer, deck, lngLat) : null;
       // The topmost feature wins: the focus layer's opens the inspector; any other a popup.
       app.atlas.closePopup();
       if (layer !== store.state.active) showPopup(layer, id, lngLat);
@@ -982,6 +1016,10 @@ function wire(app) {
         const { openReport } = await import("./report/report.js");
         openReport(app);
       }),
+    tilt: () => {
+      if (app.state.view !== "map") app.setView("map");
+      app.atlas.tilt(!app.atlas.tilted());
+    },
     "layer-down": () => stepFocus(app, -1),
     "layer-up": () => stepFocus(app, 1),
   });
@@ -1114,6 +1152,13 @@ function wire(app) {
   look("look-outline", "outline", Number);
   look("look-outline-color", "outlineColor");
   on("look-label", "change", (ev) => app.setLook({ label: ev.target.value || null }));
+  // Point layers drawn as hexagons or a heatmap (map/point-looks.js).
+  look("look-render", "render", (v) => (v === "points" ? undefined : v));
+  look("look-hex", "hexMiles", Number);
+  look("look-height", "height", Number);
+  look("look-heat", "heatRadius", Number);
+  on("look-extrude", "change", (ev) => app.setLook({ style: { extrude: ev.target.checked || undefined } }));
+  on("tilt", "click", () => runCommand("tilt"));
   on("filter-hide", "change", (ev) => {
     store.set({ filterMode: ev.target.checked ? "hide" : "dim" });
     app.renderAll();
@@ -1193,7 +1238,8 @@ function wire(app) {
         title: $("map-title").textContent,
         subtitle:
           (clustered ? method.legendTitle + " · " : "") +
-          (state.category ? app.label(state.category) : state.measure ? app.label(state.measure) : app.layer().name) +
+          (app.style.lookTitle() ||
+            (state.category ? app.label(state.category) : state.measure ? app.label(state.measure) : app.layer().name)) +
           " · " +
           $("map-subtitle").textContent,
         legend: app.style.legendItems(),

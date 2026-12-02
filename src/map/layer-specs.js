@@ -38,6 +38,7 @@ export const DEFAULT_STYLE = {
   label: null, // a field name to label features with
   hatch: false, // true: hatch polygons whose estimate is unreliable (properties.__rumb_unreliable)
   faded: false, // true while a filter dims what it leaves out (data-driven opacity)
+  render: "points", // a point layer drawn by deck.gl instead ("hexbin", "heatmap"; map/point-looks.js) has no MapLibre layers
 };
 
 /** The MapLibre look for a stack entry's choices ({ opacity, size, shape, outline, outlineColor }, label). */
@@ -56,6 +57,7 @@ export function entryStyle(entry, kind) {
   if (look.outline != null) out.outlineWidth = look.outline;
   if (look.outlineColor) out.outlineColor = look.outlineColor;
   if (look.hatch && (kind === "polygon" || kind === "mixed")) out.hatch = true;
+  if (kind === "point" && (look.render === "hexbin" || look.render === "heatmap")) out.render = look.render;
   return out;
 }
 
@@ -145,6 +147,8 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
       layout: { "line-join": "round", "line-cap": "round" },
       paint: { "line-color": color, "line-width": st.lineWidth, "line-opacity": fade(st.pointOpacity) },
     });
+  // Hexagons and heatmaps are drawn by deck.gl (map/point-looks.js); the points themselves are not.
+  if (kind === "point" && st.render !== "points") return out;
   if (kind === "point" || mixed) {
     const filter = mixed ? { filter: is("Point") } : {};
     if (st.shape === "circle" || !st.shape)

@@ -1,6 +1,7 @@
 // Map style: the measure, classification and palette controls, and drawing
 // every stacked layer's colors (each from its own view settings) and the focus
 // layer's legend.
+import { number } from "../catalog/format.js";
 import { gapNotes } from "../catalog/gaps.js";
 import { featureId } from "../core/features.js";
 import { layerViewDefaults } from "../core/state.js";
@@ -18,6 +19,8 @@ import {
 } from "../map/classify.js";
 import { mapColors } from "../map/basemap-style.js";
 import { classItems, renderLegend, renderOthers } from "../map/legend.js";
+import { HEX_MILES } from "../map/hexbin.js";
+import { COLUMN_HEIGHT, HEAT_RADIUS, isExtruded, pointLook, renderOf } from "../map/point-looks.js";
 import { methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
 import { acsReliability, UNSTABLE_EVENTS } from "../stats/rates.js";
@@ -26,7 +29,9 @@ import { $, h, options } from "../ui/dom.js";
 export function createStyle(app) {
   let items = [],
     others = [],
-    lastCuts = [];
+    lastCuts = [],
+    lookTitle = null,
+    wasTall = false;
   /** Each layer's features as last drawn (with __rumb_color and __rumb_class), for exports. */
   const lastDrawn = new Map();
   /** Features of the active layer by ID, as last drawn. */
@@ -108,10 +113,24 @@ export function createStyle(app) {
     const entry = state.stack.find((e) => e.id === l.id) || {},
       look = entry.style || {};
     const single = !state.measure && !state.category;
-    for (const el of document.querySelectorAll("#look [data-look]")) {
-      const wants = el.dataset.look.split(" ");
-      el.hidden = !wants.some((w) => (w === "single" ? single : w === kind || (kind === "mixed" && w !== "single")));
-    }
+    const render = renderOf(look, kind);
+    // "dots": drawn as points (a point layer's own look, or a mixed layer's points).
+    const shows = (w) =>
+      w === "single"
+        ? single && render === "points"
+        : w === "dots"
+          ? kind === "mixed" || (kind === "point" && render === "points")
+          : w === "hexbin" || w === "heatmap"
+            ? render === w
+            : w === "columns"
+              ? render === "hexbin" && !!look.extrude
+              : w === kind || (kind === "mixed" && w !== "point");
+    for (const el of document.querySelectorAll("#look [data-look]")) el.hidden = !el.dataset.look.split(" ").some(shows);
+    $("look-render").value = render;
+    $("look-hex").value = String(look.hexMiles ?? HEX_MILES.default);
+    $("look-extrude").checked = !!look.extrude;
+    $("look-height").value = String(look.height ?? COLUMN_HEIGHT.default);
+    $("look-heat").value = String(look.heatRadius ?? HEAT_RADIUS.default);
     $("look-color").value = uniformOf(l);
     $("look-opacity").value = String(look.opacity ?? (kind === "point" ? 1 : 0.94));
     $("look-size").value = String(look.size ?? (kind === "line" ? 3 : 5));
@@ -240,7 +259,8 @@ export function createStyle(app) {
   function draw() {
     const { state } = app;
     if (state.view === "compare") return;
-    let focus = null;
+    let focus = null,
+      focusLook = null;
     others = [];
     const hide = state.filterMode === "hide";
     for (const e of state.stack) {
@@ -258,9 +278,29 @@ export function createStyle(app) {
               kept.has(f.properties.__rumb_id) ? f : { ...f, properties: { ...f.properties, __rumb_out: true } },
             );
       app.atlas.setData(e.id, features);
-      if (e.id === state.active) focus = drawn;
-      else if (e.visible) others.unshift({ ...otherSection(l, drawn), credit: l.meta?.credit });
+      // A point layer may be drawn as hexagons or a heatmap (deck.gl) instead.
+      const look = app.kindOf(l) === "point" ? pointLook(e.id, features, e.style, viewOf(l)) : null;
+      app.atlas.setDeck(e.id, look?.descriptions || null);
+      if (e.id === state.active) {
+        focus = drawn;
+        focusLook = look;
+      } else if (e.visible)
+        others.unshift({
+          ...(look
+            ? { name: l.name, kind: "polygon", colors: look.legend.colors, note: look.render === "hexbin" ? "points per hexagon" : "point density" }
+            : otherSection(l, drawn)),
+          credit: l.meta?.credit,
+        });
     }
+    // 3D columns offer the tilt button; without any, the map lies flat again.
+    const tall = state.stack.some((e) => {
+      const x = app.layerById(e.id);
+      return e.visible && x && isExtruded(e.style, app.kindOf(x));
+    });
+    // It tilts once when columns appear (from the panel, a project or a link); V flattens it after.
+    $("tilt").hidden = !tall;
+    if (tall !== wasTall) app.atlas.tilt(tall);
+    wasTall = tall;
     const l = app.layer();
     values.clear();
     for (const f of l.collection.features) values.set(featureId(f), f);
@@ -278,7 +318,32 @@ export function createStyle(app) {
           },
         }
       : null;
-    if (clustered) {
+    lookTitle = null;
+    if (focusLook?.render === "hexbin") {
+      const lg = focusLook.legend;
+      lookTitle = "Points per hexagon (" + number(lg.miles, 1) + " mi)";
+      items = classItems(lg.colors, lg.cuts, null).filter((x) => !x.missing);
+      renderLegend(legend, {
+        kind: "ramp",
+        title: "Points per hexagon",
+        items,
+        extents: lg.extents,
+        note: number(lg.bins) + " hexagons, " + number(lg.miles, 1) + " mi center to corner",
+        action,
+      });
+    } else if (focusLook?.render === "heatmap") {
+      const lg = focusLook.legend;
+      lookTitle = "Point density, relative to the view";
+      items = lg.colors.map((color, i) => ({ color, text: i === 0 ? "Fewer points" : i === lg.colors.length - 1 ? "More points" : "" }));
+      renderLegend(legend, {
+        kind: "ramp",
+        title: "Point density, relative to the view",
+        items,
+        note: "A screen heatmap of " + number(lg.points) + " points. Density (Map style) makes a surface in points per square mile.",
+        breaks: false,
+        action,
+      });
+    } else if (clustered) {
       items = Object.entries(classes).map(([key, [text]]) => ({ text, color: clusterColor(key) }));
       renderLegend(legend, { kind: "categories", title: method.legendTitle, items, action });
     } else if (cats) {
@@ -322,6 +387,8 @@ export function createStyle(app) {
     /** The other shown layers' legend entries, top first: { name, kind, colors, note, credit }. */
     legendOthers: () => others,
     drawn: (id) => lastDrawn.get(id) || [],
+    /** What the focus layer's colors show when it is drawn as hexagons or a heatmap, else null. */
+    lookTitle: () => lookTitle,
     /** The focus layer's class breaks as last drawn. */
     cuts: () => lastCuts,
   };
