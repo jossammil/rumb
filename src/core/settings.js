@@ -53,6 +53,13 @@ export const SIZES = [
   ["large", "Large"],
 ];
 
+/** When the boot screen shows: once per app version, every load, or never. */
+export const BOOT_CHOICES = [
+  ["first", "After updates"],
+  ["always", "Every load"],
+  ["off", "Never"],
+];
+
 export function normalizeSettings(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   return {
@@ -61,6 +68,8 @@ export function normalizeSettings(raw) {
     decor: s.decor !== false,
     scanlines: s.scanlines === true,
     coords: s.coords === "dms" ? "dms" : "dd",
+    boot: BOOT_CHOICES.some(([id]) => id === s.boot) ? s.boot : "first",
+    readouts: s.readouts !== false,
   };
 }
 

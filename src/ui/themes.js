@@ -1,9 +1,10 @@
 // Appearance: applies the saved settings to <html> (data-theme, data-size,
 // data-decor, data-scanlines) and runs the Appearance dialog. The CSS in
 // styles/tokens.css and styles/themes.css does the rest.
-import { normalizeSettings, nextTheme, SIZES, THEMES } from "../core/settings.js";
+import { BOOT_CHOICES, normalizeSettings, nextTheme, SIZES, THEMES } from "../core/settings.js";
 import { load, save } from "../core/storage.js";
 import { $, h } from "./dom.js";
+import { reducedMotion } from "./motion.js";
 
 let settings = normalizeSettings(load("settings"));
 const listeners = new Set();
@@ -96,6 +97,32 @@ export function openAppearance() {
           onchange: (e) => update({ coords: e.target.checked ? "dms" : "dd" }),
         }),
         "Coordinates in degrees, minutes and seconds",
+      ),
+      h("h3", { text: "Motion" }),
+      reducedMotion()
+        ? h("p", { text: "Your system asks for reduced motion, so the boot screen and animated readouts stay off." })
+        : null,
+      h("p", { text: "Boot screen" }),
+      h(
+        "div",
+        { class: "segmented", "aria-label": "Boot screen" },
+        BOOT_CHOICES.map(([id, label]) =>
+          h("button", {
+            class: settings.boot === id ? "active" : "",
+            text: label,
+            onclick: () => (update({ boot: id }), render()),
+          }),
+        ),
+      ),
+      h(
+        "label",
+        { class: "checkbox" },
+        h("input", {
+          type: "checkbox",
+          checked: settings.readouts,
+          onchange: (e) => update({ readouts: e.target.checked }),
+        }),
+        "Animated readouts (numbers scramble into place)",
       ),
     );
   }
