@@ -220,6 +220,7 @@ if (watch) {
     ["hyparquet", "reads attribute tables stored as Parquet"],
     ["pmtiles", "reads tract tiles from one file by range requests"],
     ["fflate", "decompresses PMTiles directories"],
+    ["gsap", "animated readouts (with ScrambleTextPlugin), loaded only when motion is allowed"],
     ["@fontsource-variable/jetbrains-mono", "font, Field Terminal"],
     ["@fontsource-variable/antonio", "font, Starship"],
     ["@fontsource/chakra-petch", "font, Tactical HUD"],

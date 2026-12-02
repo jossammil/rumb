@@ -9,6 +9,7 @@ import { quadrantColors, ramp } from "../map/classify.js";
 import { renderLegend } from "../map/legend.js";
 import { compareAreas, comparisonCSV } from "../stats/compare-score.js";
 import { $, h, options, s, saveBlob } from "../ui/dom.js";
+import { readout } from "../ui/readouts.js";
 import { setupSplitter } from "../ui/splitter.js";
 
 const QUADRANTS = {
@@ -213,7 +214,7 @@ export function createCompare(app) {
     config.components = result.components;
     page = 0;
     const message = `${number(result.eligibleCount)} of ${number(features.length)} areas ranked · ${number(features.length - result.eligibleCount)} unranked`;
-    $("cmp-count").textContent = message;
+    readout($("cmp-count"), message);
     app.status(message);
     methods(parts);
     drawMap();
@@ -266,7 +267,7 @@ export function createCompare(app) {
       .slice(0, 2)
       .map((c, i) => AXES[i] + " · " + label(c.field) + (unit() ? " (%)" : ""))
       .join("     /     ");
-    $("cmp-medians").textContent = "Median X " + raw(mx) + " · Median Y " + raw(my);
+    readout($("cmp-medians"), "Median X " + raw(mx) + " · Median Y " + raw(my));
     $("cmp-plot").replaceChildren(
       ...(rows.length
         ? [

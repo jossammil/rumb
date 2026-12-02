@@ -365,8 +365,6 @@ await check("boot-screen", async () => {
   p.setDefaultTimeout(35000);
   watchErrors(p);
   pages.push(p);
-  const requests = [];
-  p.on("request", (r) => requests.push(r.url()));
   // A first visit shows it: the log names each stage, then it leaves at the first map.
   await p.goto(base);
   await p.waitForSelector(".boot .boot-log li");
@@ -374,7 +372,14 @@ await check("boot-screen", async () => {
   await ready(p);
   const shown = await p.evaluate(() => JSON.parse(localStorage.getItem("rumb.boot")));
   expect(typeof shown === "string" && shown.length > 0, "the boot screen did not record the version it showed for");
-  expect(!requests.some((u) => /duckdb|geoda-lisa|gsap/.test(u)), "analytics or animation code loaded before the first map");
+  // The page's own requests (the service worker precaches chunks on its own).
+  const early = await p.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((e) => /duckdb|geoda-lisa|gsap|ScrambleText/.test(e.name) && e.startTime < window.rumb.timings.firstMap)
+      .map((e) => e.name),
+  );
+  expect(early.length === 0, "analytics or animation code loaded before the first map: " + early.join(", "));
   // A second load of the same version skips it.
   await p.reload();
   await ready(p);
@@ -410,6 +415,50 @@ await check("boot-screen", async () => {
   await ready(q);
   expect((await q.$(".boot")) === null && (await q.evaluate(() => localStorage.getItem("rumb.boot"))) === null, "the boot screen showed with reduced motion");
   await quiet.close();
+  await ctx.close();
+});
+
+await check("readouts", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, reducedMotion: "no-preference" });
+  await ctx.addInitScript(() => {
+    localStorage.setItem("rumb.settings", JSON.stringify({ boot: "off" }));
+  });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  pages.push(p);
+  await p.goto(base);
+  await ready(p);
+  // GSAP is a lazy chunk that follows the first map.
+  const gsapAt = await p.waitForFunction(
+    () => performance.getEntriesByType("resource").find((e) => /ScrambleText/.test(e.name))?.startTime,
+  );
+  expect((await gsapAt.jsonValue()) >= (await p.evaluate(() => window.rumb.timings.firstMap)) - 1, "GSAP loaded before the first map");
+  // Watches every frame for a value that is still scrambling.
+  const watchBusy = () =>
+    p.evaluate(() => {
+      window.busy = 0;
+      const look = () => {
+        window.busy += document.querySelectorAll("#inspect-panel [aria-busy]").length;
+        if (window.busy < 1e6) requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  await watchBusy();
+  await p.click("#analyze");
+  // The result scrambles into place and settles on the exact value.
+  await p.waitForFunction(() => window.busy > 0);
+  await p.locator("#inspect-panel dd", { hasText: /^0\.2768/ }).first().waitFor();
+  await p.waitForFunction(() => !document.querySelector("#inspect-panel [aria-busy]"));
+  await p.waitForFunction(() => /features/.test(document.querySelector("#foot-status").textContent) && !document.querySelector("#foot-status[aria-busy]"));
+  // Turned off in Appearance, values are written at once.
+  await p.evaluate(() => window.rumb.appearance({ readouts: false }));
+  await p.selectOption("#rule", "rook");
+  await watchBusy();
+  await p.click("#analyze");
+  await p.locator("#inspect-panel dd", { hasText: /^0\.2846/ }).first().waitFor();
+  await p.waitForTimeout(500);
+  expect((await p.evaluate(() => window.busy)) === 0, "readouts animated with the setting off");
   await ctx.close();
 });
 

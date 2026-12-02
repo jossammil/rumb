@@ -33,6 +33,7 @@ import { exportMapImage } from "./map/export-png.js";
 import { parseBreaks } from "./map/classify.js";
 import { entryStyle, kindOf } from "./map/layer-specs.js";
 import { initMap } from "./map/map.js";
+import { readout, startReadouts } from "./ui/readouts.js";
 import { createAnalysis } from "./panels/analysis.js";
 import { basisOf, methodOf } from "./stats/methods.js";
 import { createCompare } from "./panels/compare.js";
@@ -66,8 +67,8 @@ let locked = false,
   tableIndex = null;
 
 function status(message, kind = "ready") {
-  $("foot-status").textContent = message;
-  $("sb-state").textContent = STATE_LABEL[kind] || "READY";
+  readout($("foot-status"), message);
+  readout($("sb-state"), STATE_LABEL[kind] || "READY");
   document.documentElement.dataset.status = kind;
 }
 
@@ -798,6 +799,8 @@ async function start() {
       timings.firstMap = Math.round(performance.now());
     }
     bootLog("first-map", timings.firstMap ? "drawn at " + number(timings.firstMap, 0) + " ms" : "ready");
+    // Animated readouts (GSAP, a lazy chunk) load after the first map, if motion is allowed.
+    startReadouts();
     // The table index (field names and labels, not values) follows the first map.
     if (ws.ref.tables)
       ws.tables().then((index) => {
