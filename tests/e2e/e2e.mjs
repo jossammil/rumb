@@ -373,10 +373,11 @@ await check("boot-screen", async () => {
   const shown = await p.evaluate(() => JSON.parse(localStorage.getItem("rumb.boot")));
   expect(typeof shown === "string" && shown.length > 0, "the boot screen did not record the version it showed for");
   // The page's own requests (the service worker precaches chunks on its own).
+  // firstMap is rounded to the millisecond, and GSAP starts in the same tick.
   const early = await p.evaluate(() =>
     performance
       .getEntriesByType("resource")
-      .filter((e) => /duckdb|geoda-lisa|gsap|ScrambleText/.test(e.name) && e.startTime < window.rumb.timings.firstMap)
+      .filter((e) => /duckdb|geoda-lisa|gsap|ScrambleText/.test(e.name) && e.startTime < window.rumb.timings.firstMap - 1)
       .map((e) => e.name),
   );
   expect(early.length === 0, "analytics or animation code loaded before the first map: " + early.join(", "));
