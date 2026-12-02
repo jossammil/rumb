@@ -9,6 +9,7 @@ export const icons = {
   folder: '<path d="M3 18V5h6l3 3h8v3M3 19l3-8h16l-3 8z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
+  tilt: '<path d="M3 18 8 8h13l-5 10zM12 3v5"/>',
   fit: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
   inspect: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',

@@ -17,7 +17,10 @@ const VIEW_KEYS = [
   "measure", "category", "palette", "classification", "count", "breaks",
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
 ];
-const LOOK_KEYS = ["color", "opacity", "size", "shape", "outline", "outlineColor", "hatch"];
+const LOOK_KEYS = [
+  "color", "opacity", "size", "shape", "outline", "outlineColor", "hatch",
+  "render", "hexMiles", "extrude", "height", "heatRadius",
+];
 
 const toBase64Url = (bytes) => {
   let binary = "";
@@ -65,7 +68,7 @@ export function shareState(state, { camera, isShared, reference }) {
           d.kind === "model"
             ? { m: d.type, y: d.y, x: d.xs, w: d.weights }
             : d.kind === "access"
-              ? { a: d.layer, s: d.size, p: d.population, wi: d.within, c: d.catchment, d: d.decay }
+              ? { a: d.layer, s: d.size, p: d.population, wi: d.within, c: d.catchment, d: d.decay, ...(d.links ? { l: 1 } : {}) }
               : [d.measure, d.methods],
         );
       return out;
@@ -198,6 +201,11 @@ export function readShare(data, { known, palettes, region }) {
         outline: num(st.outline, 0, 5),
         outlineColor: color(st.outlineColor),
         hatch: st.hatch === true ? true : undefined,
+        render: ["hexbin", "heatmap", "arcs"].includes(st.render) ? st.render : undefined,
+        hexMiles: num(st.hexMiles, 0.5, 50),
+        extrude: st.extrude === true ? true : undefined,
+        height: num(st.height, 1, 10),
+        heatRadius: num(st.heatRadius, 5, 100),
       }),
     );
     stack.push({
@@ -214,7 +222,7 @@ export function readShare(data, { known, palettes, region }) {
               ? derivedSpec({ kind: "rate", measure: str(d[0]), methods: Array.isArray(d[1]) ? d[1] : [] })
               : d && typeof d === "object" && d.a
                 ? known(str(d.a)) &&
-                  derivedSpec({ kind: "access", layer: str(d.a), size: str(d.s), population: str(d.p), within: d.wi, catchment: d.c, decay: d.d })
+                  derivedSpec({ kind: "access", layer: str(d.a), size: str(d.s), population: str(d.p), within: d.wi, catchment: d.c, decay: d.d, links: d.l === 1 })
                 : d && typeof d === "object" && derivedSpec({ kind: "model", type: d.m, y: str(d.y), xs: d.x, weights: d.w }),
           )
           .filter(Boolean),

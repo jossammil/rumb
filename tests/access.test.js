@@ -43,3 +43,17 @@ test("the Gaussian decay runs from 1 at the center to 0 at the catchment's edge"
   assert.equal(decay(12, 30, "step"), 1);
   assert.throws(() => accessMeasures(demand, { xy: [], size: [] }), /no points/);
 });
+
+test("access returns the catchment pairs and each area's nearest facility, for drawing links", () => {
+  const s = supply("pharmacies_2010", null);
+  const got = accessMeasures(demand, s, { catchment: 20 });
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) / 1609.344;
+  got.nearestIndex.forEach((j, i) => close(dist(demand.xy[i], s.xy[j]), got.nearest[i], 1e-9, "nearest facility " + i));
+  assert.equal(got.pairs.length % 3, 0);
+  for (let k = 0; k < got.pairs.length; k += 3) {
+    const [i, j, g] = got.pairs.slice(k, k + 3);
+    const d = dist(demand.xy[i], s.xy[j]);
+    assert.ok(d <= 20 + 1e-9, "pair inside the catchment");
+    close(g, decay(d * 1609.344, 20 * 1609.344), 1e-12, "pair weight");
+  }
+});

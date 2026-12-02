@@ -13,6 +13,7 @@ export function describeLayer(l, ref) {
     return [plural(n, noun), l.meta.vintage].filter(Boolean).join(" · ");
   }
   if (l.id === ref.id) return number(n) + " " + (ref.nouns || "features");
+  if (l.flows) return plural(n, "flow");
   return number(n) + " features" + (l.sql ? " · query" : "");
 }
 

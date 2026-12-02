@@ -26,7 +26,8 @@ export function modelSpec(spec) {
 /**
  * An access spec made safe: { kind: "access", layer (point facilities),
  * size (a field, or null to count each facility once), population (field),
- * within and catchment (miles), decay ("gaussian" or "step") }.
+ * within and catchment (miles), decay ("gaussian" or "step"), links (true:
+ * draw them) }.
  */
 export function accessSpec(spec) {
   if (spec?.kind !== "access" || typeof spec.layer !== "string" || !spec.layer) return null;
@@ -40,6 +41,8 @@ export function accessSpec(spec) {
     within: miles(spec.within, 10),
     catchment: miles(spec.catchment, 30),
     decay: spec.decay === "step" ? "step" : "gaussian",
+    // Draw links from each area to the facilities it reaches (map/flows.js); only when on, so older specs stay the same.
+    ...(spec.links === true ? { links: true } : {}),
   };
 }
 

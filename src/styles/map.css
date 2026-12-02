@@ -361,6 +361,17 @@
 .map-popup a {
   color: var(--accent);
 }
+/* A hexagon's points (a point layer drawn as hexagons). */
+.map-popup .bin-list {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.map-popup .bin-list li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* A field tool's readout (measuring), under the map title. */
 #tool-card {

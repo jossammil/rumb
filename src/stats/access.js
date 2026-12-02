@@ -24,7 +24,8 @@ export function decay(d, d0, kind = "gaussian") {
 /**
  * Access measures for demand points (xy, population) and supply points (xy,
  * size). Distances are in metres in; miles out. `within` and `catchment`
- * are miles. Returns { nearest, count, ratio } aligned with the demand.
+ * are miles. Returns { nearest, count, ratio } aligned with the demand, and
+ * { pairs: [area, facility, weight, …], nearestIndex } for drawing links.
  */
 export function accessMeasures(demand, supply, { within = 10, catchment = 30, kind = "gaussian", grid } = {}) {
   const nD = demand.xy.length,
@@ -34,6 +35,7 @@ export function accessMeasures(demand, supply, { within = 10, catchment = 30, ki
     reach = within * METRES_PER_MILE;
   const dist = (a, b) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2);
   const nearest = new Array(nD).fill(Infinity),
+    nearestIndex = new Array(nD).fill(-1),
     count = new Array(nD).fill(0);
   // Step 1: each facility's supply over the decay-weighted population it serves.
   const served = new Float64Array(nS);
@@ -62,14 +64,20 @@ export function accessMeasures(demand, supply, { within = 10, catchment = 30, ki
         }
         return { best: best >= 0 ? [best] : [], last: bd };
       });
-      if (near.length) nearest[i] = dist(p, supply.xy[near[0]]);
+      if (near.length) {
+        nearest[i] = dist(p, supply.xy[near[0]]);
+        nearestIndex[i] = near[0];
+      }
       js = withinOf(index, p[0], p[1], reachOf);
       m = js.length;
     }
     for (let t = 0; t < m; t++) {
       const j = js ? js[t] : t;
       const d = dist(p, supply.xy[j]);
-      if (d < nearest[i]) nearest[i] = d;
+      if (d < nearest[i]) {
+        nearest[i] = d;
+        nearestIndex[i] = j;
+      }
       if (d <= reach) count[i]++;
       if (d <= d0) {
         const g = decay(d, d0, kind);
@@ -91,5 +99,9 @@ export function accessMeasures(demand, supply, { within = 10, catchment = 30, ki
     nearest: nearest.map((d, i) => (demand.xy[i] ? d / METRES_PER_MILE : null)),
     count: count.map((c, i) => (demand.xy[i] ? c : null)),
     ratio: ratio.map((r, i) => (demand.xy[i] ? r * 10000 : null)),
+    // For drawing: every (area, facility, decay weight) inside the catchment,
+    // flat, and each area's nearest facility (-1 for none).
+    pairs,
+    nearestIndex,
   };
 }

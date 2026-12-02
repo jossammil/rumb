@@ -25,10 +25,11 @@ const chip = (color) => h("i", { class: "chip", style: { background: color } });
 
 /**
  * Renders into el. kind "ramp": { title, items, extents: [lo, hi] | null, unit,
- * missing: count | null }. kind "categories": { title, items }.
+ * missing: count | null, note (a line under it), breaks (false: no class breaks) }.
+ * kind "categories": { title, items }.
  * `action` adds a button under the legend: { label, run }.
  */
-export function renderLegend(el, { kind, title, items, extents, unit = "", missing, missingNote, hatched, action }) {
+export function renderLegend(el, { kind, title, items, extents, unit = "", missing, missingNote, hatched, note, breaks = true, action }) {
   const shown = items.filter((x) => !x.missing);
   const parts = [h("div", { class: "legend-title", text: title })];
   if (kind === "categories") {
@@ -76,7 +77,8 @@ export function renderLegend(el, { kind, title, items, extents, unit = "", missi
           number(hatched.count) + " hatched: " + hatched.note,
         ),
       );
-    if (shown.length > 1)
+    if (note) parts.push(h("div", { class: "legend-note", text: note }));
+    if (breaks && shown.length > 1)
       parts.push(
         h(
           "details",
