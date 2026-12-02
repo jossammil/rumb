@@ -47,6 +47,7 @@ import { openRegions } from "./panels/regions.js";
 import { renderScope } from "./panels/scope.js";
 import { createInspector } from "./panels/inspector.js";
 import { createLog } from "./panels/log.js";
+import { bookmarkView, goToBookmark, openBookmarks } from "./panels/bookmarks.js";
 import { describeLayer, openLibrary, renderLayers } from "./panels/layers.js";
 import { createStyle } from "./panels/style.js";
 import { createTools } from "./panels/tools.js";
@@ -1082,6 +1083,13 @@ function wire(app) {
             action: () => (app.docks.isVisible(id) ? app.docks.hide(id) : app.docks.show(id)),
           })),
         ];
+      if (item === "@bookmarks")
+        return [
+          { heading: "Bookmarks" },
+          ...app.state.bookmarks.map((b) => ({ label: b.name, icon: "bookmark", action: () => goToBookmark(app, b) })),
+          { label: "Bookmark this view", command: "bookmark-add", icon: "plus", action: () => runCommand("bookmark-add") },
+          { label: "Manage bookmarks…", command: "bookmarks", action: () => runCommand("bookmarks") },
+        ];
       if (item === "@layouts")
         return [
           { heading: "Layouts" },
@@ -1135,6 +1143,12 @@ function wire(app) {
       app.atlas.fit({ features });
     },
     menubar: () => app.menubar.focus(),
+    "bookmark-add": () => {
+      if (app.state.view !== "map" && app.state.view !== "compare") app.setView("map");
+      const b = bookmarkView(app);
+      app.notify("Bookmarked this view as “" + b.name + "”.", { action: () => openBookmarks(app), label: "Rename" });
+    },
+    bookmarks: () => openBookmarks(app),
     layers: () => focusSection(app, "layers"),
     style: () => focusSection(app, "style"),
     analyze: () => focusSection(app, "analyze"),
@@ -1277,6 +1291,7 @@ function wire(app) {
           app.setMeasure(f);
         },
       });
+    for (const b of state.bookmarks) items.push({ group: "Bookmark", label: b.name, run: () => goToBookmark(app, b) });
     for (const t of THEMES)
       items.push({ group: "Theme", label: t.name, hint: t.note, run: () => update({ theme: t.id }) });
     for (const meta of library?.layers || [])
@@ -1326,6 +1341,7 @@ function wire(app) {
       .then(() => (b.dataset.mode ? setMode(b.dataset.mode) : runCommand(b.dataset.command)))
       .catch(report);
   });
+  on("bookmark-menu", "click", () => openMenu($("bookmark-menu"), menuItems(["@bookmarks"]), { align: "start", label: "Bookmarks" }));
   on("layout-menu", "click", () => openMenu($("layout-menu"), menuItems(["@panels", "-", "@layouts"]), { label: "Panels and layouts" }));
   app.menubar = createMenubar({
     root: $("menubar"),

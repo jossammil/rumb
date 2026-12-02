@@ -13,6 +13,8 @@ export const COMMANDS = [
   { id: "layout-compare", label: "Compare layout", group: "View" },
   { id: "layout-data", label: "Data layout", group: "View" },
   { id: "layout-minimal", label: "Map only", group: "View" },
+  { id: "bookmark-add", label: "Bookmark this view", group: "View" },
+  { id: "bookmarks", label: "Bookmarks…", group: "View" },
   { id: "tool-pan", label: "Pan tool: drag the map, clicks pick nothing", short: "Pan", group: "Tools" },
   { id: "tool-identify", label: "Identify tool: click a feature for its values", short: "Identify", group: "Tools" },
   { id: "tool-select", label: "Select tool: click features or drag a box", short: "Select features", group: "Tools" },
@@ -64,9 +66,9 @@ export const COMMANDS = [
 ];
 
 /**
- * The menu bar, by command id. "-" is a separator; "@panels" and "@layouts"
- * are filled in by the menu bar (the panels with their checks, the layout
- * presets). A menu with no items is hidden until a later phase fills it.
+ * The menu bar, by command id. "-" is a separator; "@panels", "@layouts"
+ * and "@bookmarks" are filled in by the menu bar (the panels with their
+ * checks, the layout presets, the project's bookmarks). A menu with no items is hidden until a later phase fills it.
  */
 export const MENUS = [
   { id: "project", label: "Project", items: ["import", "open", "save", "-", "export", "export-data", "report", "share", "-", "regions", "offline"] },
@@ -78,6 +80,8 @@ export const MENUS = [
       "@panels",
       "-",
       "@layouts",
+      "-",
+      "@bookmarks",
       "-",
       "tool-pan",
       "tool-identify",

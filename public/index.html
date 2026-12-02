@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="terminal">
+<html lang="en" data-theme="workstation-light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#050505" />
+    <meta name="theme-color" content="#f3f4f6" />
     <meta name="description" content="rumb: a field GIS that runs in your browser. Maps, spatial SQL and cluster statistics with no server." />
     <title>rumb · field GIS</title>
     <link rel="icon" href="./rumb.svg" type="image/svg+xml" />
@@ -17,7 +17,9 @@
       try {
         const s = JSON.parse(localStorage.getItem("rumb.settings") || "{}");
         const root = document.documentElement;
-        if (s.theme) root.dataset.theme = s.theme;
+        const theme = s.theme || "workstation";
+        const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        root.dataset.theme = theme === "workstation" ? (dark ? "workstation-dark" : "workstation-light") : theme;
         if (s.size) root.dataset.size = s.size;
         if (s.decor === false) root.dataset.decor = "off";
         if (s.scanlines) root.dataset.scanlines = "on";
@@ -61,7 +63,8 @@
         ><button id="fit" title="Zoom to the layer (0)" aria-label="Zoom to the layer"><i data-icon="fit"></i></button
         ><button data-command="zoom-selection" title="Zoom to the selection" aria-label="Zoom to the selection"><i data-icon="expand"></i></button
         ><button id="find-feature" title="Find a feature (F)" aria-label="Find a feature"><i data-icon="inspect"></i></button
-        ><button data-command="locate" title="Show my location (G)" aria-label="Show my location"><i data-icon="locate"></i></button>
+        ><button data-command="locate" title="Show my location (G)" aria-label="Show my location"><i data-icon="locate"></i></button
+        ><button id="bookmark-menu" title="Bookmarks" aria-label="Bookmarks" aria-haspopup="menu" aria-expanded="false"><i data-icon="bookmark"></i></button>
       </div>
       <div class="tool-group" aria-label="Output">
         <button id="export-map" title="Export a PNG (E)" aria-label="Export map image"><i data-icon="photo"></i></button

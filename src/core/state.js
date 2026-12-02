@@ -1,6 +1,7 @@
 // The workspace state: what a saved project records, its defaults, and how a
 // state from an older project (Field Atlas, before the rename) is brought up to date.
 import { referenceLayer, starterSQL } from "../catalog/catalog.js";
+import { normalizeBookmarks } from "./bookmarks.js";
 import { normalizeStack, stackEntry } from "./stack.js";
 
 /** Settings each map layer remembers when you switch away from it and back. */
@@ -94,6 +95,8 @@ export function defaults(catalog) {
     // The spatial filter (geo/filter.js) and whether features outside it are dimmed or hidden.
     filter: null,
     filterMode: "dim",
+    // Named views of the map (core/bookmarks.js).
+    bookmarks: [],
   };
 }
 
@@ -133,6 +136,7 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
     referenceFields: layer.referenceFields ?? !!baseMeasures,
   }));
   state.layerViews ||= {};
+  state.bookmarks = normalizeBookmarks(state.bookmarks);
   state.comparisons ||= {};
   // Projects saved before layers could stack drew only the active layer.
   const known = new Set([referenceLayer(catalog).id, ...state.layers.map((l) => l.id)]);
