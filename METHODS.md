@@ -418,6 +418,30 @@ its own block of 2¹⁶ words, so no two draws share numbers.
 Model diagnostics (the residual Moran test) and the spatial models'
 Monte Carlo traces still use Mulberry32, so their results did not change.
 
+**On the GPU.** Where the browser has WebGPU (a hardware adapter) and the
+user has not turned it off, large local tests (areas × permutations of 2
+million or more) and large scans (window entries × replicates of 500
+million or more) run on the GPU, and their p-values equal the CPU's:
+- *Local tests.* One thread per (area, draw) makes the same picks from the
+  same words, keeping the partial shuffle's swaps in a small array, and
+  sums the statistic in f32. A draw whose |simulated − expected| −
+  threshold lies within the f32 error band (16 · (k + 4) · 2⁻²⁴ times the
+  magnitudes involved) is not decided there: the CPU recomputes it in f64.
+  Areas with more than 48 neighbors run on the CPU.
+- *The scan.* The CPU draws each replicate's cases. The GPU walks every
+  window in f32 and returns lower and upper bounds on the replicate's
+  largest LLR (each window's band 2⁻¹⁹ · C · (2 + |ln(c/E)| + |ln((C − c)/
+  (C − E))|), four times WGSL's error bounds for log and division). A
+  replicate whose bounds straddle an observed cluster's LLR is redone on
+  the CPU in f64. The maxima the GPU leaves are the middle of their bounds;
+  only comparisons with observed clusters enter the p-values.
+- Global permutation tests, point-pattern envelopes, density surfaces and
+  models stay on the CPU.
+
+**Check:** e2e `gpu-parity` runs local Moran, bivariate Moran, Gi* and the
+scan with the GPU forced on and then off, and requires every p-value and
+cluster to match; `scripts/benchmark-gpu.mjs` does the same on 9,129 areas.
+
 **Seeded results changed once.** Before December 2026, every test drew from
 one sequential Mulberry32 stream. The same seed now gives different draws,
 so seeded p-values differ slightly from earlier versions, and an area near
@@ -471,6 +495,7 @@ The eigen check runs on 869 tracts.
 - McCullagh, P., & Nelder, J. A. (1989). *Generalized Linear Models* (2nd ed.). Chapman & Hall.
 - Ord, K. (1975). Estimation methods for models of spatial interaction. *Journal of the American Statistical Association* 70, 120–126.
 - Pace, R. K., & LeSage, J. P. (2004). Chebyshev approximation of log-determinants of spatial weight matrices. *Computational Statistics & Data Analysis* 45(2), 179–196.
+- Salmon, J. K., Moraes, M. A., Dror, R. O., & Shaw, D. E. (2011). Parallel random numbers: as easy as 1, 2, 3. *Proceedings of SC '11*, 16:1–16:12.
 - Silverman, B. W. (1986). *Density Estimation for Statistics and Data Analysis*. Chapman & Hall.
 - Venables, W. N., & Ripley, B. D. (2002). *Modern Applied Statistics with S* (4th ed.). Springer.
 - Wang, B., Shi, W., & Miao, Z. (2015). Confidence analysis of standard deviational ellipse and its extension into higher dimensional Euclidean space. *PLoS ONE* 10(3), e0118537.

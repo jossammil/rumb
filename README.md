@@ -98,6 +98,11 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   - The whole state, one county or the current map extent as the study area;
     99 to 9,999 permutations with a fixed seed; optional Benjamini–Hochberg
     adjustment. **Export statistics** writes every result and setting to CSV.
+  - **On the GPU**: large permutation tests (local Moran, bivariate Moran,
+    Gi*) and large scans run on the graphics card where the browser has
+    WebGPU, with exactly the p-values the CPU gives. Results say where they
+    were computed; "Use the GPU for large tests" in Test settings turns it
+    off.
 - **Rates and reliability.** **Smooth a rate…** adds empirical Bayes,
   spatial empirical Bayes and window rates, excess risk and exact Poisson
   limits as new fields. **Hatch unreliable estimates** stripes ACS estimates
@@ -221,7 +226,11 @@ To rebuild the data or check a result against R, see the [reproducibility guide]
   files loaded on first use; `dist/bundle-report.txt` lists what each file
   holds.
 - Statistics run in a worker that stays alive between runs, so the page keeps
-  drawing while 9,999 permutations run.
+  drawing while 9,999 permutations run. With WebGPU, local Moran at 9,999
+  permutations on 9,129 areas takes about 2 s instead of 15, and a scan of
+  the same areas at 999 replicates about 2 s instead of 21 (Apple M-series,
+  `scripts/benchmark-gpu.mjs`). The f32 results the GPU can't settle are
+  recomputed on the CPU in f64, so the p-values are the same either way.
 - Distance searches (nearest neighbors, bands, scans, access, density) look
   only at nearby points through a grid index, with the same results as
   comparing every pair.
@@ -296,6 +305,14 @@ The spatial query returned one result per tract and counted 39,670 points inside
   rows, and share links leave them out like every imported table. Access
   links past 50,000 area–facility pairs show each area's nearest facility
   only.
+- Seeded permutation p-values changed once, in December 2026, when the
+  tests moved to keyed random streams so the GPU could repeat them: the
+  same seed in an older build gives slightly different p-values, and an
+  area near the significance level can change class.
+- The GPU takes local tests and scans only; global tests, point patterns,
+  density surfaces and models stay on the CPU, as do areas with more than
+  48 neighbors in a local test. Software WebGPU adapters are skipped, being
+  slower than the CPU.
 - Imports are CSV, Parquet, GeoParquet and GeoJSON. Shapefile, GeoPackage and
   KML are not read yet.
 - Everything stays on your device. That also means a project file is the only
