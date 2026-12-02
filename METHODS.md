@@ -147,8 +147,10 @@ statistics to 1e-12, variances to 1e-9.
 
 ## Inference
 
-- **Permutation tests** are seeded (Mulberry32, default seed 12345, 999
-  draws).
+- **Permutation tests** are seeded (default seed 12345, 999 draws). Each
+  draw comes from a keyed stream (see "Distributions and random numbers"),
+  so it depends only on the seed, the draw and, for local tests, the area:
+  results repeat across browsers, and in any order of work.
   - Global statistics shuffle every value.
   - Local statistics hold the area's own value and draw its neighbors'
     values without replacement from the other areas (conditional
@@ -201,7 +203,7 @@ The scan is the Poisson model, purely spatial (Kulldorff 1997):
   p ≤ 0.05 are reported.
 - **p-values:** (1 + #{replicates whose largest LLR ≥ the cluster's}) /
   (R + 1). Each replicate redistributes C cases in proportion to population
-  by a seeded multinomial draw.
+  by a multinomial draw from its own keyed stream.
 - **Relative risk:** (c / E) / ((C − c) / (C − E)).
 - **Work budget:** window entries × replicates up to 2 billion. A larger
   scan does not run; it suggests the widest whole-mile radius that fits, or
@@ -399,6 +401,59 @@ where R's own upper tail shows rumb's value is the closer one.
 **Check:** their moments and a chi-square goodness-of-fit pass at fixed
 seeds.
 
+**Keyed streams.** Permutation tests, scan replicates and point-pattern
+envelopes draw from Philox2x32-10 (Salmon, Moraes, Dror & Shaw 2011), a
+counter-based generator: word w of a stream is a pure function of the seed
+(the key), the kind of draw, the draw or replicate number and w. Every kind
+of draw has its own streams (local tests, global Moran, General G, Geary's
+C, the scan, point patterns), and in a local test area i's draw d starts at
+its own block of 2¹⁶ words, so no two draws share numbers.
+- An index below m is ⌊word · m / 2³²⌋, the high half of a 32 × 32-bit
+  product, which the GPU computes exactly too.
+- A local test draws area i's k neighbors by a partial Fisher–Yates
+  shuffle of the other n − 1 areas, in order, so each neighbor's weight
+  goes with its draw.
+- Global tests shuffle all values from their original order in every draw.
+
+Model diagnostics (the residual Moran test) and the spatial models'
+Monte Carlo traces still use Mulberry32, so their results did not change.
+
+**On the GPU.** Where the browser has WebGPU (a hardware adapter) and the
+user has not turned it off, large local tests (areas × permutations of 2
+million or more) and large scans (window entries × replicates of 500
+million or more) run on the GPU, and their p-values equal the CPU's:
+- *Local tests.* One thread per (area, draw) makes the same picks from the
+  same words, keeping the partial shuffle's swaps in a small array, and
+  sums the statistic in f32. A draw whose |simulated − expected| −
+  threshold lies within the f32 error band (16 · (k + 4) · 2⁻²⁴ times the
+  magnitudes involved) is not decided there: the CPU recomputes it in f64.
+  Areas with more than 48 neighbors run on the CPU.
+- *The scan.* The CPU draws each replicate's cases. The GPU walks every
+  window in f32 and returns lower and upper bounds on the replicate's
+  largest LLR (each window's band 2⁻¹⁹ · C · (2 + |ln(c/E)| + |ln((C − c)/
+  (C − E))|), four times WGSL's error bounds for log and division). A
+  replicate whose bounds straddle an observed cluster's LLR is redone on
+  the CPU in f64. The maxima the GPU leaves are the middle of their bounds;
+  only comparisons with observed clusters enter the p-values.
+- Global permutation tests, point-pattern envelopes, density surfaces and
+  models stay on the CPU.
+
+**Check:** e2e `gpu-parity` runs local Moran, bivariate Moran, Gi* and the
+scan with the GPU forced on and then off, and requires every p-value and
+cluster to match; `scripts/benchmark-gpu.mjs` does the same on 9,129 areas.
+
+**Seeded results changed once.** Before December 2026, every test drew from
+one sequential Mulberry32 stream. The same seed now gives different draws,
+so seeded p-values differ slightly from earlier versions, and an area near
+the significance level can change class. The statistics themselves do not
+change.
+
+**Check:** Philox matches Random123's known-answer vectors; the high-half
+product matches 64-bit integer arithmetic on edge and random inputs; local
+picks are uniform over the other areas (chi-square) and never repeat or
+include the area; permutation p-values still approach the exhaustive nulls
+of the tests above.
+
 `stats/linalg.js` covers the linear algebra (Golub & Van Loan):
 - Householder QR;
 - triangular inverses;
@@ -440,6 +495,7 @@ The eigen check runs on 869 tracts.
 - McCullagh, P., & Nelder, J. A. (1989). *Generalized Linear Models* (2nd ed.). Chapman & Hall.
 - Ord, K. (1975). Estimation methods for models of spatial interaction. *Journal of the American Statistical Association* 70, 120–126.
 - Pace, R. K., & LeSage, J. P. (2004). Chebyshev approximation of log-determinants of spatial weight matrices. *Computational Statistics & Data Analysis* 45(2), 179–196.
+- Salmon, J. K., Moraes, M. A., Dror, R. O., & Shaw, D. E. (2011). Parallel random numbers: as easy as 1, 2, 3. *Proceedings of SC '11*, 16:1–16:12.
 - Silverman, B. W. (1986). *Density Estimation for Statistics and Data Analysis*. Chapman & Hall.
 - Venables, W. N., & Ripley, B. D. (2002). *Modern Applied Statistics with S* (4th ed.). Springer.
 - Wang, B., Shi, W., & Miao, Z. (2015). Confidence analysis of standard deviational ellipse and its extension into higher dimensional Euclidean space. *PLoS ONE* 10(3), e0118537.

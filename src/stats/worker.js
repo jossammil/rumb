@@ -11,14 +11,18 @@ self.onmessage = async ({ data }) => {
       const { densityGrid } = await import("./points.js");
       result = densityGrid(data.xy, data.weights, data.polygons, { bandwidth: data.bandwidth, cell: data.cell });
     } else if (type === "points") {
-      const [{ pointPattern }, { randomGenerator }] = await Promise.all([import("./points.js"), import("./random.js")]);
-      result = pointPattern(data, randomGenerator(data.seed ?? 12345));
+      const { pointPattern } = await import("./points.js");
+      result = pointPattern(data);
     } else if (type === "model") {
       const { fitModel } = await import("./models.js");
       result = fitModel(data);
     } else if (type === "scan") {
       const { scanAreas } = await import("./scan.js");
-      result = scanAreas({ ...data, onProgress: (progress) => self.postMessage({ id, progress }) });
+      const onProgress = (progress) => self.postMessage({ id, progress });
+      if (data.gpu && data.gpu !== "off") {
+        const { scanOnDevice } = await import("./gpu/scan.js");
+        result = await scanAreas({ ...data, onProgress }, (options) => scanOnDevice(options, data.gpu));
+      } else result = scanAreas({ ...data, onProgress });
     } else if (type === "bilisa" || type === "eblisa") {
       const { bivariate, ebMoran } = await import("./variants.js");
       result = await (type === "bilisa" ? bivariate(data) : ebMoran(data));

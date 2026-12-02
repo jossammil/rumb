@@ -11,7 +11,8 @@
 // permutations (as in GeoDa), with optional Benjamini–Hochberg control of
 // the false discovery rate. Areas are binned by confidence: 99, 95 or 90%.
 import { pnorm } from "./dist.js";
-import { randomGenerator } from "./random.js";
+import { conditionalP, globalPermutationP, makeJob } from "./permute.js";
+import { STREAMS } from "./random.js";
 import { adjustFdr, checkSettings, extremeThreshold, prepareUniverse } from "./stats.js";
 
 export const BINS = [
@@ -59,49 +60,28 @@ export function giStar(x, rows, w) {
 }
 
 // Conditional permutations: each area keeps its value; its neighbors' values
-// are drawn without replacement from all other areas (a reversible partial
-// Fisher–Yates shuffle). Two-sided about the null expectation, ties included.
-function giPermutationP(x, rows, w, permutations, random) {
+// are drawn without replacement from all other areas (stats/permute.js).
+// Two-sided about the null expectation, ties included.
+function giPermutationP(x, rows, w, permutations, seed, gpu) {
   const n = x.length,
     total = x.reduce((s, v) => s + v, 0);
-  const pool = Int32Array.from({ length: n }, (_, i) => i);
-  const swaps = new Int32Array(n);
-  return rows.map((row, i) => {
-    // rows[i][0] is i itself; the rest are its neighbors.
-    const k = row.length - 1,
-      wi = w[i];
-    let observed = wi[0] * x[i],
-      otherWeight = 0;
-    for (let m = 1; m <= k; m++) {
-      observed += wi[m] * x[row[m]];
-      otherWeight += wi[m];
-    }
-    const expected = wi[0] * x[i] + (otherWeight * (total - x[i])) / (n - 1);
-    const threshold = extremeThreshold(observed, expected);
-    if (threshold <= 0) return 1;
-    pool[i] = n - 1;
-    let extreme = 0;
-    for (let draw = 0; draw < permutations; draw++) {
-      let sum = wi[0] * x[i];
-      for (let m = 0; m < k; m++) {
-        const j = m + Math.floor(random() * (n - 1 - m));
-        swaps[m] = j;
-        const picked = pool[j];
-        pool[j] = pool[m];
-        pool[m] = picked;
-        sum += wi[m + 1] * x[picked];
-      }
-      if (Math.abs(sum - expected) >= threshold) extreme++;
-      for (let m = k - 1; m >= 0; m--) {
-        const j = swaps[m];
-        const tmp = pool[m];
-        pool[m] = pool[j];
-        pool[j] = tmp;
-      }
-    }
-    pool[i] = i;
-    return (extreme + 1) / (permutations + 1);
+  // rows[i][0] is i itself; the rest are its neighbors.
+  const observed = rows.map((row, i) => row.reduce((s, j, m) => s + w[i][m] * x[j], 0));
+  const job = makeJob({
+    values: x,
+    rows: rows.map((row) => row.slice(1)),
+    weights: w.map((wi) => wi.slice(1)),
+    shift: (i) => w[i][0] * x[i],
+    scale: () => 1,
+    divide: () => 1,
+    expected: (i) => {
+      let other = 0;
+      for (let m = 1; m < rows[i].length; m++) other += w[i][m];
+      return w[i][0] * x[i] + (other * (total - x[i])) / (n - 1);
+    },
+    observed,
   });
+  return conditionalP(job, permutations, seed, { gpu });
 }
 
 // Weight sums for the global statistics: S0 = Σ w, S1 = ½ Σ (w_ij + w_ji)²,
@@ -183,30 +163,13 @@ export function gearyC(x, rows, w = null) {
   return { C, expected: 1, variance, z: (C - 1) / Math.sqrt(variance) };
 }
 
-// A global statistic's permutation p-value: shuffle all values, two-sided about its expectation.
-function globalPermutationP(x, statistic, observed, expected, permutations, random) {
-  const threshold = extremeThreshold(observed, expected);
-  const shuffled = x.slice();
-  let extreme = 0;
-  for (let draw = 0; draw < permutations; draw++) {
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      const tmp = shuffled[i];
-      shuffled[i] = shuffled[j];
-      shuffled[j] = tmp;
-    }
-    if (Math.abs(statistic(shuffled) - expected) >= threshold) extreme++;
-  }
-  return (extreme + 1) / (permutations + 1);
-}
-
 /**
  * Gi* for every eligible area, plus General G (for non-negative measures)
  * and Geary's C. Takes the same inputs as stats.analyze, and `inference`:
  * "normal" (default) or "permutation".
  */
 export async function hotSpots(input) {
-  const { values, permutations = 999, seed = 12345, alpha = 0.05, fdr = false, inference = "normal" } = input;
+  const { values, permutations = 999, seed = 12345, alpha = 0.05, fdr = false, inference = "normal", gpu = "off" } = input;
   checkSettings({ permutations, seed, alpha });
   const { ids, byId, rows, w, weights } = prepareUniverse(input);
   const n = ids.length;
@@ -215,11 +178,10 @@ export async function hotSpots(input) {
   if (x.every((v) => v === x[0])) throw new Error("Hot spot analysis requires a measure with variation.");
   const self = withSelf(rows, w);
   const z = giStar(x, self.rows, self.w);
-  const random = randomGenerator(seed);
-  const p =
+  const { p, computedOn } =
     inference === "permutation"
-      ? giPermutationP(x, self.rows, self.w, permutations, random)
-      : z.map((zi) => 2 * pnorm(-Math.abs(zi)));
+      ? await giPermutationP(x, self.rows, self.w, permutations, seed, gpu)
+      : { p: z.map((zi) => 2 * pnorm(-Math.abs(zi))), computedOn: null };
   const q = adjustFdr(p);
   ids.forEach((id, i) => {
     const used = fdr ? q[i] : p[i];
@@ -228,14 +190,16 @@ export async function hotSpots(input) {
   // Global statistics: General G needs non-negative values.
   const positive = x.every((v) => v >= 0);
   const G = positive ? generalG(x, rows, w) : null;
-  if (G) G.p = globalPermutationP(x, (s) => generalG(s, rows, w).G, G.G, G.expected, permutations, random);
+  if (G)
+    G.p = globalPermutationP(x, (s) => generalG(s, rows, w).G, extremeThreshold(G.G, G.expected), G.expected, permutations, seed, STREAMS.globalG);
   const C = gearyC(x, rows, w);
-  C.p = globalPermutationP(x, (s) => gearyC(s, rows, w).C, C.C, 1, permutations, random);
+  C.p = globalPermutationP(x, (s) => gearyC(s, rows, w).C, extremeThreshold(C.C, 1), 1, permutations, seed, STREAMS.globalC);
   return {
     method: "gistar",
     n,
     mean: x.reduce((s, v) => s + v, 0) / n,
     inference,
+    computedOn,
     permutations,
     seed,
     alpha,

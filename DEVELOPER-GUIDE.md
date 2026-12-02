@@ -30,6 +30,7 @@ Contents
 15. [Publishing on GitHub Pages](#15-publishing-on-github-pages)
 16. [Debugging](#16-debugging)
 17. [Glossary](#17-glossary)
+18. [Possible future work](#18-possible-future-work)
 
 ---
 
@@ -178,7 +179,11 @@ see [REPRODUCIBILITY.md](REPRODUCIBILITY.md)).
    `stats/stats.js` (Local Moran), `hotSpots()` in `stats/hotspots.js`,
    `bivariate()` or `ebMoran()` in `stats/variants.js`, or `scanAreas()` in
    `stats/scan.js`. All share `prepareUniverse()` (eligibility and weights)
-   and the seeded generator in `stats/random.js`. A scan posts progress.
+   and the keyed random streams in `stats/random.js`; the local tests build
+   one conditional-permutation job (`stats/permute.js`). With "Use the GPU
+   for large tests" on (the default, a device setting), a large job goes to
+   WebGPU (`stats/gpu/`) and comes back with the CPU's exact p-values. A
+   scan posts progress.
 5. The result, which names its method, goes into the store (`result`,
    `mode: "cluster"`). `app.draw()` (`src/panels/style.js`) recolors the map
    and legend from the method's classes; `src/panels/inspector.js` draws its
@@ -323,9 +328,13 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `stats/hotspots.js` | yes | Getis–Ord Gi*, General G, Geary's C | `hotSpots`, `giStar`, `generalG`, `gearyC` |
 | `stats/variants.js` | yes | Bivariate and EB-adjusted Local Moran | `bivariate`, `ebMoran`, `ebStandardize` |
 | `stats/rates.js` | yes | EB, spatial EB and window rates, excess risk, Poisson limits, reliability | `rateFields`, `empiricalBayes`, `acsReliability` |
-| `stats/scan.js` | yes | Kulldorff's spatial scan (Poisson) with Monte Carlo replicates | `scanAreas`, `scan`, `llr` |
+| `stats/scan.js` | yes | Kulldorff's spatial scan (Poisson) with Monte Carlo replicates | `scanAreas`, `scan`, `scanSetup`, `cpuScan`, `llr` |
 | `stats/dist.js` | yes | Normal, t, F, chi-square, gamma and Poisson distributions and quantiles | `pnorm`, `qnorm`, `pt`, `pchisq`, `qgamma`, `poissonCI` |
-| `stats/random.js` | yes | Seeded uniforms (Mulberry32), shuffles, binomial and multinomial draws | `randomGenerator`, `binomial`, `multinomial` |
+| `stats/random.js` | yes | Keyed streams (Philox2x32-10) for permutations, replicates and envelopes; Mulberry32 for the model diagnostics; shuffles, binomial and multinomial draws | `keyedStream`, `localWords`, `philox2x32`, `randomGenerator`, `binomial`, `multinomial` |
+| `stats/permute.js` | yes | Conditional-permutation jobs (local Moran, bivariate, Gi*) and global permutation p-values; sends a large job to the GPU and rechecks its near-ties | `makeJob`, `conditionalP`, `conditionalCounts`, `globalPermutationP` |
+| `stats/gpu/device.js` | worker | The WebGPU adapter and device, buffers and read-back | `gpuDevice` |
+| `stats/gpu/conditional.js` | worker | The permutation kernel: the CPU's picks, summed in f32, near-ties written out | `gpuConditionalCounts`, `KMAX` |
+| `stats/gpu/scan.js` | worker | The scan's replicate maxima as f32 bounds; straddling replicates redone on the CPU | `scanOnDevice` |
 | `stats/linalg.js` | yes | Householder QR, (XᵀX)⁻¹, Cholesky, solves, symmetric eigenvalues | `leastSquares`, `qr`, `symmetricEigenvalues` |
 | `stats/regression.js` | yes | OLS with GeoDa's diagnostics and the spatial LM tests, from sparse traces | `ols`, `spatialDiagnostics`, `standardize` |
 | `stats/spatial-models.js` | yes | ML spatial lag and spatial error models, with impacts | `spatialModel`, `weightEigenvalues`, `brent` |
@@ -618,6 +627,9 @@ least two weeks old.
 DuckDB's extensions (parquet, json, spatial for DuckDB 1.4.3) are fetched by
 `scripts/vendor-db.mjs` and checked against SHA-256 pins.
 
+The GPU statistics use the browser's WebGPU directly, with no library: the
+kernels are WGSL strings in `src/stats/gpu/`.
+
 **Numerics rule:** rumb's statistics are written from the published methods
 (papers and textbooks, cited at the top of each module), not ported from R's
 or other GPL sources. R, spdep, spatialreg and smerc only produce the
@@ -716,6 +728,9 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     specs, classes, CSV, keys, settings, palette ranking, popups, exports;
     hexagon bins, deck looks, neighbor and access links, origin–destination
     rows;
+  - **random streams:** Philox2x32-10 against Random123's known answers, the
+    high-half product against 64-bit integers, local picks (sparse, as the
+    GPU makes them, against a dense shuffle; uniform; no repeats);
   - **against R:**
     - natural breaks and SD classes against classInt (42 cases);
     - EPSG:3814 against PROJ (259 points, under 1 mm);
@@ -739,6 +754,10 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       regressions (OLS, lag, error) and count models; access to facilities;
       point patterns and density surfaces;
       the tract tables (lazy, pooled, in SQL, shared);
+      `gpu-parity`: local Moran, bivariate, Gi* and the scan with the GPU
+      forced on and then off, every p-value identical (skips without a
+      WebGPU adapter; Chromium gets one from `--enable-unsafe-webgpu`, on CI
+      SwiftShader's; Playwright's WebKit has WebGPU);
     - **data:** imports, joins and mapped queries;
     - **projects:** save and restore, including old Field Atlas projects;
     - **map:** layer identity on click; stacking library layers and
@@ -760,6 +779,14 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     model check waits for its note to count the covariates before it runs
     (ticks wait for their table to load), and the tiles check waits until
     every tract is drawn, not just colored.
+- Benchmarks: `node scripts/benchmark-stats.mjs` times the statistics in
+  Node on 9,129 synthetic areas; `node scripts/benchmark-gpu.mjs` (after a
+  build; `BROWSER=webkit` for WebKit) runs local Moran at 9,999
+  permutations and the 61-mile scan at 999 replicates in a browser on the
+  GPU and on the CPU, and fails if their p-values differ. On 2026-12-02
+  (Apple M-series): Chrome with Metal, local Moran 14.8 s on the CPU and
+  2.2 s on the GPU, the scan 21.4 s and 2.1 s; WebKit 22.2 s and 3.4 s,
+  11.4 s and 3.0 s.
 - CI (`.github/workflows/test.yml`) runs both on Chromium and WebKit, and a
   failure in either fails the run. On Linux, WebKit reports work it refuses
   for a page being left ("Cannot load blob:… due to access control checks",
@@ -858,3 +885,27 @@ In the browser console, `window.rumb` has:
 - **Shell:** the files that make the app run, as opposed to data and the
   large runtimes.
 - **Token:** a CSS variable that a theme sets.
+
+## 18. Possible future work
+
+Ideas that were tried or suggested and set aside, with what they wait on.
+
+- **Threaded DuckDB.** DuckDB-Wasm's `coi` build runs queries on several
+  threads, which could speed up large SQL queries, spatial joins on big
+  imports, and large imports and exports. It needs a cross-origin isolated
+  page, which the service worker can give every page it controls by adding
+  the COOP, COEP and CORP headers. That part works in Chromium and WebKit.
+  What blocks it: the official `wasm_threads` extensions (parquet, json,
+  spatial; checked for DuckDB 1.4.3, 1.4.4 and 1.5.2 in December 2026) are
+  built for unshared memory, so the browser will not link them into the
+  `coi` build's shared memory ("mismatch in shared state of memory"), and
+  rumb cannot run without them. It can go ahead when DuckDB publishes
+  threaded extensions that use shared memory: check with a quick load of
+  `coi` and `LOAD parquet` before starting. Work already done (isolation
+  headers with an `?isolate=0` switch, vendoring both builds, choosing one
+  at load with a fallback, the thread count in the status bar, and keeping
+  only the needed build offline) is kept on the maintainer's
+  `isolation-threads` branch.
+- **Calmer access links.** At state zoom, access links with a 30-mile
+  catchment cover the map. Lower opacity at low zoom, or a "nearest
+  facility only" option, would make the pattern easier to read.

@@ -4,7 +4,10 @@
 // areas' projected points. Binary rows keep GeoDa's arithmetic exactly;
 // weighted rows divide each weighted sum by the row's total.
 import { DISTANCE_KINDS, describeWeights, distanceWeights, weightsSpec, weightsSummary } from "./neighbors.js";
-import { randomGenerator } from "./random.js";
+import { conditionalP, extremeThreshold, globalPermutationP, makeJob } from "./permute.js";
+import { STREAMS } from "./random.js";
+
+export { extremeThreshold };
 
 // The browser build puts GeoDaLib's wasm in a versioned folder beside the
 // worker (scripts/build.mjs); tests in Node read it from node_modules.
@@ -131,74 +134,36 @@ function spatialLag(z, rows, w, totals) {
   });
 }
 
-export function extremeThreshold(observed, expected) {
-  // Addition order changes at permutation time. Equal statistics include floating-point ties.
-  const distance = Math.abs(observed - expected);
-  return distance - 1e-12 * Math.max(1, distance);
-}
-
-function globalPermutationP(
-  z,
-  rows,
-  sumSquares,
-  observed,
-  permutations,
-  random,
-  w = null,
-  totals = null,
-) {
+function globalMoranP(z, rows, sumSquares, observed, permutations, seed, w = null, totals = null) {
   const expected = -1 / (z.length - 1);
-  const threshold = extremeThreshold(observed, expected);
-  const shuffled = z.slice();
-  let extreme = 0;
-  for (let draw = 0; draw < permutations; draw++) {
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
-      const tmp = shuffled[i];
-      shuffled[i] = shuffled[j];
-      shuffled[j] = tmp;
-    }
-    if (Math.abs(globalI(shuffled, rows, sumSquares, w, totals) - expected) >= threshold)
-      extreme++;
-  }
-  return (extreme + 1) / (permutations + 1);
+  return globalPermutationP(
+    z,
+    (shuffled) => globalI(shuffled, rows, sumSquares, w, totals),
+    extremeThreshold(observed, expected),
+    expected,
+    permutations,
+    seed,
+    STREAMS.globalI,
+  );
 }
 
-function localPermutationP(z, rows, observed, permutations, random, w = null, totals = null) {
-  // Each focal value stays fixed. Sample its neighbor count without replacement
-  // from all other eligible areas, using a reversible partial Fisher-Yates shuffle.
-  const pool = Int32Array.from({ length: z.length }, (_, i) => i);
-  const swaps = new Int32Array(z.length);
-  return rows.map((row, i) => {
-    const expected = (-z[i] * z[i]) / (z.length - 1);
-    const threshold = extremeThreshold(observed[i], expected);
-    // With equal weights, an area next to every other one cannot vary.
-    if (threshold <= 0 || (!w && row.length === z.length - 1)) return 1;
-    const wi = w?.[i];
-    pool[i] = z.length - 1;
-    let extreme = 0;
-    for (let draw = 0; draw < permutations; draw++) {
-      let sum = 0;
-      for (let k = 0; k < row.length; k++) {
-        const j = k + Math.floor(random() * (z.length - 1 - k));
-        swaps[k] = j;
-        const selected = pool[j];
-        pool[j] = pool[k];
-        pool[k] = selected;
-        sum += wi ? wi[k] * z[selected] : z[selected];
-      }
-      const simulated = (z[i] * sum) / (wi ? totals[i] : row.length);
-      if (Math.abs(simulated - expected) >= threshold) extreme++;
-      for (let k = row.length - 1; k >= 0; k--) {
-        const j = swaps[k];
-        const tmp = pool[k];
-        pool[k] = pool[j];
-        pool[j] = tmp;
-      }
-    }
-    pool[i] = i;
-    return (extreme + 1) / (permutations + 1);
+// Each focal value stays fixed; its neighbor count is drawn without
+// replacement from all other areas (stats/permute.js). With equal weights,
+// an area next to every other one cannot vary.
+function localMoranP(z, rows, observed, permutations, seed, w = null, totals = null, gpu = "off") {
+  const n = z.length;
+  const job = makeJob({
+    values: z,
+    rows,
+    weights: w,
+    shift: () => 0,
+    scale: (i) => z[i],
+    divide: (i) => (w ? totals[i] : rows[i].length),
+    expected: (i) => (-z[i] * z[i]) / (n - 1),
+    observed,
+    skip: (i) => !w && rows[i].length === n - 1,
   });
+  return conditionalP(job, permutations, seed, { gpu });
 }
 
 /** Throws a readable message for an inference setting out of range. */
@@ -238,6 +203,7 @@ export async function analyze({
   seed = 12345,
   alpha = 0.05,
   fdr = false,
+  gpu = "off",
 }) {
   checkSettings({ permutations, seed, alpha });
   const spec = weightsSpec(weights);
@@ -295,26 +261,8 @@ export async function analyze({
   }
   const sumSquares = z.reduce((sum, v) => sum + v * v, 0);
   const statistic = globalI(z, rows, sumSquares, w, totals);
-  const random = randomGenerator(seed);
-  const globalP = globalPermutationP(
-    z,
-    rows,
-    sumSquares,
-    statistic,
-    permutations,
-    random,
-    w,
-    totals,
-  );
-  const p = localPermutationP(
-    z,
-    rows,
-    observed.lisaValues,
-    permutations,
-    random,
-    w,
-    totals,
-  );
+  const globalP = globalMoranP(z, rows, sumSquares, statistic, permutations, seed, w, totals);
+  const { p, computedOn } = await localMoranP(z, rows, observed.lisaValues, permutations, seed, w, totals, gpu);
   const q = adjustFdr(p);
   ids.forEach((id, i) => {
     const lag = observed.lagValues[i];
@@ -344,6 +292,7 @@ export async function analyze({
     fdr,
     byId,
     weights: { ...spec, threshold, label: describeWeights(spec, threshold), summary: weightsSummary(rows) },
+    computedOn,
     method: "lisa",
     methodNote:
       "GeoDa sample-standardized Local Moran I; row-standardized weights; two-sided global shuffles and local conditional permutations about the null expectation, with ties included; Benjamini-Hochberg adjusted q-values.",

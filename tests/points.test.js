@@ -73,7 +73,7 @@ test("CSR envelopes stay inside the outline and bracket the pattern's scale", ()
   const pts = randomPoints(200, polygons, random);
   assert.ok(pts.every((p) => inside(p, polygons)));
   const d = [5, 20].map((m) => m * 1609.344);
-  const { lo, hi } = envelope(90, polygons, area, d, 19, random);
+  const { lo, hi } = envelope(90, polygons, area, d, 19, () => random);
   assert.ok(lo.every((v, i) => v <= hi[i]));
   // Health departments, about one per county, are more regular than random at 20 miles: below the envelope.
   const { xy } = layer("public_health_departments_2010");

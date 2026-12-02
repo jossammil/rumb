@@ -1264,6 +1264,8 @@ function wire(app) {
     store.set({ breaks });
     app.renderAll();
   });
+  // A device preference, not part of the analysis: results are the same either way.
+  on("use-gpu", "change", (ev) => update({ gpu: ev.target.checked ? (getSettings().gpu === "always" ? "always" : "auto") : "off" }));
   on("fdr", "change", (ev) => {
     const fdr = ev.target.checked;
     app.analysis.clearResults();

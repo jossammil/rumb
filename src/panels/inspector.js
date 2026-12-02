@@ -6,7 +6,7 @@ import { cameraParam, stateOf } from "../core/regions.js";
 import { formatValue, popupRows } from "../catalog/popup.js";
 import { featureId } from "../core/features.js";
 import { aggregate, coverageLabel, neighborsOf, poolOf } from "../stats/pool.js";
-import { basisOf, methodOf } from "../stats/methods.js";
+import { basisOf, computedOnText, methodOf } from "../stats/methods.js";
 import { acsReliability, rateLimits, UNSTABLE_EVENTS } from "../stats/rates.js";
 import { histogram, lineChart, pointChart, scatter } from "../ui/chart.js";
 import { $, fill, h, icon } from "../ui/dom.js";
@@ -305,6 +305,7 @@ export function createInspector(app) {
         "p",
         { class: "subtle" },
         method.trials !== null && [result.permutations + " " + (method.trials || "permutations") + " · Seed " + result.seed, h("br")],
+        result.computedOn && [h("span", { id: "computed-on", text: computedOnText(result.computedOn) }), h("br")],
         method.ruleText ? method.ruleText(result) : (result.fdr ? "FDR-adjusted q" : "Unadjusted local p") + " ≤ " + result.alpha,
       ),
       h(

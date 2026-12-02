@@ -48,7 +48,13 @@ const browser = await (which === "webkit"
       ...(existsSync("/Applications/Google Chrome.app") || process.env.CHROME
         ? { channel: "chrome" }
         : {}),
-      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+      args: [
+        "--enable-unsafe-swiftshader",
+        "--use-angle=swiftshader",
+        // WebGPU for "gpu-parity": the machine's adapter, or SwiftShader's on CI.
+        "--enable-unsafe-webgpu",
+        ...(process.env.CI ? ["--use-webgpu-adapter=swiftshader"] : []),
+      ],
     }));
 
 // Every context asks for reduced motion unless a check says otherwise, so the
@@ -585,6 +591,70 @@ await check("bivariate", async () => {
   await p.selectOption("#method", "gistar");
   await p.click("#analyze");
   await waitText("#analysis-caution", "Model-based estimates (Diagnosed diabetes)", p);
+  await p.context().close();
+});
+
+// The GPU's permutation counts equal the CPU's: forced on ("always", any
+// adapter, any size) and then off, every p-value must match. Skips where the
+// browser has no WebGPU adapter, unless STRICT=1.
+await check("gpu-parity", async () => {
+  const p = await openPage();
+  const pValues = () =>
+    p.evaluate(() => {
+      const r = window.rumb.state.result;
+      return {
+        byId: Object.fromEntries(Object.entries(r.byId).map(([id, v]) => [id, v.p ?? v.cluster ?? null])),
+        globalP: JSON.stringify([r.globalP ?? null, (r.clusters || []).map((k) => [k.center, k.p, k.llr, k.members.length])]),
+        on: r.computedOn,
+      };
+    });
+  const runWith = async (gpu) => {
+    await p.evaluate((g) => {
+      window.rumb.appearance({ gpu: g });
+      window.rumb.app.analysis.clearResults();
+      // The next result's note replaces this one.
+      document.querySelector("#computed-on")?.remove();
+    }, gpu);
+    await p.click("#analyze");
+    await p.waitForSelector("#computed-on", { timeout: 120000 });
+    return pValues();
+  };
+  const compare = async (label, first = false) => {
+    const gpu = await runWith("always");
+    if (gpu.on?.device !== "gpu" && first) return false;
+    expect(gpu.on?.device === "gpu", `${label} ran on ${gpu.on?.device}`);
+    await waitText("#computed-on", "Computed on the GPU", p);
+    const cpu = await runWith("off");
+    await waitText("#computed-on", "Computed on the CPU", p);
+    const ids = Object.keys(cpu.byId);
+    const differ = ids.filter((id) => cpu.byId[id] !== gpu.byId[id]);
+    expect(differ.length === 0, `${label}: ${differ.length} of ${ids.length} p-values differ, such as ${differ[0]} ${cpu.byId[differ[0]]} vs ${gpu.byId[differ[0]]}`);
+    expect(cpu.globalP === gpu.globalP, `${label}: global p ${cpu.globalP} vs ${gpu.globalP}`);
+    return true;
+  };
+  if (!(await compare("Local Moran", true))) {
+    await p.context().close();
+    if (strict) throw new Error("No WebGPU adapter in this browser.");
+    return "skip";
+  }
+  await p.selectOption("#method", "bilisa");
+  await p.waitForSelector("#y-field");
+  await p.selectOption("#y-field", "child_poverty_pct");
+  await compare("Bivariate Moran");
+  await p.selectOption("#method", "gistar");
+  await p.waitForSelector("#gi-inference");
+  await p.selectOption("#gi-inference", "permutation");
+  await compare("Gi*");
+  // The scan: replicate maxima bounded on the GPU, near ones redone on the CPU.
+  await p.keyboard.press("n");
+  await p.click('[data-library="chr_counties_2025"]');
+  await waitText("#toast", "Added County Health Rankings", p);
+  await p.evaluate(() => window.rumb.app.setMeasure("v138_rawvalue"));
+  await p.selectOption("#method", "scan");
+  await p.waitForSelector("#scan-pop");
+  await p.selectOption("#scan-pop", "0.5");
+  await compare("Scan");
+  await p.evaluate(() => window.rumb.appearance({ gpu: "auto" }));
   await p.context().close();
 });
 
