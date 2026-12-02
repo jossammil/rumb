@@ -6,6 +6,7 @@ import "./styles/base.css";
 import "./styles/shell.css";
 import "./styles/map.css";
 import "./styles/panels.css";
+import "./styles/docks.css";
 import "./styles/themes.css";
 import "./styles/print.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
@@ -60,9 +61,24 @@ import { setupDrop } from "./ui/drop.js";
 import { openHelp } from "./ui/help.js";
 import { createPalette, rankItems } from "./ui/palette.js";
 import { createStatusbar } from "./ui/statusbar.js";
+import { createDocks } from "./ui/docks.js";
+import { normalizeLayout, PANEL_IDS } from "./ui/layout-tree.js";
 import { applySettings, cycleTheme, getSettings, onSettings, openAppearance, update } from "./ui/themes.js";
 
 const VERSION = __RUMB_VERSION__;
+/** Each panel's body in index.html, by panel id (ui/layout-tree.js). */
+const PANEL_BODIES = {
+  map: "canvas-area",
+  layers: "sec-layers",
+  data: "data-panel",
+  style: "sec-style",
+  analysis: "sec-analyze",
+  filter: "sec-filter",
+  identify: "inspect-panel",
+  compare: "cmp-panel",
+  sql: "sql-content",
+  log: "log-panel",
+};
 const STATE_LABEL = { ready: "READY", loading: "LOAD", running: "RUN", error: "ERR" };
 const timings = {};
 let locked = false,
@@ -471,38 +487,77 @@ async function start() {
     app.draw();
   }
 
+  /**
+   * Goes to a part of the workspace: "map", "compare" (the Compare panel,
+   * which colors the map by its scores while it shows), or the "data" and
+   * "sql" panels. state.view is "compare" while Compare shows, else "map".
+   */
   function setView(view, restoring = false) {
     if (!ready) return;
-    // Compare needs the whole layer in memory; a tile layer is for viewing.
-    if (view === "compare" && !commandAllowed("view-compare", app.layer())) return app.notify(layerScope(app.layer()).reason);
-    const { state } = app,
-      previous = state.view,
-      comparing = view === "compare",
-      mapped = comparing || view === "map";
-    if (comparing && previous === "map") app.mapCamera = app.atlas.camera();
+    if (view === "data" || view === "sql") {
+      app.docks.show(view);
+      return app.bench.render(view);
+    }
+    if (view === "compare") {
+      // Compare needs the whole layer in memory; a tile layer is for viewing.
+      if (!commandAllowed("view-compare", app.layer())) return app.notify(layerScope(app.layer()).reason);
+      if (store.state.view === "compare" && restoring) return enterCompare(true);
+      app.docks.show("compare");
+      if (store.state.view !== "compare") enterCompare(restoring);
+      return;
+    }
+    if (app.docks.isVisible("compare")) app.docks.hide("compare");
+    if (store.state.view === "compare") leaveCompare(restoring);
+    app.docks.show("map");
+  }
+
+  function enterCompare(restoring = false) {
+    const { state } = app;
+    if (state.view === "map") app.mapCamera = app.atlas.camera();
+    store.set({ view: "compare" });
+    document.documentElement.dataset.comparing = "";
+    const id = state.compareLayer || state.active;
+    app.compare.open(id, !restoring && id !== state.active);
+    app.renderInspector();
+    markNav();
+  }
+
+  function leaveCompare(restoring = false) {
     app.compare.leave();
-    store.set({ view });
-    $("map-view").hidden = !mapped;
-    $("work-view").hidden = mapped;
-    $("map-view").classList.toggle("comparing", comparing);
-    $("cmp-split").hidden = $("cmp-panel").hidden = !comparing;
-    $("settings").hidden = comparing;
+    store.set({ view: "map" });
+    delete document.documentElement.dataset.comparing;
+    app.atlas.setCompare(null);
+    renderAll();
+    if (app.mapCamera && !restoring) app.atlas.map.jumpTo(app.mapCamera);
+    app.mapCamera = null;
+    markNav();
+  }
+
+  /** The top bar's tabs say which part of the workspace is in front. */
+  function markNav() {
+    const on = (view) =>
+      view === "map" ? store.state.view === "map" : view === "compare" ? store.state.view === "compare" : app.docks.isVisible(view);
     for (const b of document.querySelectorAll("#nav button")) {
-      b.classList.toggle("active", b.dataset.view === view);
-      b.setAttribute("aria-current", b.dataset.view === view ? "page" : "false");
+      b.classList.toggle("active", on(b.dataset.view));
+      b.setAttribute("aria-current", on(b.dataset.view) ? "page" : "false");
     }
-    $("settings").classList.remove("open");
-    if (!comparing) app.atlas.setCompare(null);
-    app.bench.render(mapped ? "map" : view);
-    if (mapped) app.atlas.map.resize();
-    if (comparing) {
-      const id = state.compareLayer || state.active;
-      app.compare.open(id, !restoring && id !== state.active);
-    } else if (view === "map") {
-      renderAll();
-      if (app.mapCamera && !restoring) app.atlas.map.jumpTo(app.mapCamera);
-      app.mapCamera = null;
-    }
+  }
+
+  /**
+   * Keeps modes in step with the panels on screen: Compare is on while its
+   * panel shows; the Data and SQL panels draw when they first appear.
+   */
+  function panelsShown(visible, added) {
+    if (!ready) return;
+    if (visible.has("compare") && store.state.view !== "compare") {
+      if (commandAllowed("view-compare", app.layer())) enterCompare();
+      else {
+        app.notify(layerScope(app.layer()).reason);
+        app.docks.hide("compare");
+      }
+    } else if (!visible.has("compare") && store.state.view === "compare") leaveCompare();
+    for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
+    markNav();
   }
 
   /**
@@ -824,6 +879,18 @@ async function start() {
     );
   }
 
+  // The docks go up before the map, whose container needs a size.
+  app.docks = createDocks({
+    root: $("workspace"),
+    store: $("panel-store"),
+    switcher: $("switcher"),
+    panels: Object.fromEntries(Object.entries(PANEL_BODIES).map(([id, body]) => [id, { body: $(body) }])),
+    tree: normalizeLayout(loadPref("layout")).tree,
+    onTree: (tree) => savePref("layout", { tree, known: PANEL_IDS }),
+    onShow: (visible, added) => panelsShown(visible, added),
+    phone: matchMedia("(max-width: 760px)"),
+  });
+  app.docks.render();
   app.atlas = initMap({
     region: catalog.region,
     regionPath: catalog.path,
@@ -881,6 +948,9 @@ async function start() {
     if (keys.has("graticule")) app.atlas.graticule(state.graticule);
   });
   renderAll();
+  // Panels the saved layout shows at load (Compare, SQL) start now that the app is ready.
+  const shown = new Set(PANEL_IDS.filter(app.docks.isVisible));
+  panelsShown(shown, [...shown]);
   app.atlas.map.once("idle", () => {
     if (app.atlas.drawn(ws.ref.id)) {
       performance.mark("rumb-first-map");
@@ -897,6 +967,8 @@ async function start() {
       }, () => {});
   });
   wire(app);
+  // The map follows its pane's size (docks resized, folded or moved).
+  new ResizeObserver(() => app.atlas.map.resize()).observe($("map"));
   const missing = unknownRegion(catalog.index, location.search);
   if (missing) app.notify("No data for the region “" + missing + "” here; opened " + catalog.region.name + ".");
   // A link with #state= opens its shared map once the first map is up, and a
@@ -958,14 +1030,14 @@ function stepFocus(app, delta) {
   if (next) app.focusLayer(next.id);
 }
 
-/** Shows a sidebar section (layers, style, analyze) and focuses its first control. */
+/** Which panel each old sidebar section became. */
+const SECTION_PANELS = { layers: "layers", style: "style", analyze: "analysis", filter: "filter" };
+
+/** Shows a panel (layers, style, analyze, filter) and focuses its first control. */
 function focusSection(app, name) {
-  if (app.state.view !== "map") app.setView("map");
-  const side = $("settings");
-  side.classList.add("open");
-  const section = $("sec-" + name);
-  section.scrollIntoView({ block: "nearest" });
-  section.querySelector("select, button, input")?.focus();
+  const panel = SECTION_PANELS[name] || name;
+  app.docks.show(panel);
+  $(PANEL_BODIES[panel])?.querySelector("select, button, input")?.focus();
 }
 
 function wire(app) {
@@ -1327,8 +1399,6 @@ function wire(app) {
     if ($("dialog").open) return;
     if ($("dialog").contains(document.activeElement)) document.activeElement.blur();
   });
-  on("mobile-settings", "click", () => $("settings").classList.add("open"));
-  on("close-side", "click", () => $("settings").classList.remove("open"));
   setupDrop((files) =>
     app.perform(null, () =>
       files.length === 1 && /\.(rumb|bgis)$/i.test(files[0].name)
@@ -1343,9 +1413,8 @@ function wire(app) {
       return;
     }
     if (e.key === "Escape") {
-      // Dialogs close themselves; otherwise close the drawer and leave any text box.
+      // Dialogs close themselves; otherwise leave any text box.
       if ($("dialog").open || palette.isOpen) return;
-      $("settings").classList.remove("open");
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
       return;
     }

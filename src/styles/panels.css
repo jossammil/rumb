@@ -1,16 +1,10 @@
 /* ---- panels: Compare, and the Data and SQL workbench ---------------------- */
 
 /* Compare */
-.comparing #mobile-settings,
-.comparing #find-feature,
-.comparing #inspect-panel,
-.comparing .rail {
+:root[data-comparing] #find-feature {
   display: none;
 }
 #cmp-panel {
-  flex: 0 0 var(--cmp-size, 45%);
-  min-width: 0;
-  overflow: auto;
   background: var(--bg2);
   padding: 16px clamp(12px, 2vw, 26px);
   font-size: 0.9rem;
@@ -173,34 +167,8 @@
 #cmp-table th[aria-sort="descending"] button::after {
   content: " ↓";
 }
-#cmp-split {
-  flex: none;
-  width: 10px;
-  background: var(--bg1);
-  border-left: 1px solid var(--line);
-  border-right: 1px solid var(--line);
-  position: relative;
-  cursor: col-resize;
-  touch-action: none;
-}
-#cmp-split::after {
-  content: "";
-  position: absolute;
-  inset: 45% 3px;
-  background: var(--line-strong);
-}
-#cmp-split:hover::after,
-#cmp-split:focus-visible::after {
-  background: var(--accent);
-}
-#cmp-split:focus-visible {
-  outline-offset: -2px;
-}
 
 /* Data and SQL */
-#work-view {
-  background: var(--bg1);
-}
 .workside {
   padding: 0 12px 14px;
 }
@@ -327,9 +295,6 @@
   }
 }
 @media (max-width: 900px) {
-  :root {
-    --side-w: 260px;
-  }
   .appbar {
     gap: 8px;
   }
@@ -338,9 +303,6 @@
   #sb-time,
   #sb-db {
     display: none;
-  }
-  #inspect-panel {
-    width: 250px;
   }
 }
 @media (max-width: 760px) {
@@ -368,33 +330,10 @@
   .rail {
     display: none;
   }
-  .mobile-only {
-    display: inline-flex;
-  }
-  .sidebar {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 5;
-    transform: translateX(-102%);
-    width: min(310px, 90vw);
-    box-shadow: var(--shadow);
-  }
-  .sidebar.open {
-    transform: translateX(0);
-  }
-  #mobile-settings {
-    position: absolute;
-    z-index: 3;
-    top: 12px;
-    left: 10px;
-    width: 34px;
-    height: 34px;
-  }
   .map-title {
     top: 12px;
-    left: 52px;
+    left: 10px;
+    max-width: 65%;
     padding: 6px 10px;
   }
   .map-title h2 {
@@ -413,88 +352,15 @@
     top: 12px;
     right: 10px;
   }
-  #inspect-panel {
-    top: 12px;
-    right: 54px;
-    width: 230px;
-    max-width: 70vw;
-    max-height: calc(100% - 200px);
-  }
   #foot-context,
   .readouts {
     display: none;
   }
-  .workside {
-    width: 170px;
-    padding: 0 8px;
-  }
-  #work-content {
-    padding: 16px;
-  }
-  .comparing {
-    flex-direction: column;
-  }
-  .comparing #canvas-area {
-    min-height: 0;
-  }
-  #cmp-split {
-    height: 12px;
-    width: 100%;
-    cursor: row-resize;
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-bottom: 1px solid var(--line);
-  }
-  #cmp-split::after {
-    inset: 4px 44%;
-  }
   #cmp-panel {
-    min-height: 0;
     padding: 12px 14px;
-  }
-  .comparing .map-title {
-    left: 10px;
-    max-width: 65%;
-  }
-  .comparing #legend {
-    left: 8px;
-    bottom: 18px;
-    width: min(70%, 240px);
   }
 }
 @media (max-width: 530px) {
-  #work-view {
-    flex-direction: column;
-  }
-  .workside {
-    width: 100%;
-    max-height: 150px;
-    padding: 8px 12px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 5px;
-  }
-  .workside .side-heading {
-    padding: 0;
-  }
-  .workside .primary {
-    margin: 0 0 0 auto;
-    width: auto;
-  }
-  #table-list {
-    width: 100%;
-    display: flex;
-    gap: 5px;
-    overflow: auto;
-  }
-  #table-list .layer {
-    min-width: 140px;
-    width: auto;
-    margin: 0;
-  }
   .brand .wordmark {
     display: none;
   }

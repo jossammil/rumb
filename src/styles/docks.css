@@ -1,0 +1,374 @@
+/* ---- docks: the workstation's panes, tabs, dividers and menus ------------ */
+
+.shell-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: var(--line-strong);
+}
+.workspace > * {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Splits share their space by flex-grow (the ratio); a folded pane keeps only its tabs. */
+.split {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.split.row {
+  flex-direction: row;
+}
+.split.col {
+  flex-direction: column;
+}
+.split-child {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+.split-child > * {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.split-child.folded {
+  flex: 0 0 auto !important;
+}
+.split.row > .split-child.folded {
+  /* A folded side pane shows its tabs as a narrow strip. */
+  flex-basis: auto !important;
+}
+
+.divider {
+  flex: none;
+  position: relative;
+  background: var(--line);
+  touch-action: none;
+  z-index: 1;
+}
+.split.row > .divider {
+  width: 4px;
+  cursor: col-resize;
+}
+.split.col > .divider {
+  height: 4px;
+  cursor: row-resize;
+}
+.divider:hover,
+.divider.dragging,
+.divider:focus-visible {
+  background: var(--accent);
+  outline: none;
+}
+/* A wider target than the line itself. */
+.divider::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg2);
+}
+.pane-head {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  min-height: var(--pane-head-h, 30px);
+  background: var(--bg1);
+  border-bottom: 1px solid var(--line);
+}
+.pane.collapsed .pane-head {
+  border-bottom: 0;
+}
+.pane-tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pane-tabs::-webkit-scrollbar {
+  display: none;
+}
+.pane-tab-wrap {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-right: 1px solid var(--line);
+}
+.pane-tab {
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px;
+  border-radius: 0;
+  color: var(--text2);
+  font-family: var(--label-font);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-spacing);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+.pane-tab:hover {
+  color: var(--text1);
+  background: var(--hover);
+}
+.pane-tab.active {
+  color: var(--accent);
+  background: var(--bg2);
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.pane-tab-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin-right: 3px;
+  color: var(--text3);
+  opacity: 0;
+}
+.pane-tab-wrap:hover .pane-tab-close,
+.pane-tab-wrap.active .pane-tab-close,
+.pane-tab-close:focus-visible {
+  opacity: 1;
+}
+.pane-tab-close:hover {
+  color: var(--text1);
+  background: var(--hover);
+}
+.pane-head .iconbtn {
+  flex: none;
+  width: 30px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  color: var(--text3);
+}
+.pane-head .iconbtn:hover {
+  color: var(--accent);
+  background: var(--hover);
+}
+.pane-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  color: var(--accent);
+  font: 600 0.78rem var(--label-font);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-spacing);
+}
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pane-body > .panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.pane-body > #canvas-area {
+  overflow: hidden;
+}
+.pane.collapsed .pane-body {
+  display: none;
+}
+.panel-empty {
+  margin: 16px;
+  color: var(--text3);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+/* Panels: what was the sidebar, now one panel per section. */
+.panel-body.side-section {
+  border-top: 0;
+}
+#inspect-panel {
+  padding: 12px 14px 14px;
+}
+#data-panel {
+  display: flex;
+  flex-direction: column;
+}
+#data-panel .workside {
+  flex: none;
+  padding: 10px 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+#data-panel #work-content {
+  flex: none;
+  overflow: visible;
+  padding: 14px 12px;
+}
+#data-panel .work-header h1 {
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+#sql-content {
+  padding: 12px 14px;
+}
+#sql-content .work-header {
+  display: none;
+}
+#log-list {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  font: 0.8rem/1.5 var(--mono-font);
+  color: var(--text2);
+}
+#log-list li {
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+#log-list time {
+  margin-right: 8px;
+  color: var(--text3);
+}
+#log-list .error {
+  color: var(--sem-error);
+}
+
+/* Dragging tabs (ui/tab-drag.js). */
+.tab-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0.85;
+  background: var(--bg3);
+  border: 1px solid var(--accent);
+}
+.pane-tab-wrap.dragging {
+  opacity: 0.4;
+}
+.tab-drop-marker {
+  position: fixed;
+  z-index: 61;
+  width: 3px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.tab-drop-target {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Popover menus (ui/menu.js): pane options, the menu bar, context menus. */
+.menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 200px;
+  max-width: min(360px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 4px;
+  background: var(--bg2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.menu-item {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  color: var(--text1);
+  font-size: 0.86rem;
+  text-align: left;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+.menu-item:disabled {
+  color: var(--text3);
+}
+.menu-item svg {
+  flex: none;
+  color: var(--text3);
+}
+.menu-item[aria-checked="true"] svg,
+.menu-item[aria-checked="true"] .menu-gap::before {
+  color: var(--accent);
+}
+.menu-item[aria-checked="true"] .menu-gap::before {
+  content: "✓";
+}
+.menu-gap {
+  flex: none;
+  width: 16px;
+  text-align: center;
+}
+.menu-label {
+  flex: 1;
+  min-width: 0;
+}
+.menu-hint,
+.menu-keys {
+  margin-left: 12px;
+  color: var(--text3);
+  font-size: 0.76rem;
+}
+.menu-heading {
+  padding: 8px 10px 3px;
+  color: var(--text3);
+  font: 600 0.66rem var(--mono-font);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
+}
+
+/* Phones: one panel at a time, picked along the foot. */
+.workspace.phone > .phone-pane {
+  flex: 1;
+}
+.switcher {
+  flex: none;
+  display: flex;
+  overflow-x: auto;
+  background: var(--bg1);
+  border-top: 1px solid var(--line-strong);
+  scrollbar-width: none;
+}
+.switch {
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 58px;
+  padding: 6px 6px 5px;
+  border-radius: 0;
+  color: var(--text3);
+  font: 600 0.62rem var(--label-font);
+  text-transform: var(--label-case);
+  letter-spacing: var(--label-spacing);
+}
+.switch.active {
+  color: var(--accent);
+  box-shadow: inset 0 2px 0 var(--accent);
+}

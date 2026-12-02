@@ -4,7 +4,7 @@
 /* Field Terminal (and its Night and Daylight variants): corner ticks on the
    floating cards, a caret before section titles, optional scanlines. */
 :root:not([data-decor="off"]):is([data-theme="terminal"], [data-theme="terminal-night"], [data-theme="terminal-day"], :not([data-theme]))
-  :is(.map-title, #legend, #inspect-panel, .tool-card) {
+  :is(.map-title, #legend, .tool-card) {
   background-image:
     linear-gradient(var(--accent), var(--accent)),
     linear-gradient(var(--accent), var(--accent)),
@@ -47,7 +47,7 @@
 }
 
 /* Tactical HUD: bracketed cards, a hairline grid behind the map and panels. */
-:root[data-theme="hud"]:not([data-decor="off"]) :is(.map-title, #legend, #inspect-panel, .tool-card, .map-controls) {
+:root[data-theme="hud"]:not([data-decor="off"]) :is(.map-title, #legend, .tool-card, .map-controls) {
   border-color: transparent;
   background-color: var(--panel);
   background-image:
@@ -80,7 +80,7 @@
   background-repeat: no-repeat;
   box-shadow: inset 0 0 0 1px var(--line);
 }
-:root[data-theme="hud"]:not([data-decor="off"]) :is(.sidebar, .workside, #cmp-panel, #work-content) {
+:root[data-theme="hud"]:not([data-decor="off"]) :is(.pane-body) {
   background-image:
     linear-gradient(var(--line) 1px, transparent 1px),
     linear-gradient(90deg, var(--line) 1px, transparent 1px);
@@ -112,7 +112,7 @@
   letter-spacing: 0.04em;
   font-weight: 400;
 }
-:root[data-theme="fieldkit"] :is(.map-title, #legend, #inspect-panel, .tool-card, .map-controls, .layer, .secondary, .small-btn) {
+:root[data-theme="fieldkit"] :is(.map-title, #legend, .tool-card, .map-controls, .layer, .secondary, .small-btn) {
   border-width: 2px;
 }
 :root[data-theme="fieldkit"]:not([data-decor="off"]) .side-section > h2 {

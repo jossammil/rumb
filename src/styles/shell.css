@@ -1,4 +1,4 @@
-/* ---- shell: top bar, tool rail, sidebar, status bar, overlays ------------- */
+/* ---- shell: top bar, tool rail, panel sections, status bar, overlays ------ */
 
 /* Top bar */
 .appbar {
@@ -107,13 +107,6 @@
   color: var(--accent-fg);
 }
 
-/* Main views */
-main {
-  min-height: 0;
-  flex: 1;
-  display: flex;
-  position: relative;
-}
 
 /* Tool rail */
 .rail {
@@ -144,15 +137,6 @@ main {
   flex: 1;
 }
 
-/* Sidebars */
-.sidebar,
-.workside {
-  width: var(--side-w);
-  flex: none;
-  overflow: auto;
-  background: var(--bg2);
-  border-right: 1px solid var(--line-strong);
-}
 .side-heading {
   display: flex;
   align-items: center;

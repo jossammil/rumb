@@ -1,4 +1,4 @@
-// The Data and SQL views: the table library, table previews, the join
+// The Data and SQL panels: the table library, table previews, the join
 // checker, the SQL editor, and adding a query result to the map.
 import { number } from "../catalog/format.js";
 import { featureId } from "../core/features.js";
@@ -46,7 +46,8 @@ export function createWorkbench(app) {
   let selected = ref.id,
     epoch = 0,
     lastPreview = null;
-  const mount = $("work-content");
+  const mount = $("work-content"),
+    sqlMount = $("sql-content");
   const button = (id, cls, iconName, text, run) =>
     h(
       "button",
@@ -155,7 +156,7 @@ export function createWorkbench(app) {
         $("run-query").click();
       }
     };
-    mount.replaceChildren(
+    sqlMount.replaceChildren(
       header(
         "SQL editor",
         h("p", {
@@ -333,11 +334,10 @@ export function createWorkbench(app) {
     render(view) {
       const token = ++epoch;
       if (!tables().includes(selected)) selected = ref.id;
-      if (view === "map") return;
+      if (view === "sql") return sqlView();
+      if (view !== "data") return;
       showTables();
-      $("workside-title").textContent = view === "data" ? "Data library" : "Tables";
-      if (view === "sql") sqlView();
-      else dataView(token);
+      dataView(token);
     },
     select(table) {
       selected = table;

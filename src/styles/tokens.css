@@ -47,7 +47,6 @@
   --appbar-h: 50px;
   --statusbar-h: 28px;
   --rail-w: 46px;
-  --side-w: 300px;
   --control-h: 30px;
 }
 :root[data-size="small"] {

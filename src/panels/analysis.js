@@ -390,7 +390,8 @@ export function createAnalysis(app) {
           "Model-based estimates (" + modeled.map((f) => app.label(f)).join(", ") + "): CDC's models use ACS and county covariates, so spatial patterns partly reflect the model.";
       app.store.set({ result: { ...res, studyName }, mode: "cluster", inspector: true });
       renderWeights();
-      $("settings").classList.remove("open");
+      // On a phone the map comes back to show the clusters.
+      if (app.docks.phone) app.docks.show("map");
       app.draw();
     } catch (err) {
       if (err.name !== "AbortError") app.fail(err);

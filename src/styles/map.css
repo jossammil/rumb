@@ -18,7 +18,6 @@
 /* Cards over the map share one look. */
 .map-title,
 .map-controls,
-#inspect-panel,
 #legend,
 .floating {
   background: var(--panel);
@@ -67,16 +66,6 @@
 .map-controls button:hover {
   color: var(--accent);
   background: var(--hover);
-}
-#inspect-panel {
-  position: absolute;
-  z-index: 2;
-  top: 14px;
-  right: 60px;
-  width: 290px;
-  max-height: calc(100% - 60px);
-  overflow: auto;
-  padding: 12px 14px 14px;
 }
 .dismiss {
   float: right;
