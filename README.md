@@ -45,6 +45,9 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     2025. Each loads only when added.
   - Each layer has its own look: color, opacity, size, point shape, outline
     and labels.
+  - Point layers can also be drawn as hexagon bins (flat or as 3D columns,
+    classed by count, with a popup listing each hexagon's points) or as a
+    heatmap. **V** tilts the map, and 3D columns tilt it for you.
   - Clicking a feature of another layer opens a popup from its catalog
     fields.
   - The legend lists every shown layer.
@@ -102,7 +105,13 @@ navigator's course of constant bearing. It was called Field Atlas (repository
 - **Access and density.** **Access to facilities…** adds the miles to the
   nearest facility, the count within a distance, and an E2SFCA access ratio
   per 10,000 people, from each area's center of population. **Density
-  surface…** turns a point layer into a kernel density layer.
+  surface…** turns a point layer into a kernel density layer. Access can
+  also draw a line from each area to the facilities in its catchment.
+- **Links and flows.** **Show the links on the map** (in the analysis
+  settings) draws the active spatial weights between area centers. **Flows
+  from a table…** turns an imported origin–destination table (area ids or
+  coordinates, with an optional value for width) into curved arcs from each
+  origin to its destination.
 - **Compare areas.** Rank polygons on two or three weighted indicators, with
   a linked map, scatterplot and table, and each area's percentiles,
   contributions and uncertainty.
@@ -152,6 +161,7 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | C, B, D, X | Radius filter, buffer the selection, draw an area, clear the filter |
 | Q | Count the map's points in each area |
 | M, G | Measure distance and area; show my location |
+| V | Tilt the map, or lay it flat |
 | 0, +, − | Fit the layer, zoom in, zoom out |
 | I, O, Ctrl/⌘ S | Import data, open a project, save the project |
 | E, W, P, U | Export a PNG, export layer data, print a report, copy a share link |
@@ -279,6 +289,13 @@ The spatial query returned one result per tract and counted 39,670 points inside
   layer will not open in builds from before November 2026. Nor will one
   that uses the statistics methods, weights or derived fields added later
   that month.
+- Hexagon bins, heatmaps, arcs and links are drawn by deck.gl, about 880 KB
+  more the first time one is used. The library's point layers are
+  Mississippi's; elsewhere, including Delaware and the United States, hexagons
+  and heatmaps need imported or SQL point layers. Flows read at most 10,000
+  rows, and share links leave them out like every imported table. Access
+  links past 50,000 area–facility pairs show each area's nearest facility
+  only.
 - Imports are CSV, Parquet, GeoParquet and GeoJSON. Shapefile, GeoPackage and
   KML are not read yet.
 - Everything stays on your device. That also means a project file is the only
@@ -317,6 +334,7 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 | [zip.js](https://gildas-lormeau.github.io/zip.js/) | BSD-3-Clause | `.rumb` project files |
 | [hyparquet](https://github.com/hyparam/hyparquet) | MIT | Reading attribute tables and tract values stored as Parquet |
 | [GSAP](https://gsap.com/) and its ScrambleTextPlugin | [GSAP Standard "no charge" licence](https://gsap.com/standard-license) (not an open-source licence) | Animated readouts, loaded only when motion is allowed |
+| [deck.gl](https://deck.gl/) (`@deck.gl/core`, `layers`, `aggregation-layers`, `maplibre`, with luma.gl, math.gl, loaders.gl, probe.gl and mjolnir.js) | MIT | Hexagon bins, 3D columns, heatmaps, arcs and links, loaded on first use |
 | [PMTiles](https://github.com/protomaps/PMTiles) (`pmtiles`, with [fflate](https://github.com/101arrowz/fflate), MIT) | BSD-3-Clause | Reading the national tract tiles by range requests |
 | [tippecanoe](https://github.com/felt/tippecanoe) 2.79.0, [@mapbox/vector-tile](https://github.com/mapbox/vector-tile-js) and [pbf](https://github.com/mapbox/pbf) | BSD-2-Clause, BSD-3-Clause | Building and checking the tract tiles (not shipped) |
 | [ColorBrewer](https://colorbrewer2.org/) diverging schemes (Cynthia Brewer, Mark Harrower and The Pennsylvania State University) | Apache-2.0 | Red–blue, pink–green and brown–teal palettes |

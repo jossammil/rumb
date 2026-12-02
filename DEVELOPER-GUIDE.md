@@ -75,6 +75,9 @@ only when the reader first needs them:
 - the roads, which wait for the first map;
 - GSAP, for animated readouts, after the first map and only when motion is
   allowed;
+- deck.gl (`vendor/deck-<hash>/deck.js`, about 880 KB), the first time a
+  layer is drawn as hexagon bins, 3D columns, a heatmap or arcs, or the
+  analysis draws its links;
 - DuckDB (about 59 MB) and the statistics code;
 - for a tile layer (the national tract map), the PMTiles reader, its tiles
   and its values, read by range requests (section 6).
@@ -82,6 +85,14 @@ only when the reader first needs them:
 The map draws a **stack** of layers, one GeoJSON source each. The **focus
 layer** (`state.active`) is the one the style panel, inspector and analysis
 act on.
+
+A few looks MapLibre has no layer for are drawn by **deck.gl** in MapLibre's
+own WebGL context (`map/deck.js`, an interleaved `MapLibreOverlay`): point
+layers as hexagon bins (flat or as 3D columns) or a heatmap, flows as arcs,
+and the links of the analysis's weights and of access measures. The app hands
+deck plain descriptions, already classed and colored (`map/point-looks.js`,
+`map/flows.js`), each placed in the stack by a `beforeId` at a band anchor, so
+the legend, popups and PNG export agree with what deck draws.
 
 ## 2. Which program runs what
 
@@ -291,6 +302,10 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `catalog/format.js` | yes | Number formatting | `number`, `plural` |
 | `map/map.js` | no | MapLibre map: the stack, Compare, selection, popups, capture for tools, fit, retheme | `initMap` |
 | `map/layer-specs.js` | yes | MapLibre layers for one stacked layer, by kind and band | `layerSpecs`, `entryStyle`, `kindOf` |
+| `map/deck.js` | no | deck.gl inside MapLibre (its own lazy bundle): hexagons, heatmap, arcs; picking | `createDeck` |
+| `map/hexbin.js` | yes | Points binned into pointy hexagons in Web Mercator metres, sized in miles | `hexbin`, `HEX_MILES`, `rgb` |
+| `map/point-looks.js` | yes | deck.gl descriptions and legends for a layer drawn as hexagons, a heatmap or arcs | `pointLook`, `lineLook`, `renderOf`, `isExtruded` |
+| `map/flows.js` | yes | Neighbor links, access links and origin–destination rows as arcs | `neighborLinks`, `accessLinks`, `odFeatures`, `idLookup` |
 | `map/basemap-style.js` | no | Style JSON from tokens: backdrop, roads, anchors, overlays | `buildStyle`, `mapColors`, `neutralColors` |
 | `map/classify.js` | yes | Palettes (OKLab ramps), category colors, quantile, equal, Jenks, SD and manual breaks | `palettes`, `classify`, `jenks`, `categories`, `ramp` |
 | `map/shapes.js` | yes (+ map images) | Point shapes as signed distance fields | `shapeImage`, `addShapeImages` |
@@ -327,7 +342,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `stats/worker.js`, `stats/client.js` | worker | The worker and its persistent client | `callStats` |
 | `panels/*.js` | no | Layers, style, filter, tools, analysis, inspector, find, Compare, workbench, files, share, exports, smoothing | `create…`, `open…` |
 | `panels/methods/*.js` | no | Controls a method adds under the Method menu (loaded when chosen) | `render` |
-| `panels/access.js`, `panels/density.js`, `panels/smooth.js` | no | The access, density surface and smoothing dialogs (loaded when used) | `openAccess`, `openDensity`, `openSmooth` |
+| `panels/access.js`, `panels/density.js`, `panels/smooth.js`, `panels/flows.js` | no | The access, density surface, smoothing and flows dialogs (loaded when used) | `openAccess`, `openDensity`, `openSmooth`, `openFlows` |
 | `report/report.js` | no | The printable report (loaded when used) | `openReport`, `buildReport` |
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
@@ -531,7 +546,7 @@ The build fills in `public/sw.js` and writes `dist/offline.json`.
 | `rumb-shell-<version>` | Page, scripts, CSS, fonts, icons | At install; version is a hash of the shell |
 | `rumb-data-<id>-<hash>` | One region's `data/<id>/` files; the hash covers only that region, so rebuilding one state leaves the others cached | The default region's catalog, display geography and backdrop at install; the rest on first use |
 | `rumb-data-shared-<hash>` | `data/index.json` and `data/shared/` (the world outline every region uses) | The index at install |
-| `rumb-vendor-v1` | `vendor/duckdb-<v>/`, `vendor/geoda-lisa-<v>/` | On first use |
+| `rumb-vendor-v1` | `vendor/duckdb-<v>/`, `vendor/geoda-lisa-<v>/`, `vendor/deck-<hash>/` (deck.gl, named by its code's hash) | On first use |
 | `rumb-pending` | A project opened in another region, while the app reopens there | By the restore, then emptied |
 
 `offline.json` lists `vendor`, `shared` and `regions: { <id>: [...] }` files,
@@ -594,6 +609,7 @@ least two weeks old.
 | hyparquet | 1.32.0 | MIT | Parquet tables and tile-layer values, a lazy chunk |
 | gsap (with ScrambleTextPlugin) | 3.15.1 | GSAP Standard "no charge" licence (not OSI open source; free for this use) | Animated readouts, a lazy chunk loaded only with motion allowed |
 | pmtiles (with fflate) | 4.5.0 | BSD-3-Clause (MIT) | Vector tiles from one file by range requests, a lazy chunk |
+| @deck.gl/core, layers, aggregation-layers, maplibre | 9.4.1 | MIT | Hexagon bins, 3D columns, heatmaps and arcs inside MapLibre's WebGL context; built on its own as `vendor/deck-<hash>/deck.js`, loaded on first use. `@deck.gl/maplibre`, not `@deck.gl/mapbox`, whose overlay reads a `map.transform` MapLibre 6 no longer has. It brings @luma.gl 9.4.2, @math.gl 4.1.1, @loaders.gl 4.5.5, @probe.gl 4.1.2 and mjolnir.js 3.1.1, all MIT |
 | @mapbox/vector-tile, pbf | 3.0.0, 5.2.0 | BSD-3-Clause | Decoding tiles in `scripts/check-tiles.mjs` (dev) |
 | @fontsource(-variable)/* | 5.3.0 | OFL-1.1 | Theme fonts |
 | esbuild | 0.28.2 | MIT | Bundling (dev) |
@@ -698,6 +714,8 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
   - **Compare:** all 870 scores, ranks and quadrants against R;
   - **pure modules:** catalog and library against data, store, stack, layer
     specs, classes, CSV, keys, settings, palette ranking, popups, exports;
+    hexagon bins, deck looks, neighbor and access links, origin–destination
+    rows;
   - **against R:**
     - natural breaks and SD classes against classInt (42 cases);
     - EPSG:3814 against PROJ (259 points, under 1 mm);
@@ -711,7 +729,11 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     `STRICT=1` (a check that skips, or a name in `ONLY` that no check has,
     fails).
   - What it checks:
-    - **startup:** the map before any analytics, roads or library layers load;
+    - **startup:** the map before any analytics, roads, deck.gl or library
+      layers load;
+    - **deck.gl:** hexagon bins (count, popup, zoom, 3D columns and tilt,
+      pixels drawn, a share link), the heatmap, the analysis's links,
+      access links, and flows from an imported table (`flows-od`);
     - **statistics:** queen and rook global I; distance weights; hot spots;
       bivariate and EB clusters; rate smoothing and hatching; the scan;
       regressions (OLS, lag, error) and count models; access to facilities;
