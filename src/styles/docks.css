@@ -247,6 +247,11 @@
 #log-list .error {
   color: var(--sem-error);
 }
+#log-list .log-empty {
+  border: 0;
+  font-family: inherit;
+  color: var(--text3);
+}
 
 /* Dragging tabs (ui/tab-drag.js). */
 .tab-ghost {

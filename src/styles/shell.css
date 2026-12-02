@@ -366,6 +366,56 @@
 .readout.on {
   color: var(--sem-ok);
 }
+button.readout {
+  border-radius: 0;
+  font: inherit;
+  color: inherit;
+}
+button.readout:hover {
+  background: var(--hover);
+}
+/* Fixed widths: the bar does not jitter as the cursor moves. */
+.readout > span,
+.readout > input {
+  font-variant-numeric: tabular-nums;
+}
+#sb-coords > span {
+  min-width: 25ch;
+}
+#sb-zoom > span {
+  min-width: 4ch;
+}
+#sb-scale {
+  gap: 2px;
+  margin: 0;
+  font-size: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+}
+#sb-scale input {
+  width: 11ch;
+  min-height: 0;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+#sb-scale input:hover,
+#sb-scale input:focus {
+  border-color: var(--line-strong);
+  background: var(--bg2);
+  outline: none;
+}
+#sb-log.unread {
+  color: var(--accent);
+}
+#sb-log.failed {
+  color: var(--sem-error);
+}
 #foot-context {
   padding: 0 10px;
   border-left: 1px solid var(--line);

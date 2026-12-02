@@ -332,10 +332,18 @@
         <button class="readout" id="sb-coords" title="Cursor position. Click to switch decimal degrees and degrees-minutes-seconds.">
           <b>POS</b><span>—</span>
         </button>
-        <span class="readout" id="sb-zoom" title="Map zoom"><b>Z</b><span>—</span></span>
+        <label class="readout" id="sb-scale" title="Map scale. Type one (1:24000, 24k) and press Enter to zoom to it."
+          ><b>1:</b><input id="sb-scale-input" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="Map scale, 1 to" value="—"
+        /></label>
+        <span class="readout" id="sb-zoom" title="Map zoom (and rotation, when turned)"><b>Z</b><span>—</span></span>
+        <span class="readout" id="sb-crs" title="The map is drawn in Web Mercator (EPSG:3857). Distances and areas are measured in the region's own projection."
+          ><b>CRS</b><span>EPSG:3857</span></span
+        >
         <span class="readout" id="sb-time" title="Last query or analysis"><b>Δ</b><span>—</span></span>
         <span class="readout" id="sb-db" title="DuckDB, the SQL engine, loads on first use"><b>DB</b><span>idle</span></span>
         <span class="readout" id="sb-net" title="Network and offline cache"><b>NET</b><span>—</span></span>
+        <button class="readout" id="sb-save" title="Save the project (⌘S)"><b>SAVE</b><span>not saved</span></button>
+        <button class="readout" id="sb-log" title="Messages: open the Log panel"><b>LOG</b><span>0</span></button>
       </div>
       <span id="foot-context"></span>
       <button id="sb-palette" title="Command palette">⌘K</button>

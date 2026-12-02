@@ -46,6 +46,7 @@ import { findFeatures, openFind } from "./panels/find.js";
 import { openRegions } from "./panels/regions.js";
 import { renderScope } from "./panels/scope.js";
 import { createInspector } from "./panels/inspector.js";
+import { createLog } from "./panels/log.js";
 import { describeLayer, openLibrary, renderLayers } from "./panels/layers.js";
 import { createStyle } from "./panels/style.js";
 import { createTools } from "./panels/tools.js";
@@ -547,6 +548,7 @@ async function start() {
       }
     } else if (!visible.has("compare") && store.state.view === "compare") leaveCompare();
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
+    if (visible.has("log")) app.statusbar.seen();
   }
 
   /**
@@ -921,6 +923,7 @@ async function start() {
   app.compare = createCompare(app);
   app.files = createFiles(app);
   app.statusbar = createStatusbar(app);
+  app.log = createLog(app);
   app.tools = createTools(app);
   app.filter = createFilter(app);
   // Sharing loads when used, or when the address holds a shared map.

@@ -286,6 +286,13 @@
 }
 
 /* Narrow screens */
+@media (max-width: 1280px) {
+  #sb-crs,
+  #sb-time,
+  #foot-context {
+    display: none;
+  }
+}
 @media (max-width: 1100px) {
   .palette-trigger {
     min-width: 0;
@@ -300,7 +307,8 @@
   }
   .toolbar button span,
   #sb-time,
-  #sb-db {
+  #sb-db,
+  #sb-net {
     display: none;
   }
 }
