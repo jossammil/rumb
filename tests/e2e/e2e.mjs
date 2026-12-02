@@ -51,6 +51,12 @@ const browser = await (which === "webkit"
       args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
     }));
 
+// Every context asks for reduced motion unless a check says otherwise, so the
+// boot screen and animated readouts (checked in "boot-screen" and "readouts")
+// stay out of the way of the other checks' clicks and text.
+const newContext = browser.newContext.bind(browser);
+browser.newContext = (options = {}) => newContext({ reducedMotion: "reduce", ...options });
+
 // Reference data, read from the repository (the region folder or the old flat layout).
 async function dataFile(name) {
   for (const p of [`public/data/ms/${name}`, `public/data/${name}`])
@@ -351,6 +357,60 @@ await check("boot", async () => {
   expect(!requests.some((u) => /tables\/tracts-(acs|places)/.test(u)), "table values loaded without being asked for");
   await page.waitForTimeout(500);
   await shot("map");
+});
+
+await check("boot-screen", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, reducedMotion: "no-preference" });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  pages.push(p);
+  const requests = [];
+  p.on("request", (r) => requests.push(r.url()));
+  // A first visit shows it: the log names each stage, then it leaves at the first map.
+  await p.goto(base);
+  await p.waitForSelector(".boot .boot-log li");
+  await p.waitForSelector(".boot", { state: "detached", timeout: 20000 });
+  await ready(p);
+  const shown = await p.evaluate(() => JSON.parse(localStorage.getItem("rumb.boot")));
+  expect(typeof shown === "string" && shown.length > 0, "the boot screen did not record the version it showed for");
+  expect(!requests.some((u) => /duckdb|geoda-lisa|gsap/.test(u)), "analytics or animation code loaded before the first map");
+  // A second load of the same version skips it.
+  await p.reload();
+  await ready(p);
+  expect((await p.$(".boot")) === null, "the boot screen showed again for the same version");
+  // ?boot=1 forces it, and its log names every stage, in order.
+  await p.addInitScript(() => {
+    window.bootStages = [];
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes) if (n.matches?.(".boot-log li")) window.bootStages.push(n.querySelector(".s").textContent.trim());
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await p.goto(base + "?boot=1");
+  await p.waitForSelector(".boot", { state: "detached", timeout: 20000 });
+  const stages = await p.evaluate(() => window.bootStages);
+  const order = ["SHELL", "APP", "CATALOG", "DISPLAY", "FIRST-MAP"];
+  expect(
+    order.every((stage, i) => stages.includes(stage) && (i === 0 || stages.indexOf(stage) > stages.indexOf(order[i - 1]))),
+    "the boot log's stages: " + stages.join(", "),
+  );
+  // Any key skips it at once.
+  await p.goto(base + "?boot=1");
+  await p.waitForSelector(".boot");
+  await p.keyboard.press("x");
+  await p.waitForSelector(".boot", { state: "detached", timeout: 1500 });
+  await ready(p);
+  // Reduced motion: never shown, even on a first visit.
+  const quiet = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+  const q = await quiet.newPage();
+  watchErrors(q);
+  pages.push(q);
+  await q.goto(base);
+  await ready(q);
+  expect((await q.$(".boot")) === null && (await q.evaluate(() => localStorage.getItem("rumb.boot"))) === null, "the boot screen showed with reduced motion");
+  await quiet.close();
+  await ctx.close();
 });
 
 await check("clusters", async () => {

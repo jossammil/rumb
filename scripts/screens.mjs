@@ -25,7 +25,8 @@ const browser = await chromium.launch({
   ...(existsSync("/Applications/Google Chrome.app") ? { channel: "chrome" } : {}),
   args: ["--use-angle=swiftshader"],
 });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// Reduced motion keeps the boot screen and animated readouts out of the shots.
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 await page.goto(`http://127.0.0.1:${port}/rumb/`);
 await page.waitForFunction(() => window.rumb?.timings.firstMap, null, { timeout: 60000 });
 let n = 0;

@@ -77,13 +77,18 @@ async function fetchJSON(path) {
   return res.json();
 }
 
+/** Reports a load stage to the boot screen (ui/boot.js), if it is showing. */
+const bootLog = (stage, text) => dispatchEvent(new CustomEvent("rumb:boot", { detail: { stage, text } }));
+
 async function start() {
   applySettings();
   addIcons();
   status("Opening map…", "loading");
+  bootLog("app");
   const catalog = await loadCatalog(fetchJSON, (index) =>
     chooseRegion(index, { search: location.search, stored: loadPref("region") }),
   );
+  bootLog("catalog", catalog.region.name + " · " + catalog.layers.length + (catalog.layers.length === 1 ? " layer" : " layers"));
   savePref("region", catalog.region.id);
   $("brand-region").textContent = catalog.region.id.toUpperCase();
   $("brand-region").setAttribute("aria-label", catalog.region.name + ": change state");
@@ -749,7 +754,10 @@ async function start() {
     },
     onPointer: (lngLat) => app.statusbar?.position(lngLat),
   });
-  await Promise.all([app.atlas.ready, ws.loadDisplay()]);
+  await Promise.all([
+    app.atlas.ready.then(() => bootLog("engine", "map engine ready")),
+    ws.loadDisplay().then((d) => bootLog("display", number(d.features.length, 0) + " " + ws.ref.name)),
+  ]);
   app.style = createStyle(app);
   app.values = app.style.values;
   app.inspector = createInspector(app);
@@ -789,6 +797,7 @@ async function start() {
       performance.mark("rumb-first-map");
       timings.firstMap = Math.round(performance.now());
     }
+    bootLog("first-map", timings.firstMap ? "drawn at " + number(timings.firstMap, 0) + " ms" : "ready");
     // The table index (field names and labels, not values) follows the first map.
     if (ws.ref.tables)
       ws.tables().then((index) => {
@@ -1241,6 +1250,7 @@ function wire(app) {
 }
 
 start().catch((err) => {
+  bootLog("error", err.message);
   status("Map could not open", "error");
   toast("Unable to open the map. " + err.message, { error: true });
   console.error(err);
