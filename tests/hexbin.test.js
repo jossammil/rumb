@@ -112,3 +112,17 @@ test("a point layer drawn by deck.gl has no MapLibre points or labels", async ()
   // Only point layers take a render; polygons keep theirs.
   assert.equal(entryStyle({ style: { render: "hexbin" } }, "polygon").render, undefined);
 });
+
+test("neighborLinks draws each pair once, one-way pairs too, and caps the count", async () => {
+  const { neighborLinks } = await import("../src/map/flows.js");
+  const pos = { a: [0, 0], b: [1, 0], c: [2, 0], d: [3, 0] };
+  // a–b mutual, b–c mutual, c→d one way (k nearest), d names a missing area.
+  const g = { a: ["b"], b: ["a", "c"], c: ["b", "d"], d: ["x"] };
+  const { links, pairs, truncated } = neighborLinks(g, pos);
+  assert.deepEqual(links.map((l) => l.from + l.to).sort(), ["ab", "bc", "cd"]);
+  assert.equal(pairs, 3);
+  assert.equal(truncated, false);
+  const capped = neighborLinks(g, pos, { max: 2 });
+  assert.equal(capped.links.length, 2);
+  assert.equal(capped.truncated, true);
+});

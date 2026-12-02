@@ -280,7 +280,7 @@ export function createStyle(app) {
       app.atlas.setData(e.id, features);
       // A point layer may be drawn as hexagons or a heatmap (deck.gl) instead.
       const look = app.kindOf(l) === "point" ? pointLook(e.id, features, e.style, viewOf(l)) : null;
-      app.atlas.setDeck(e.id, look?.descriptions || null);
+      app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
       if (e.id === state.active) {
         focus = drawn;
         focusLook = look;

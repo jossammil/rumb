@@ -4,11 +4,11 @@
 // vendor/deck-<hash>/deck.js (scripts/build.mjs), loaded the first time a
 // layer asks for one of these looks; nothing else imports deck.gl.
 //
-// The app hands it plain descriptions (map/overlay.js), already classed and
+// The app hands it plain descriptions (map.js setDeck), already classed and
 // colored, so the legend, popups and PNG export agree with what deck draws:
 //   { kind: "hexagons", id, beforeId, data: [{ polygon, color, elevation }], extruded, opacity }
 //   { kind: "heatmap",  id, beforeId, data: [[lon, lat]], radius (px), colors: [[r, g, b]] }
-//   { kind: "arcs",     id, beforeId, data: [{ source, target, color, width }], opacity }
+//   { kind: "arcs",     id, beforeId, data: [{ source, target, color, targetColor, width }], height, opacity, pickable }
 // MapLibre 6 needs @deck.gl/maplibre's overlay: @deck.gl/mapbox's reads a
 // map.transform that MapLibre 6 no longer has.
 import { MapLibreOverlay } from "@deck.gl/maplibre";
@@ -47,11 +47,13 @@ function toLayer(d) {
       getSourceColor: (x) => x.color,
       getTargetColor: (x) => x.targetColor || x.color,
       getWidth: (x) => x.width ?? 1,
+      // 0 draws straight lines on the ground (neighbor links); 1 is deck's arc.
+      getHeight: d.height ?? 1,
       widthUnits: "pixels",
       widthMinPixels: 0.5,
       opacity: d.opacity ?? 0.8,
       greatCircle: false,
-      pickable: true,
+      pickable: d.pickable !== false,
     });
   throw new Error("Unknown deck layer kind: " + d.kind);
 }

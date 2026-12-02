@@ -11,7 +11,12 @@ import { METHOD_LIST, methodId, methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
 import { modelSpec } from "../core/derived.js";
 import { COUNT_TYPES } from "../stats/models.js";
-import { centroid, DISTANCE_KINDS, graphKey, summaryText } from "../stats/neighbors.js";
+import { centroid, DISTANCE_KINDS, distanceWeights, graphKey, summaryText } from "../stats/neighbors.js";
+import { mapColors } from "../map/basemap-style.js";
+import { neighborLinks } from "../map/flows.js";
+import { rgb } from "../map/hexbin.js";
+import { ANCHORS } from "../map/layer-specs.js";
+import { number } from "../catalog/format.js";
 import { $, icon, options, saveBlob } from "../ui/dom.js";
 
 
@@ -30,6 +35,7 @@ export function createAnalysis(app) {
   let running = null;
   const button = $("analyze");
   const idle = () => button.replaceChildren(icon("cluster"), "Run");
+  $("show-links").addEventListener("change", () => updateLinks());
 
   function cancel() {
     running?.abort();
@@ -130,6 +136,7 @@ export function createAnalysis(app) {
     $("band").value = state.band == null ? "" : String(state.band);
     $("power").value = String(state.power);
     $("symmetric").checked = state.symmetric;
+    updateLinks();
     const w = state.result?.weights;
     $("weights-note").textContent = w
       ? w.label + " · " + summaryText(w.summary) + (w.from ? " · from " + w.from : "")
@@ -186,6 +193,73 @@ export function createAnalysis(app) {
     return { points, from: centers ? "2020 centers of population" : "area centroids" };
   }
 
+  /** A layer's contiguity graph ({ id: [ids] }) for `weights`: shipped with reference and library polygons, else computed once. */
+  async function contiguity(l, items, weights, signal) {
+    const cacheKey = l.id + "-" + weights.kind;
+    let graph = l.reference
+      ? (await app.ws.neighbors())[graphKey(weights)]
+      : l.library && l.meta.neighbors
+        ? (await app.ws.loadLayerNeighbors(l.id))[weights.kind]
+        : app.ws.graphs.get(cacheKey);
+    if (!graph) {
+      graph = await callStats({ type: "weights", features: items, rule: weights.kind }, signal);
+      app.ws.graphs.set(cacheKey, graph);
+    }
+    return graph;
+  }
+
+  // "Show the links on the map": the focus layer's weights as lines between
+  // its centers, drawn by deck.gl, redrawn when the weights or layer change.
+  let linksKey = "",
+    linksToken = 0;
+  async function updateLinks() {
+    const { state } = app,
+      l = app.layer();
+    const free = state.method === "scan" || state.method === "points";
+    const on = $("show-links").checked && !free && !!l;
+    $("links-field").hidden = free;
+    const weights = l && weightsOf(l);
+    const items = on ? app.records() : [];
+    const key = on ? [l.id, JSON.stringify(weights), items.length, mapColors().neighbor].join("|") : "";
+    if (key === linksKey) return;
+    linksKey = key;
+    const token = ++linksToken;
+    if (!on) {
+      app.atlas.setDeck("links", null, null);
+      $("links-note").hidden = true;
+      return;
+    }
+    try {
+      const { points, from } = await locations(l, items);
+      const ids = items.map(featureId).filter((id) => points[id]);
+      let neighbors;
+      if (DISTANCE_KINDS.has(weights.kind)) {
+        const { rows } = distanceWeights(weights, ids.map((id) => points[id]));
+        neighbors = Object.fromEntries(ids.map((id, i) => [id, rows[i].map((j) => ids[j])]));
+      } else {
+        const graph = await contiguity(l, items, weights);
+        const kept = new Set(ids);
+        neighbors = Object.fromEntries(ids.map((id) => [id, (graph[id] || []).filter((j) => kept.has(j))]));
+      }
+      if (token !== linksToken) return;
+      const projection = app.tools.projection;
+      const positions = Object.fromEntries(ids.map((id) => [id, projection.inverse(points[id])]));
+      const { links, pairs, truncated } = neighborLinks(neighbors, positions, { color: rgb(mapColors().neighbor) });
+      app.atlas.setDeck("links", l.id, [
+        { kind: "arcs", id: "deck-links", beforeId: ANCHORS.point, data: links, height: 0, opacity: 0.55, pickable: false },
+      ]);
+      $("links-note").hidden = false;
+      $("links-note").textContent =
+        number(pairs, 0) + " links between " + from + (truncated ? "; the first " + number(links.length, 0) + " are drawn" : "");
+    } catch (err) {
+      if (token !== linksToken) return;
+      linksKey = "";
+      $("show-links").checked = false;
+      app.atlas.setDeck("links", null, null);
+      app.fail(err);
+    }
+  }
+
   async function run() {
     if (running) return;
     const control = new AbortController();
@@ -197,8 +271,7 @@ export function createAnalysis(app) {
     try {
       const { state, ref } = app,
         l = app.layer(),
-        items = app.records(),
-        cacheKey = l.id + "-" + state.rule;
+        items = app.records();
       const weights = weightsOf(l);
       const ids = new Set(items.map(featureId));
       let neighbors, points, from;
@@ -206,16 +279,7 @@ export function createAnalysis(app) {
         pattern = state.method === "points";
       if (scanning || pattern || DISTANCE_KINDS.has(state.rule)) ({ points, from } = await locations(l, items));
       if (!pattern && !scanning && !DISTANCE_KINDS.has(state.rule)) {
-        // Reference and library polygons ship their neighbors; other layers compute them once.
-        let graph = l.reference
-          ? (await app.ws.neighbors())[graphKey(weights)]
-          : l.library && l.meta.neighbors
-            ? (await app.ws.loadLayerNeighbors(l.id))[state.rule]
-            : app.ws.graphs.get(cacheKey);
-        if (!graph) {
-          graph = await callStats({ type: "weights", features: items, rule: state.rule }, control.signal);
-          app.ws.graphs.set(cacheKey, graph);
-        }
+        const graph = await contiguity(l, items, weights, control.signal);
         neighbors = Object.fromEntries(
           items.map((f) => [featureId(f), (graph[featureId(f)] || []).filter((id) => ids.has(id))]),
         );

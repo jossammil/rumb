@@ -102,23 +102,26 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
   const pickable = new Map([["cmp-fill", "cmp"]]);
   /** MapLibre layer id → band ("area", "point", "label"), so clicks can put deck's hits between them. */
   const bandOf = new Map();
-  // deck.gl looks: each rumb layer's descriptions (map/deck.js), drawn in
-  // stack order while the layer shows; `deckOwner` maps deck ids to rumb ids.
+  // deck.gl looks: descriptions (map/deck.js) under a key ("look:<id>",
+  // "links:<id>", …), each owned by a rumb layer and drawn in stack order
+  // while it shows; `deckOwner` maps deck ids to rumb ids.
   const decked = new Map(),
     deckOwner = new Map();
+  const deckedLayer = (id) => [...decked.values()].some((d) => d.layer === id && d.key.startsWith("look:"));
   let deck = null,
     deckLoading = null;
   function pushDeck() {
     const list = [];
     deckOwner.clear();
     for (const id of order) {
-      const l = layers.get(id),
-        ds = decked.get(id);
-      if (!ds || !l?.visible || comparing) continue;
-      for (const d of ds) {
-        list.push(d);
-        deckOwner.set(d.id, id);
-      }
+      const l = layers.get(id);
+      if (!l?.visible || comparing) continue;
+      for (const entry of decked.values())
+        if (entry.layer === id)
+          for (const d of entry.descriptions) {
+            list.push(d);
+            deckOwner.set(d.id, id);
+          }
     }
     if (deck) deck.setLayers(list);
     else if (list.length) loadDeck();
@@ -313,7 +316,9 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       layers.delete(id);
       order = order.filter((x) => x !== id);
       orderKey = "";
-      if (decked.delete(id)) pushDeck();
+      let had = false;
+      for (const [key, d] of decked) if (d.layer === id) had = decked.delete(key);
+      if (had) pushDeck();
     },
     has: (id) => layers.has(id),
     /**
@@ -366,12 +371,13 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       }
     },
     /**
-     * Draws a layer with deck.gl (descriptions as map/deck.js takes them, with
-     * ids of their own), or stops with null. deck.gl loads on first use.
+     * Draws deck.gl descriptions (as map/deck.js takes them, with ids of their
+     * own) under `key` for rumb layer `layer`, or stops with null: a point
+     * layer's look is "look:<id>". deck.gl loads on first use.
      */
-    setDeck(id, descriptions) {
-      if (descriptions?.length) decked.set(id, descriptions);
-      else if (!decked.delete(id)) return;
+    setDeck(key, layer, descriptions) {
+      if (descriptions?.length) decked.set(key, { key, layer, descriptions });
+      else if (!decked.delete(key)) return;
       pushDeck();
     },
     /** The deck object at a screen point ({ x, y }): { layer (rumb id), object }, or null. */
@@ -433,7 +439,7 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       const l = layers.get(id);
       const shown = (l?.specs || []).filter((s) => s.interactive && map.getLayer(s.id)).map((s) => s.id);
       // Points drawn by deck.gl (hexagons, a heatmap): the ones inside the view.
-      if (!shown.length && decked.has(id)) {
+      if (!shown.length && deckedLayer(id)) {
         const b = map.getBounds();
         return [...l.byId].filter(([, f]) => f.geometry?.type === "Point" && b.contains(f.geometry.coordinates)).map(([fid]) => fid);
       }

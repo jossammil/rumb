@@ -892,6 +892,20 @@ await check("hexbin", async () => {
   await q.context().close();
 });
 
+// The active weights as lines on the map (deck.gl), redrawn when they change.
+await check("links", async () => {
+  const p = await openPage();
+  await p.keyboard.press("a");
+  await p.check("#show-links");
+  await waitText("#links-note", "2,594 links between 2020 centers of population", p);
+  await p.evaluate(() => window.rumb.app.atlas.deckReady());
+  await p.selectOption("#rule", "knn");
+  await waitText("#links-note", "3,374 links", p);
+  await p.uncheck("#show-links");
+  await p.waitForSelector("#links-note", { state: "hidden" });
+  await p.context().close();
+});
+
 await check("identity", async () => {
   const p = await openPage();
   const ids = ["lyr-tracts-fill", "lyr-tracts-outline", "anchor-areas", "anchor-points", "anchor-labels", "sel-line"];
