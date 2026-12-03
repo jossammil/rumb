@@ -3361,6 +3361,16 @@ async function mapColors(p, points) {
     });
   }, points);
 }
+/** The map's colours once `ok(colours)` holds (new tiles replace old ones a little after idle), or the last ones read. */
+async function mapColorsUntil(p, points, ok, timeout = 15000) {
+  const end = Date.now() + timeout;
+  let colors = await mapColors(p, points);
+  while (!ok(colors) && Date.now() < end) {
+    await p.waitForTimeout(250);
+    colors = await mapColors(p, points);
+  }
+  return colors;
+}
 const colorGap = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
 // Inside the DEM, and in its nodata corner (north-west).
 const DEM_INSIDE = [-90.2, 32.3],
@@ -3424,7 +3434,7 @@ await check("raster-style", async () => {
   // Another ramp: new tiles, other colours.
   await p.click('[data-ramp="magma"]');
   await p.waitForFunction(([id, t]) => window.rumb.app.atlas.rasterOf(id).tiles[0] !== t, [dem.id, before]);
-  const [magma] = await mapColors(p, [DEM_INSIDE]);
+  const [magma] = await mapColorsUntil(p, [DEM_INSIDE], ([c]) => colorGap(terrain, c) > 60);
   expect(colorGap(terrain, magma) > 60, "the ramp did not change the colours: " + terrain + " vs " + magma);
   // A custom stretch keeps the values typed.
   await p.selectOption("#raster-stretch", "custom");
@@ -3441,7 +3451,8 @@ await check("raster-style", async () => {
   await p.locator("#raster-azimuth").waitFor();
   await waitText("#legend", "Hillshade of band 1", p);
   await p.waitForFunction(([id, t]) => window.rumb.app.atlas.rasterOf(id).tiles[0] !== t, [dem.id, coloured]);
-  const [shade, corner] = await mapColors(p, [DEM_INSIDE, DEM_NODATA]);
+  const grey = ([c]) => Math.abs(c[0] - c[1]) < 6 && Math.abs(c[1] - c[2]) < 6;
+  const [shade, corner] = await mapColorsUntil(p, [DEM_INSIDE, DEM_NODATA], grey);
   expect(Math.abs(shade[0] - shade[1]) < 6 && Math.abs(shade[1] - shade[2]) < 6, "hillshade is not grey: " + shade);
   await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
   const [, below] = await mapColors(p, [DEM_INSIDE, DEM_NODATA]);
