@@ -64,6 +64,7 @@ export function createPrint(app) {
     lastWarnings = [],
     frameMap = null,
     frameDeck = null,
+    userMove = false,
     insetKey = "";
 
   const bar = h("div", { class: "print-bar" });
@@ -88,6 +89,8 @@ export function createPrint(app) {
   const itemOf = (id, l = layout()) => l?.items.find((i) => i.id === id) || null;
 
   function commit(next) {
+    // Each drag, key move or setting is an undo step of its own.
+    app.autosave?.checkpoint();
     draft = null;
     currentId = next.id;
     const list = layouts();
@@ -268,6 +271,7 @@ export function createPrint(app) {
     if (!t) {
       frameMap?.remove();
       frameMap = null;
+      userMove = false;
       return;
     }
     place(mapEl, t.item);
@@ -290,8 +294,11 @@ export function createPrint(app) {
         refreshDeck();
       });
       // Panning or zooming inside the frame fixes its view; the main map stays where it is.
+      // A move the user started (a drag, a wheel) ends after its inertia, without an event of its own.
+      frameMap.on("movestart", (e) => e.originalEvent && (userMove = true));
       frameMap.on("moveend", (e) => {
-        if (!e.originalEvent) return;
+        if (!userMove && !e.originalEvent) return;
+        userMove = false;
         const cur = stored(),
           item = itemOf("map", cur);
         if (!item) return;
@@ -302,7 +309,8 @@ export function createPrint(app) {
       frameMap.getCanvasContainer().addEventListener("pointerdown", () => select("map"));
     } else {
       frameMap.resize();
-      frameMap.jumpTo(camera);
+      // Not while the user moves the frame's map: its own moveend keeps where they leave it.
+      if (!userMove) frameMap.jumpTo(camera);
     }
     const free = !(t.item.scale > 0);
     for (const handler of ["scrollZoom", "doubleClickZoom", "touchZoomRotate", "boxZoom", "keyboard"]) frameMap[handler][free ? "enable" : "disable"]();
@@ -468,6 +476,13 @@ export function createPrint(app) {
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       select(id);
+    }
+  });
+  // Enter applies a field, as leaving it does (WebKit fires no change on Enter).
+  side.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches('input:not([type="checkbox"]):not([type="color"]):not([type="file"])')) {
+      e.preventDefault();
+      e.target.blur();
     }
   });
   stage.addEventListener("pointerdown", (e) => {
@@ -682,14 +697,17 @@ export function createPrint(app) {
     const warnings = drawSheet(l);
     placeFrame(l);
     placeInset(l);
-    renderSide(l, warnings);
+    // Not while a field is being typed in: drawing the settings again would lose it.
+    if (!side.contains(document.activeElement)) renderSide(l, warnings);
   }
 
-  function render() {
+  /** Draws the panel again; keepFocus leaves the settings alone while a field in them has focus. */
+  function render({ keepFocus = false } = {}) {
     const l = layout();
     if (!l) {
       frameMap?.remove();
       frameMap = null;
+      userMove = false;
       renderEmpty();
       return;
     }
@@ -704,14 +722,14 @@ export function createPrint(app) {
     placeFrame(l);
     placeInset(l);
     if (selected && !itemOf(selected, l)) selected = null;
-    renderSide(l, warnings);
+    if (!(keepFocus && side.contains(document.activeElement))) renderSide(l, warnings);
   }
 
-  new ResizeObserver(debounce(() => visible() && render(), 100)).observe(stage);
+  new ResizeObserver(debounce(() => visible() && render({ keepFocus: true }), 100)).observe(stage);
   // Undo, redo and opened projects bring other layouts.
   app.store.subscribe((state, keys) => {
     if (!keys.has("layouts") || draft) return;
-    if (visible()) render();
+    if (visible()) render({ keepFocus: true });
   });
   // Layers shown, hidden or restyled change the legend and credits.
   app.store.subscribe((state, keys) => {

@@ -633,7 +633,8 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
      * sketches, the location dot or an edit session's handles.
      */
     printStyle(colors = null, { backdrop = false } = {}) {
-      const style = map.getStyle();
+      // Without the style's own camera: a new map could jump to it once the style loads.
+      const { center, zoom, bearing, pitch, ...style } = map.getStyle();
       const themed = colors ? themedPaint(colors) : {};
       const specs = new Map();
       if (colors) for (const [id, l] of layers) for (const s of layerSpecs(id, l.kind, colors, l.style, l.tiled)) specs.set(s.id, s.spec);

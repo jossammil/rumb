@@ -1233,7 +1233,7 @@ async function start() {
     runCommand: app.runCommand,
     /** The print modules, loaded on first use (the e2e checks). */
     print: () =>
-      Promise.all([import("./print/layout.js"), import("./print/render.js"), import("./print/pdf.js")]).then(([layout, render, pdf]) => ({ ...layout, ...render, ...pdf })),
+      Promise.all([import("./print/layout.js"), import("./print/compose.js"), import("./print/render.js"), import("./print/pdf.js")]).then(([layout, compose, render, pdf]) => ({ ...layout, ...compose, ...render, ...pdf })),
     /**
      * Shows the panel that holds the first element matching a CSS selector,
      * as a click on its tab would (the e2e checks, scripts/screens.mjs).
@@ -1499,7 +1499,8 @@ function wire(app) {
     "new-project": () => app.autosaveReady.then((a) => a && app.perform(null, () => a.newProject())),
     projects: () => import("./panels/projects.js").then((m) => m.openProjects(app)),
     versions: () => import("./panels/projects.js").then((m) => m.openVersions(app)),
-    undo: () => (app.editing ? app.editing.undo() : app.autosaveReady.then((a) => a?.undoLabel && app.perform(null, () => a.undo()))),
+    // A change made just now is a step of its own before it is undone.
+    undo: () => (app.editing ? app.editing.undo() : app.autosaveReady.then((a) => (a?.checkpoint(), a?.undoLabel && app.perform(null, () => a.undo())))),
     redo: () => (app.editing ? app.editing.redo() : app.autosaveReady.then((a) => a?.redoLabel && app.perform(null, () => a.redo()))),
     "toggle-editing": () => (app.editing ? app.editing.stop() : app.startEditing(store.state.active)),
     "save-edits": () => (app.editing ? app.editing.save() : app.notify("Nothing is being edited.")),
