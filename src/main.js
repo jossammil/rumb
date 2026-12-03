@@ -1226,7 +1226,8 @@ async function start() {
     map: app.atlas.map,
     runCommand: app.runCommand,
     /** The print modules, loaded on first use (the e2e checks). */
-    print: () => Promise.all([import("./print/layout.js"), import("./print/render.js")]).then(([layout, render]) => ({ ...layout, ...render })),
+    print: () =>
+      Promise.all([import("./print/layout.js"), import("./print/render.js"), import("./print/pdf.js")]).then(([layout, render, pdf]) => ({ ...layout, ...render, ...pdf })),
     /**
      * Shows the panel that holds the first element matching a CSS selector,
      * as a click on its tab would (the e2e checks, scripts/screens.mjs).

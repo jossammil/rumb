@@ -500,7 +500,8 @@ export function createStyle(app) {
       .map((e) => {
         const l = app.layerById(e.id),
           lg = rowLegends.get(e.id);
-        const kind = app.kindOf(l);
+        // Hexagons are areas, whatever the layer is.
+        const kind = lg.classes ? "polygon" : app.kindOf(l);
         let items = lg.classes || lg.items || [],
           ramp = null;
         if (!items.length && lg.colors?.length > 1) ramp = lg.colors;

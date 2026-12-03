@@ -277,6 +277,11 @@ if (watch) {
     ["@petamoriken/float16", "geotiff's 16-bit floating point"],
     ["quick-lru", "geotiff's block cache"],
     ["xml-utils", "geotiff's GDAL metadata"],
+    ["pdf-lib", "print layouts saved as PDF (loaded on first use)"],
+    ["@pdf-lib/standard-fonts", "pdf-lib's metrics for the standard PDF fonts"],
+    ["@pdf-lib/upng", "pdf-lib's PNG reading"],
+    ["tslib", "pdf-lib's helpers", "pdf-lib/node_modules/tslib"],
+    ["pako", "pdf-lib's compression", "pdf-lib/node_modules/pako"],
     ["proj4", "places rasters in other coordinate systems (raster-worker.js)"],
     ["wkt-parser", "proj4's WKT definitions"],
     ["mgrs", "proj4's MGRS grid references"],
@@ -297,8 +302,9 @@ if (watch) {
   ];
   const notices = ["rumb " + pkg.version + " includes these third-party components.", ""];
   const fontLicences = [];
-  for (const [name, use] of shipped) {
-    const info = JSON.parse(await readFile(`node_modules/${name}/package.json`, "utf8"));
+  // An entry may name the folder of a copy nested under the package that ships it.
+  for (const [name, use, folder = name] of shipped) {
+    const info = JSON.parse(await readFile(`node_modules/${folder}/package.json`, "utf8"));
     notices.push(`${name} ${info.version}  ${info.license}  ${use}`);
     if (name.includes("fontsource"))
       fontLicences.push(`---- ${name} ----\n` + (await readFile(`node_modules/${name}/LICENSE`, "utf8")));

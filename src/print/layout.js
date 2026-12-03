@@ -96,7 +96,7 @@ export const TEMPLATES = {
         makeItem("subtitle", { x, y: y + 12, w, h: 7 }),
         makeItem("map", { x, y: mapTop, w, h: mapH }),
         makeItem("north", { x: x + w - 14, y: mapTop + 4, w: 10, h: 14 }),
-        makeItem("legend", { x, y: foot, w: w * 0.6, h: 40 }),
+        makeItem("legend", { x, y: foot, w: w * 0.6, h: 40 }, { columns: 2 }),
         makeItem("scalebar", { x: right, y: foot, w: rw, h: 10 }),
         makeItem("credits", { x: right, y: foot + 13, w: rw, h: 20 }),
         makeItem("date", { x: right, y: y + h - 5, w: rw, h: 5 }),
