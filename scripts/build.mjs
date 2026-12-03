@@ -268,6 +268,8 @@ if (watch) {
     ["hyparquet", "reads attribute tables stored as Parquet"],
     ["pmtiles", "reads tract tiles from one file by range requests"],
     ["fflate", "decompresses PMTiles directories"],
+    ["terra-draw", "drawing and editing features (edit/session.js, loaded on first use)"],
+    ["terra-draw-maplibre-gl-adapter", "terra-draw inside the MapLibre map"],
     ["gsap", "animated readouts (with ScrambleTextPlugin), loaded only when motion is allowed"],
     ["@deck.gl/core", "hexagon bins, heatmaps and arcs drawn in the map (vendor/deck-*, loaded on first use)"],
     ["@deck.gl/layers", "deck.gl polygon and arc layers"],

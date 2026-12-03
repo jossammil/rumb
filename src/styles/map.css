@@ -481,3 +481,61 @@
   align-items: flex-start;
   gap: 8px;
 }
+
+/* The edit session's bar (edit/session.js) */
+.edit-bar {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  font-size: 0.8rem;
+}
+.edit-title {
+  color: var(--accent);
+  font: 700 0.74rem/1.4 var(--mono-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edit-group {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.edit-bar .iconbtn[aria-pressed="true"] {
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.edit-bar button:disabled {
+  opacity: 0.4;
+}
+.edit-status {
+  color: var(--text2);
+  font-family: var(--mono-font);
+  font-size: 0.72rem;
+}
+.attribute-grid {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) 1fr;
+  gap: 6px 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+.attribute-grid label {
+  display: flex;
+  flex-direction: column;
+}
+/* The bar names the layer being edited, in the title's place. */
+#canvas-area:has(.edit-bar) .map-title {
+  display: none;
+}

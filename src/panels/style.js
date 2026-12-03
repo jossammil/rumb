@@ -337,7 +337,8 @@ export function createStyle(app) {
         legends.set(e.id, { colors: [], title: null, items: (l.web.legend || []).map((x) => ({ src: x.src, text: x.label })) });
         continue;
       }
-      const drawn = colorize(l, viewOf(l));
+      // A layer being edited draws from the edit session.
+      const drawn = colorize(app.editing?.shown(l) || l, viewOf(l));
       lastDrawn.set(e.id, drawn.annotated);
       // The spatial filter dims (or hides) what it leaves out.
       const kept = app.filter?.keptFor(l);

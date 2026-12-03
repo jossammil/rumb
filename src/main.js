@@ -134,6 +134,7 @@ async function start() {
   });
   const store = createStore(defaults(catalog));
 
+  const featureIndex = new WeakMap();
   const app = {
     version: VERSION,
     store,
@@ -483,6 +484,35 @@ async function start() {
       app.analysis.clearResults();
       store.set({ measure: field });
       renderAll();
+    },
+    /**
+     * Starts editing a layer (edit/session.js, a lazy chunk with terra-draw),
+     * ending any other session first. Returns the session, or null.
+     */
+    async startEditing(id) {
+      const l = app.layerById(id);
+      if (app.editing) {
+        if (app.editing.layerId === id) return app.editing;
+        if (!(await app.editing.stop())) return null;
+      }
+      if (!l?.editable) {
+        app.notify((l ? l.name + " is not editable" : "Choose a layer") + ". Layer ▸ Make an editable copy gives one you can edit, or Layer ▸ New layer an empty one.");
+        return null;
+      }
+      if (store.state.active !== id) focusLayer(id);
+      if (store.state.view === "compare") setView("map");
+      status("Loading the editing tools…", "loading");
+      const { startSession } = await import("./edit/session.js");
+      app.idleStatus();
+      return startSession(app, id);
+    },
+    /** A layer's feature by its rumb id (for snapping to it), or null. */
+    featureOf(layerId, id) {
+      const l = app.layerById(layerId);
+      if (!l?.collection) return null;
+      let index = featureIndex.get(l.collection);
+      if (!index) featureIndex.set(l.collection, (index = new Map(l.collection.features.map((f) => [featureId(f), f]))));
+      return index.get(String(id)) || null;
     },
     /** Adds a mapped query result and shows it. */
     addLayer(layer, sql) {
@@ -1026,6 +1056,10 @@ async function start() {
   app.analysis = createAnalysis(app);
   app.bench = createWorkbench(app);
   app.syncEditable = watchEditableTables(app);
+  // The edit session ends (without its unsaved edits) when its layer goes, or another project opens.
+  store.subscribe((state, keys) => {
+    if (keys.has("layers") && app.editing && !state.layers.some((l) => l.id === app.editing.layerId)) app.editing.stop({ ask: false });
+  });
   app.compare = createCompare(app);
   app.files = createFiles(app);
   app.statusbar = createStatusbar(app);
@@ -1234,6 +1268,7 @@ function wire(app) {
     "tool-select-freehand": () => app.tools.active !== "measure" && !shapeTool && app.atlas.mode === "lasso",
     "tool-select-polygon": () => shapeTool === "select-polygon",
     "tool-select-radius": () => shapeTool === "select-radius",
+    "toggle-editing": () => !!app.editing,
     measure: () => app.tools.active === "measure",
     graticule: () => !!app.state.graticule,
     tilt: () => app.atlas.tilted(),
@@ -1271,7 +1306,9 @@ function wire(app) {
         ];
       const c = COMMANDS.find((x) => x.id === item);
       // Undo and redo name their step ("Undo remove Fire stations").
-      const step = c.id === "undo" ? app.autosave?.undoLabel : c.id === "redo" ? app.autosave?.redoLabel : null;
+      // While editing, they step through the edit session.
+      const steps = app.editing || app.autosave;
+      const step = c.id === "undo" ? steps?.undoLabel ?? null : c.id === "redo" ? steps?.redoLabel ?? null : null;
       return [
         {
           label: step ? c.label + " " + step : c.short || c.label,
@@ -1385,8 +1422,20 @@ function wire(app) {
     "new-project": () => app.autosaveReady.then((a) => a && app.perform(null, () => a.newProject())),
     projects: () => import("./panels/projects.js").then((m) => m.openProjects(app)),
     versions: () => import("./panels/projects.js").then((m) => m.openVersions(app)),
-    undo: () => app.autosaveReady.then((a) => a?.undoLabel && app.perform(null, () => a.undo())),
-    redo: () => app.autosaveReady.then((a) => a?.redoLabel && app.perform(null, () => a.redo())),
+    undo: () => (app.editing ? app.editing.undo() : app.autosaveReady.then((a) => a?.undoLabel && app.perform(null, () => a.undo()))),
+    redo: () => (app.editing ? app.editing.redo() : app.autosaveReady.then((a) => a?.redoLabel && app.perform(null, () => a.redo()))),
+    "toggle-editing": () => (app.editing ? app.editing.stop() : app.startEditing(store.state.active)),
+    "save-edits": () => (app.editing ? app.editing.save() : app.notify("Nothing is being edited.")),
+    "discard-edits": () => (app.editing ? app.editing.discard() : app.notify("Nothing is being edited.")),
+    "add-features": async () => (await app.startEditing(store.state.active))?.setTool("add"),
+    "edit-attributes": () => {
+      const [fid] = app.editing?.openFids || [];
+      if (fid == null) return app.notify(app.editing ? "Click a feature first." : "Start editing a layer first.");
+      return app.editing.editAttributes(fid);
+    },
+    "copy-features": () => (app.editing ? app.editing.copy() : app.notify("Start editing a layer first.")),
+    "paste-features": () => (app.editing ? app.editing.paste() : app.notify("Start editing a layer first.")),
+    "delete-features": () => (app.editing ? app.editing.remove() : app.notify("Start editing a layer first.")),
     open: () => $("project-picker").click(),
     save: () => app.perform($("save-project"), app.files.saveProject),
     export: () => inMap() && $("export-map").click(),
@@ -1557,6 +1606,7 @@ function wire(app) {
     items: (id) => menuItems(MENUS.find((m) => m.id === id).items),
   });
   app.onTool = refreshTools;
+  app.onEdit = () => $("edit-toggle")?.setAttribute("aria-pressed", String(!!app.editing));
   // The compass shows once the map is tilted or turned, and sets it straight.
   const compass = $("compass");
   const turned = () => {
@@ -1742,8 +1792,8 @@ function wire(app) {
     ),
   );
   document.addEventListener("keydown", (e) => {
-    // A drawing tool takes Enter, Backspace and Esc first.
-    if (!$("dialog").open && !palette.isOpen && !isTyping(e.target) && app.tools.key(e)) {
+    // A drawing tool takes Enter, Backspace and Esc first, then the edit session.
+    if (!$("dialog").open && !palette.isOpen && !isTyping(e.target) && (app.tools.key(e) || app.editing?.key(e))) {
       e.preventDefault();
       return;
     }

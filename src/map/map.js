@@ -180,13 +180,16 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLass
   };
   // A tool (measuring, drawing, placing) can take the map's clicks and moves.
   let captured = null;
+  // A standing taker (the edit session) that has the map while no tool does.
+  let base = null;
+  const taker = () => captured || base;
   // The map tool: "identify" (a click opens a feature), "select" (clicks add
   // to the selection, a drag draws a box), "lasso" (clicks add, a drag draws
   // a freehand shape) or "pan" (clicks pick nothing).
   let mode = "identify";
   const selecting = () => mode === "select" || mode === "lasso";
   map.on("click", (e) => {
-    if (captured) return captured.click?.(e.lngLat.toArray(), e);
+    if (taker()) return taker().click?.(e.lngLat.toArray(), e);
     if (mode === "pan") return;
     // Every layer hit at the point, top first, one feature per layer; deck's
     // looks draw above the areas and below MapLibre's points.
@@ -220,7 +223,7 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLass
     return [e.clientX - r.left, e.clientY - r.top];
   };
   container.addEventListener("pointerdown", (e) => {
-    if (!selecting() || captured || e.button > 0) return;
+    if (!selecting() || taker() || e.button > 0) return;
     box = { from: local(e), to: null, el: null, pointer: e.pointerId, additive: e.shiftKey, path: mode === "lasso" ? [local(e)] : null };
   });
   addEventListener("pointermove", (e) => {
@@ -281,8 +284,8 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLass
     onBox({ hits, additive: done.additive });
   });
   map.on("mousemove", (e) => {
-    if (captured) {
-      captured.move?.(e.lngLat.toArray());
+    if (taker()) {
+      taker().move?.(e.lngLat.toArray());
       onPointer(e.lngLat);
       return;
     }
@@ -319,6 +322,31 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLass
       map.getCanvas().style.cursor = handlers ? "crosshair" : "";
       if (handlers) map.doubleClickZoom.disable();
       else map.doubleClickZoom.enable();
+    },
+    /**
+     * A standing taker of clicks and moves (the edit session) while no tool
+     * has them; it sets its own cursor. Null hands them back.
+     */
+    setBaseCapture(handlers) {
+      base = handlers;
+    },
+    /**
+     * The features drawn within `pad` pixels of a screen point, top first, one
+     * per layer and id: [{ layer, id }]; `only` keeps those layers.
+     */
+    idsAt([x, y], { pad = 0, only = null } = {}) {
+      const ids = interactiveLayers().filter((id) => map.getLayer(id) && (!only || only.includes(pickable.get(id))));
+      if (!ids.length) return [];
+      const seen = new Set(),
+        out = [];
+      for (const f of map.queryRenderedFeatures([[x - pad, y - pad], [x + pad, y + pad]], { layers: ids })) {
+        const layer = pickable.get(f.layer.id),
+          id = pickedId(f);
+        if (seen.has(layer + "\u0000" + id)) continue;
+        seen.add(layer + "\u0000" + id);
+        out.push({ layer, id });
+      }
+      return out;
     },
     /** Sets the map tool: "identify", "select", "lasso" or "pan". */
     setMode(next) {

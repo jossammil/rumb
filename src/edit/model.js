@@ -364,6 +364,18 @@ export function translation(before, after, epsilon = 1e-9) {
   return [dx, dy];
 }
 
+/** Whether two geometries have the same type and positions, within `epsilon` degrees. */
+export function sameShape(a, b, epsilon = 1e-8) {
+  if (!a || !b) return a === b;
+  if (a.type !== b.type) return false;
+  const p = positions(a),
+    q = positions(b);
+  if (p.length !== q.length) return false;
+  const nest = (g) => JSON.stringify(g.coordinates).replace(/-?[\d.e+-]+/g, "0");
+  if (nest(a) !== nest(b)) return false;
+  return p.every((x, i) => Math.abs(x[0] - q[i][0]) <= epsilon && Math.abs(x[1] - q[i][1]) <= epsilon);
+}
+
 /** A geometry moved by [dx, dy]. */
 export function shift(geometry, [dx, dy]) {
   const move = (c) => (typeof c[0] === "number" ? [c[0] + dx, c[1] + dy, ...c.slice(2)] : c.map(move));

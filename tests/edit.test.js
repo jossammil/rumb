@@ -13,6 +13,7 @@ import {
   inferFields,
   invalidSQL,
   pathsOf,
+  sameShape,
   shift,
   snapPoint,
   tableNameFor,
@@ -195,4 +196,14 @@ test("table names and collections of editable layers", () => {
   const c = toCollection(features);
   assert.deepEqual(c.features[0], { type: "Feature", id: "3", properties: { fid: 3, name: "A" }, geometry: { type: "Point", coordinates: [1, 2] } });
   assert.deepEqual(fromCollection(c), features);
+});
+
+test("sameShape ignores rounding but not moves or new vertices", () => {
+  const a = { type: "Polygon", coordinates: [square(0, 0, 1)] };
+  const rounded = { type: "Polygon", coordinates: [square(0, 0, 1).map(([x, y]) => [x + 1e-10, y])] };
+  assert.equal(sameShape(a, rounded), true);
+  assert.equal(sameShape(a, shift(a, [1e-6, 0])), false);
+  assert.equal(sameShape(a, { type: "Polygon", coordinates: [[...square(0, 0, 1).slice(0, 4), [0, 0.5], [0, 0]]] }), false);
+  assert.equal(sameShape(a, { type: "MultiPolygon", coordinates: [[square(0, 0, 1)]] }), false);
+  assert.equal(sameShape(null, null), true);
 });
