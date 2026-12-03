@@ -13,7 +13,7 @@ test("every toolbox command and menu entry names a tool, and every tool has a gr
   for (const m of MENUS) for (const item of m.items) if (!item.startsWith("@") && item !== "-") assert.ok(ids.has(item), m.id + ": " + item);
   for (const t of TOOLS) {
     assert.ok(GROUPS.includes(t.group), t.id + " group " + t.group);
-    assert.ok(t.sql || t.run || t.command || t.method, t.id + " does something");
+    assert.ok(t.sql || t.run || t.command || t.method || t.raster, t.id + " does something");
   }
   assert.equal(new Set(TOOLS.map((t) => t.id)).size, TOOLS.length);
 });

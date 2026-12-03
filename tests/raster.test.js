@@ -202,3 +202,23 @@ test("GeoTIFF addresses are read by range, not downloaded", () => {
   assert.equal(classify("https://example.org/data/DEM.TIFF").kind, "geotiff");
   assert.equal(classify("https://example.org/data/x.geojson").kind, "file");
 });
+
+test("raster tools: inputs, fields and the raster a form names", async () => {
+  const { toolById, resolveParams, rasterFields, describeRun } = await import("../src/tools/registry.js");
+  const zonal = toolById("zonal-stats"),
+    sample = toolById("sample-raster");
+  assert.equal(zonal.group, "Raster analysis");
+  assert.deepEqual(rasterFields(zonal, "z_", 1), ["z_count", "z_sum", "z_mean", "z_min", "z_max", "z_std"]);
+  assert.deepEqual(rasterFields(sample, "", 1), ["value"]);
+  assert.deepEqual(rasterFields(sample, "s_", 3), ["s_band_1", "s_band_2", "s_band_3"]);
+  const find = (id, kind) =>
+    kind === "raster" ? (id === "raster-1" ? { id, name: "DEM", raster: { bands: 1 } } : null) : id === "tracts" ? { id, name: "Tracts", geometry: "polygon" } : null;
+  const p = resolveParams(zonal, { raster: "raster-1", layer: { id: "tracts" }, band: 1, prefix: "z_" }, find);
+  assert.equal(p.raster.name, "DEM");
+  assert.equal(p.layer.name, "Tracts");
+  assert.equal(zonal.name(p), "Tracts · DEM statistics");
+  assert.throws(() => resolveParams(zonal, { raster: "", layer: { id: "tracts" }, band: 1 }, find), /Raster layer/);
+  assert.throws(() => resolveParams(sample, { raster: "raster-1", layer: { id: "tracts" } }, find), /needs points/);
+  const names = { "raster-1": "DEM", tracts: "Tracts" };
+  assert.equal(describeRun(zonal, { raster: "raster-1", layer: { id: "tracts" }, band: 1, prefix: "z_" }, (id) => names[id]), "Zonal statistics · DEM, Tracts, 1, z_");
+});

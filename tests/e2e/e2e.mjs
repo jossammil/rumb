@@ -3595,6 +3595,44 @@ await check("raster-in-png", async () => {
   await p.context().close();
 });
 
+// Zonal statistics and sampling, checked against terra (scripts/reference-rasters.R).
+await check("zonal-stats", async () => {
+  const ref = JSON.parse(await readFile("tests/rasters-reference.json", "utf8"));
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  // Raster ▸ Zonal statistics opens the tool on the raster.
+  await p.click('.menubar-item[data-menu="raster"]');
+  await p.locator('.menu-item[data-command="tool:zonal-stats"]').click();
+  await waitText("#toolbox-form h3", "Zonal statistics", p);
+  expect((await p.inputValue("#tool-raster")) === dem.id, "raster input " + (await p.inputValue("#tool-raster")));
+  await p.selectOption("#tool-layer", "tracts");
+  await p.click("#toolbox-run");
+  const { rows } = await toolResult(p, "Mississippi tracts · dem-jackson statistics");
+  expect(rows.length === 878, "tracts " + rows.length);
+  const zones = Object.entries(ref.zonal.zones);
+  const off = [];
+  for (const [geoid, z] of zones) {
+    const r = rows.find((x) => x.GEOID === geoid);
+    const ok =
+      r && r.z_count === z.count && near(r.z_sum, z.sum, 1e-6) && near(r.z_mean, z.mean, 1e-6) && near(r.z_min, z.min, 1e-6) && near(r.z_max, z.max, 1e-6) && Math.abs(r.z_std - z.std) < 1e-4;
+    if (!ok) off.push(geoid + " " + JSON.stringify(r && { count: r.z_count, mean: r.z_mean, std: r.z_std }) + " vs " + JSON.stringify(z));
+  }
+  expect(!off.length, off.length + " of " + zones.length + " zones differ from terra: " + off.slice(0, 2).join("; "));
+  // Tracts off the raster have no cells.
+  const withCells = rows.filter((r) => r.z_count > 0).length;
+  expect(withCells === ref.zonal.withCells, "tracts with cells " + withCells);
+  // Sampling at the fire stations.
+  await addLibrary(p, "fire_stations_2020");
+  await runTool(p, "sample-raster", { raster: dem.id, layer: { id: "fire_stations_2020" } });
+  const sampled = (await toolResult(p, "Fire stations · dem-jackson values")).rows;
+  const values = sampled.map((r) => r.value).filter((v) => v != null);
+  const sum = values.reduce((a, b) => a + b, 0);
+  expect(sampled.length === ref.sample.stations && values.length === ref.sample.withValues && near(sum, ref.sample.sum, 1e-6), "sampled " + values.length + " values, sum " + sum);
+  await p.context().close();
+});
+
 await check("offline", async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, serviceWorkers: "allow" });
   const p = await ctx.newPage();

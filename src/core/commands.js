@@ -30,7 +30,12 @@ export const TOOL_COMMANDS = [
   ["delaunay", "Delaunay triangulation…", "Delaunay triangles between points"],
   ["geometry-fields", "Add geometry fields…", "Add area, length or coordinate fields"],
   ["field-calculator", "Field calculator…", "Field calculator: a new or recomputed field from an expression"],
-].map(([id, short, label]) => ({ id: "tool:" + id, label: label + "…", short, group: "Vector" }));
+].map(([id, short, label]) => ({ id: "tool:" + id, label: label + "…", short, group: "Vector" })).concat(
+  [
+    ["zonal-stats", "Zonal statistics…", "Zonal statistics: a raster band summarized in each area"],
+    ["sample-raster", "Sample raster values…", "Sample raster values at points"],
+  ].map(([id, short, label]) => ({ id: "tool:" + id, label: label + "…", short, group: "Raster" })),
+);
 
 /** { id, label, short?, group } in palette order; `short` names it in menus. Handlers are bound in main.js. */
 export const COMMANDS = [
@@ -230,7 +235,7 @@ export const MENUS = [
       "filter-clear",
     ],
   },
-  { id: "raster", label: "Raster", items: ["add-raster", "add-raster-url", "-", "style"] },
+  { id: "raster", label: "Raster", items: ["add-raster", "add-raster-url", "-", "style", "-", "tool:zonal-stats", "tool:sample-raster"] },
   {
     id: "analysis",
     label: "Analysis",
