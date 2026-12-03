@@ -130,6 +130,8 @@ the legend, popups and PNG export agree with what deck draws.
 | Import formats, layer and CRS choices | DuckDB worker (GDAL `ST_Read`, the excel extension) | `src/data/formats.js`, `src/panels/imports.js` (loaded on first import) |
 | Vector exports (GeoPackage, Shapefile, KML, FlatGeobuf) | Main thread; reprojection in the DuckDB worker | `src/data/writers.js`, `src/data/geopackage.js` (sql.js), `src/data/write-vector.js` (loaded on first use) |
 | Editing: digitizing, vertices, snapping, attributes | Main thread; tables in the DuckDB worker | `src/edit/session.js` (terra-draw, loaded on first use), `src/edit/layers.js`, `src/edit/tables.js`, `src/edit/model.js` |
+| GeoTIFF rasters: tiles, warping, hillshade, terrain heights, pixel values, zonal statistics | Raster worker | `src/raster/worker.js` (geotiff, proj4; `dist/raster-worker.js`, loaded with the first raster), `src/raster/client.js`, `src/raster/warp.js`, `src/raster/crs.js` |
+| Raster layers, looks, imports | Main thread | `src/raster/layers.js`, `src/raster/import.js`, `src/panels/raster-style.js` (loaded when used) |
 | Offline caching | Service worker | `public/sw.js`, `src/data/offline.js` |
 | Building | Node.js | `scripts/build.mjs` (esbuild) |
 | Layer stack, looks, labels, popups | Main thread, WebGL | `src/map/layer-specs.js`, `src/map/map.js`, `src/panels/layers.js`, `src/catalog/popup.js` |
@@ -167,6 +169,7 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   ├── web/                 web services: ArcGIS REST, WMS, WMTS, OGC API, XYZ; web layer specs
 │   ├── tools/               the processing toolbox: tool registry, vector SQL builders, running a tool
 │   ├── edit/                editable layers and the edit session (terra-draw); their DuckDB tables
+│   ├── raster/              GeoTIFF layers: the raster worker, its client, warping and colours, coordinate systems
 │   ├── ui/                  h(), toasts, icons, palette, themes, help, status bar
 │   └── styles/              tokens, base, shell, map, panels, themes (CSS)
 ├── scripts/                 build, serve, vendor DuckDB, data preparation, benchmarks
@@ -384,14 +387,21 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `web/wms.js`, `web/wmts.js`, `web/ogcapi.js` | yes | WMS 1.1/1.3 and WMTS capabilities and raster sources in Web Mercator; OGC API – Features collections and items through `next` links | `parseCapabilities`, `rasterSource`, `collections`, `itemsAll` |
 | `web/layers.js` | yes | Web layer specs (what links and projects carry), their ids and checks; the public presets | `webLayer`, `normalizeWeb`, `webLayerId`, `PRESETS` |
 | `web/live.js` | no | Layers "in view": fetch the view's features after the map moves (lazy) | `startLive`, `VIEW_LIMIT` |
-| `tools/registry.js` | yes | The toolbox's tools: groups, inputs and their kinds, defaults, which inputs apply, resolving a form's values, how a run reads in History; combining selections | `TOOLS`, `GROUPS`, `toolById`, `activeInputs`, `resolveParams`, `describeRun`, `combineSelection` |
+| `tools/registry.js` | yes | The toolbox's tools (vector SQL tools, raster tools run in the raster worker, and rumb's own panels): groups, inputs and their kinds, defaults, which inputs apply, resolving a form's values, how a run reads in History; combining selections | `TOOLS`, `GROUPS`, `toolById`, `activeInputs`, `resolveParams`, `describeRun`, `combineSelection` |
 | `tools/vector.js` | yes | Vector tools as DuckDB SQL builders over temporary tables (longitude/latitude `geom`, `rumb_fid`), measuring in the region's projection; selection SQL; the field calculator and its `$area_sqmi`-style helpers; Delaunay (Bowyer–Watson, in JS) | `buffer`, `dissolve`, `spatialJoin`, `selectByExpression`, `fieldCalculator`, `GEOMETRY_HELPERS`, `delaunay`, … |
-| `tools/run.js` | no | Runs a tool: its layers as temporary tables, the SQL, the result imported as a GeoJSON file (a new table and layer) or applied as a selection; Log and History (lazy) | `runTool`, `layerInfo`, `toolLayers`, `RESULT_LIMIT` |
+| `tools/run.js` | no | Runs a tool: its layers as temporary tables, the SQL, the result imported as a GeoJSON file (a new table and layer) or applied as a selection; zonal statistics and sampling through the raster worker; Log and History (lazy) | `runTool`, `layerInfo`, `toolLayers`, `rasterLayers`, `RESULT_LIMIT` |
 | `panels/toolbox.js` | no | The Toolbox panel: search, the tool tree, forms built from the inputs (field and value pickers, helpers), History (lazy) | `createToolbox` |
 | `edit/model.js` | yes | Editable layers: field types and names, typing values, inferring a copy's fields, table names; the session's edit buffer with undo; rings and parts as terra-draw shapes and back; moves in Web Mercator; snapping to vertices and edges; the table's SQL | `createBuffer`, `explode`, `assemble`, `translation`, `snapPoint`, `coerce`, `inferFields`, `createTableSQL` |
 | `edit/tables.js` | no | Keeps each editable layer's DuckDB table in step with its features (made again after a save, an undo or an opened project; dropped with the layer) | `watchEditableTables` |
 | `edit/layers.js` | no | The New layer and Make an editable copy dialogs (lazy) | `newLayer`, `editableCopy`, `copyProblem` |
 | `edit/session.js` | no | The edit session: terra-draw in the map, the edit bar, the attribute form, clicks that open features, snapping, copy and paste, save (with `ST_IsValid`) or discard (lazy) | `startSession` |
+| `raster/warp.js` | yes | Tile maths for the raster worker: a tile's bounds, the 9 × 9 control grid of source pixel positions and the window it reads, the overview for a tile, quantiles and band statistics, colour ramps, terrarium heights, and painting a tile (one band, RGB or terrarium) | `tileBounds`, `controlGrid`, `gridWindow`, `pickOverview`, `bandStats`, `ramp`, `terrarium`, `paint` |
+| `raster/crs.js` | yes | A GeoTIFF's EPSG code from its geokeys and the proj4 definition for it (longitude/latitude, Web Mercator, UTM, or WKT from `data/crs-wkt.json`) | `epsgOf`, `definition`, `crsLabel` |
+| `raster/layers.js` | yes | Raster layer specs (what links and projects carry) and their checks; looks: ramps, stretches, hillshade and terrain settings; the cog:// source and its style key; legends | `rasterLayer`, `normalizeRaster`, `normalizeStyle`, `defaultStyle`, `stretchRange`, `rasterSource`, `demSource`, `rasterLegend`, `RAMPS` |
+| `raster/worker.js` | no | The raster worker: opens files (`fromBlob`) and URLs (range requests), reads overviews by zoom, warps tiles to Web Mercator, colours them or shades them (Horn's method) as PNG, terrarium tiles for 3D terrain, pixel values, zonal statistics over cell centres and sampling | messages `open`, `tile`, `values`, `zonal`, `sample`, `close` |
+| `raster/client.js` | no | Talks to the raster worker; answers MapLibre's `cog://<layer>/<style key>/{z}/{x}/{y}` requests, opening a layer's file on first use (lazy) | `tile`, `values`, `zonal`, `sample`, `open`, `close` |
+| `raster/import.js` | no | Adding GeoTIFF files and URLs: reading what they hold, asking for a missing coordinate system, the no-proxy message (lazy) | `importRasters`, `addRasterURL` |
+| `panels/raster-style.js` | no | Layer Properties ▸ Symbology for a raster: mode, bands, ramp, stretch, hillshade sun, under the areas, 3D terrain (lazy) | `renderRasterStyle` |
 | `panels/browser.js` | no | The Browser panel: connections, presets, the service tree, adding and downloading (lazy) | `createBrowser` |
 | `panels/imports.js` | no | Unzipping, the layer and CRS choosers, mapping imports (lazy) | `importFiles` |
 | `panels/projects.js` | no | Projects on this device, Version history (lazy) | `openProjects`, `openVersions` |
@@ -743,6 +753,8 @@ least two weeks old.
 | sql.js | 1.16.0 | MIT | SQLite for GeoPackage exports (`data/geopackage.js`); its wasm is `vendor/sqljs-1.16.0/`, both loaded on first use |
 | flatgeobuf | 4.6.0 | BSD-3-Clause | FlatGeobuf exports, a lazy chunk; brings its own flatbuffers 25.9.23 (Apache-2.0), slice-source and @repeaterjs/repeater (MIT) |
 | terra-draw, terra-draw-maplibre-gl-adapter | 1.40.0, 1.5.0 | MIT | Drawing and editing (point, line and polygon modes; select mode for corners, midpoints and moves), a lazy chunk with `edit/session.js`. It has no holes or multipart shapes, so the session gives it each ring or part as its own shape; it refuses coordinates finer than nine decimals and moves shapes in Web Mercator, so `edit/model.js` rounds and measures moves there |
+| geotiff | 3.0.5 | MIT | Reading GeoTIFF and cloud-optimized GeoTIFF files in the raster worker (`fromBlob` for files, range requests for URLs). Not the 3.1 beta. Tags are read with `fileDirectory.getValue(...)` in version 3. Each decoder is its own chunk, loaded only for files that need it: pako (MIT and Zlib), lerc (Apache-2.0), zstddec (MIT and BSD-3-Clause); with @petamoriken/float16 and quick-lru (MIT) and xml-utils (CC0-1.0) |
+| proj4 | 2.23.0 | MIT | Reprojecting raster tiles in the raster worker: UTM and the WKT definitions of `data/crs-wkt.json` (state plane in metres and US survey feet, Albers and others); brings wkt-parser 1.9.0 and mgrs (MIT) |
 | hyparquet | 1.32.0 | MIT | Parquet tables and tile-layer values, a lazy chunk |
 | gsap (with ScrambleTextPlugin) | 3.15.1 | GSAP Standard "no charge" licence (not OSI open source; free for this use) | Animated readouts, a lazy chunk loaded only with motion allowed |
 | pmtiles (with fflate) | 4.5.0 | BSD-3-Clause (MIT) | Vector tiles from one file by range requests, a lazy chunk |
@@ -803,7 +815,7 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
   3. Run `npm test`; the library test checks every file and field.
 - **The R fixtures** for class breaks, the projection, filters, and counts and
   pooling: rerun `scripts/reference-classify.R`, `reference-geo.R`,
-  `reference-filters.R`, `reference-counts.R` and `reference-tools.R` only
+  `reference-filters.R`, `reference-counts.R`, `reference-tools.R` and `reference-rasters.R` only
   when their inputs change.
   `scripts/reference-stats.R` writes every statistics fixture (distributions,
   weights, hot spots, variants, rates, scans) into `tests/stats-reference.json`.
@@ -938,6 +950,19 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       (`attribute-edit`); Discard, the stop dialog, and the project's undo
       of a save (`discard`); saved edits and their typed table after a
       reload, unsaved ones gone (`edits-survive-reload`);
+    - **rasters:** the fixtures in `tests/fixtures/rasters/` (from
+      `scripts/make-raster-fixtures.R`: a DEM cut from USGS 3DEP in NAD83
+      longitude/latitude with a nodata corner, and a colour picture in UTM
+      zone 15N). `raster-import`: what each file holds, drawn pixels and the
+      transparent nodata corner read from the map's canvas, Source, pixel
+      values; `raster-style`: a ramp, a custom stretch, undo, hillshade
+      grey and clear at nodata; `raster-reload`: autosave and a `.rumb` file
+      carrying the GeoTIFF; `raster-url`: a COG from the fixture server by
+      range requests and the no-proxy message; `raster-identify`;
+      `raster-terrain`: 3D terrain heights and their scale; `raster-in-png`;
+      `zonal-stats`: zonal statistics for the 64 tracts the DEM meets and
+      values at the fire stations, against terra
+      (`tests/rasters-reference.json`);
     - **sharing and output:** share links in a second browser; exports
       (CSV, GeoJSON, GeoParquet read back; `export-formats`: GeoPackage,
       Shapefile, FlatGeobuf in projected systems and KML, each imported back

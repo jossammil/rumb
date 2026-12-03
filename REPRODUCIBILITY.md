@@ -262,7 +262,7 @@ Each table is also written as Parquet (`tracts-acs.parquet`, `tracts-places.parq
 
 ### Independent fixtures for the map tools
 
-Six R scripts write the fixtures the unit tests compare against. Each uses
+Seven R scripts write the fixtures the unit tests compare against. Each uses
 the committed data files, so rerun them only when those files change.
 
 | Script | Writes | What it computes |
@@ -271,11 +271,14 @@ the committed data files, so rerun them only when those files change.
 | `scripts/reference-geo.R` | `tests/geo-reference.json` | 259 NAD83 positions projected to EPSG:3814 by PROJ |
 | `scripts/reference-filters.R` | `tests/filter-reference.json` | GEOS radius, buffer and polygon filters on the display files, in EPSG:3814 |
 | `scripts/reference-tools.R` | `tests/tools-reference.json` | GEOS (sf 1.0-21, GEOS 3.13.0) for the toolbox: 1-mile station buffers (8 segments a quarter circle) and their union, tracts dissolved by county, stations counted per tract; areas in EPSG:3814 |
+| `scripts/reference-rasters.R` | `tests/rasters-reference.json` | terra 1.8.54 (GDAL 3.8.5) on the fixture DEM `tests/fixtures/rasters/dem-jackson.tif`: `extract` over the 64 tracts that meet it (cells whose centres are inside, nodata left out) for count, sum, mean, minimum, maximum and population standard deviation, and the values at the 22 fire stations on it |
 | `scripts/reference-counts.R` | `tests/counts-reference.json` | GEOS point-in-polygon counts per tract and county; pooled County Health Rankings measures by map_project's rules |
 | `scripts/reference-stats.R` | `tests/stats-reference.json` | R's distribution functions and quantiles (deep tails included) and `poisson.test` limits; spdep k-nearest, distance-band and inverse-distance weights between tract centers of population projected by PROJ, with Moran's I on each; GEOS centroids; spdep Gi* (`localG`), `globalG.test`, `geary.test`, `localmoran_bv` and `EBImoran.mc`; `EBest` and `EBlocal`; smerc `scan.test` clusters for county overdose deaths and tract poverty |
 | `scripts/reference-models.R` | `tests/models-reference.json` | `qr.coef`, `chol2inv`, `chol` and symmetric `eigen` on tract data and weights; `lm` with VIF, condition number and Jarque–Bera by formula, `lmtest::bptest`, spdep `lm.morantest` and `lm.RStests`; spatialreg `lagsarlm`, `errorsarlm` (eigen) and `impacts`; `glm` and `MASS::glm.nb` for overdose deaths with an offset; access (nearest, within, E2SFCA) and point patterns (nearest neighbor, Ripley's L, centrography, quartic density) by formula on sf's distances |
 
-The scripts need the R packages `classInt`, `spdep`, `smerc`, `spatialreg`, `lmtest` and `MASS` besides those above. `renv.lock` leaves out the ones only these scripts use, since CI never runs them; `.renvignore` keeps renv from scanning them. The statistics fixtures were written with spdep 1.4-3, smerc 1.8.6, spatialreg 1.4-3, lmtest 0.9-40 and MASS 7.3-65 (installed November 23, 2026; `prepare-data.R`'s spdep reference reproduces with them to 4e-16). [METHODS.md](METHODS.md) lists each formula with the R function it is checked against and the tolerance.
+The raster fixtures in `tests/fixtures/rasters/` come from `scripts/make-raster-fixtures.R`, which reads a window of USGS 3DEP 1/3 arc-second elevation (tile n33w091, public domain) by range requests through terra's GDAL, averages it to about 60 m and writes a DEM cloud-optimized GeoTIFF with a nodata corner and an RGB GeoTIFF in UTM zone 15N. Downloading the same tile again gives the same files while USGS keeps that version of the tile; the e2e checks compare with `tests/rasters-reference.json`, so the two must be regenerated together.
+
+The scripts need the R packages `classInt`, `spdep`, `smerc`, `spatialreg`, `lmtest`, `MASS` and `terra` besides those above. `renv.lock` leaves out the ones only these scripts use, since CI never runs them; `.renvignore` keeps renv from scanning them. The statistics fixtures were written with spdep 1.4-3, smerc 1.8.6, spatialreg 1.4-3, lmtest 0.9-40 and MASS 7.3-65 (installed November 23, 2026; `prepare-data.R`'s spdep reference reproduces with them to 4e-16). [METHODS.md](METHODS.md) lists each formula with the R function it is checked against and the tolerance.
 
 ### Region outline
 

@@ -6,7 +6,7 @@ import { numericFields } from "../core/features.js";
 import { rankItems } from "../ui/palette.js";
 import { $, h, icon } from "../ui/dom.js";
 import { activeInputs, defaults, GROUPS, toolById, TOOLS } from "../tools/registry.js";
-import { layerFields, RESULT_LIMIT, runTool, selectionOf, toolLayers } from "../tools/run.js";
+import { layerFields, rasterLayers, RESULT_LIMIT, runTool, selectionOf, toolLayers } from "../tools/run.js";
 import { GEOMETRY_HELPERS, UNITS } from "../tools/vector.js";
 
 // Functions the field calculator offers to insert (DuckDB's own; any other works too).
@@ -90,6 +90,11 @@ export function createToolbox(app) {
         const pick = fits.find((l) => l.id === app.state.active) || fits[0];
         if (pick) values[i.name] = { id: pick.id, selected: false };
       }
+    for (const i of t.inputs)
+      if (i.kind === "raster" && !app.layerById(values[i.name])?.raster) {
+        const rasters = rasterLayers(app);
+        values[i.name] = (rasters.find((l) => l.id === app.state.active) || rasters[0])?.id || "";
+      }
     if (t.inputs.some((i) => i.kind === "table")) tables = (await app.ws.db()).tables().filter((x) => !x.geometry);
     list.hidden = true;
     search.parentElement.hidden = true;
@@ -152,6 +157,18 @@ export function createToolbox(app) {
                 " Selected features only (" + selectedCount.toLocaleString("en-US") + ")",
               )
             : null,
+        );
+      }
+      case "raster": {
+        const rasters = rasterLayers(app);
+        if (!rasters.length) return h("p", { class: "subtle", text: "No raster layer is on the map. Raster ▸ Add a GeoTIFF file." });
+        return h(
+          "select",
+          { id, name: i.name, onchange: (e) => set(e.target.value) },
+          options(
+            rasters.map((l) => [l.id, l.name + " · " + l.raster.bands + (l.raster.bands === 1 ? " band" : " bands")]),
+            v,
+          ),
         );
       }
       case "table": {

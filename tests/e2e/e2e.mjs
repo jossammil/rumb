@@ -150,7 +150,7 @@ function watchErrors(target) {
     const since = navigated ? Date.now() - navigated : null;
     // WebKit reports a request the browser refused for CORS as a page error,
     // though the app catches it; web-refused asks for exactly that.
-    if (which === "webkit" && running === "web-refused" && /^Fetch API cannot load .*\/blocked\/.* due to access control checks\.$/.test(text)) return;
+    if (which === "webkit" && (running === "web-refused" || running === "raster-url") && /^Fetch API cannot load .*\/blocked\/.* due to access control checks\.$/.test(text)) return;
     if (which === "webkit" && isTeardown(text) && (closing || (since != null && since < TEARDOWN_MS))) {
       teardown++;
       if (!closing) teardownLatest = Math.max(teardownLatest, since);
@@ -170,7 +170,7 @@ const origin = new URL(base).origin;
 // Web services for the web-* checks, on another port (tests/e2e/services.mjs):
 // their requests are allowed during those checks only.
 const services = await startServices(port + 1000);
-const WEB_CHECKS = new Set(["web-features", "web-maps", "web-wms-xyz-ogc", "web-refused", "web-link-png"]);
+const WEB_CHECKS = new Set(["web-features", "web-maps", "web-wms-xyz-ogc", "web-refused", "web-link-png", "raster-url"]);
 let page;
 const pages = [];
 
@@ -2634,7 +2634,7 @@ await check("docks", async () => {
 await check("menubar", async () => {
   const p = await openPage();
   const menus = await p.locator(".menubar-item").allTextContents();
-  expect(menus.join() === "Project,Edit,View,Layer,Select,Vector,Analysis,Web,Help", "menus " + menus);
+  expect(menus.join() === "Project,Edit,View,Layer,Select,Vector,Raster,Analysis,Web,Help", "menus " + menus);
   // F10, then arrows along the bar and into a menu; Enter runs the item.
   await p.keyboard.press("F10");
   expect((await p.evaluate(() => document.activeElement.dataset.menu)) === "project", "F10 did not reach the menu bar");
@@ -3332,6 +3332,317 @@ await check("edits-survive-reload", async () => {
   // Editing again picks up where the saved layer is.
   await p.evaluate((id) => window.rumb.app.startEditing(id), id);
   await editStatus(p, "1 feature, no changes");
+  await p.context().close();
+});
+
+// ---- Rasters: GeoTIFF files and URLs (tests/fixtures/rasters, from
+// scripts/make-raster-fixtures.R: a DEM in NAD83 longitude/latitude with a
+// nodata corner, and a colour picture in UTM zone 15N).
+const rasterFixture = (name) => fixture("rasters/" + name);
+const rasterLayers = (p) => p.evaluate(() => window.rumb.state.layers.filter((l) => l.raster).map((l) => ({ id: l.id, name: l.name, ...l.raster })));
+/** The map's colours at [lon, lat] points, once its tiles have drawn. */
+async function mapColors(p, points) {
+  // A repaint, then the next idle: new tiles a look asked for have drawn by then.
+  await p.evaluate(() => new Promise((r) => {
+    const map = window.rumb.map;
+    map.once("idle", r);
+    map.triggerRepaint();
+  }));
+  await p.waitForFunction(() => window.rumb.map.loaded() && window.rumb.map.areTilesLoaded(), null, { timeout: 30000 });
+  return p.evaluate(async (points) => {
+    const map = window.rumb.map,
+      c = map.getCanvas();
+    const g = new OffscreenCanvas(c.width, c.height).getContext("2d");
+    g.drawImage(await createImageBitmap(c), 0, 0);
+    const k = c.width / c.clientWidth;
+    return points.map(([lon, lat]) => {
+      const at = map.project([lon, lat]);
+      return [...g.getImageData(Math.round(at.x * k), Math.round(at.y * k), 1, 1).data.slice(0, 3)];
+    });
+  }, points);
+}
+/** The map's colours once `ok(colours)` holds (new tiles replace old ones a little after idle), or the last ones read. */
+async function mapColorsUntil(p, points, ok, timeout = 15000) {
+  const end = Date.now() + timeout;
+  let colors = await mapColors(p, points);
+  while (!ok(colors) && Date.now() < end) {
+    await p.waitForTimeout(250);
+    colors = await mapColors(p, points);
+  }
+  return colors;
+}
+const colorGap = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+// Inside the DEM, and in its nodata corner (north-west).
+const DEM_INSIDE = [-90.2, 32.3],
+  DEM_NODATA = [-90.295, 32.395];
+
+await check("raster-import", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", [rasterFixture("dem-jackson.tif"), rasterFixture("rgb-jackson.tif")]);
+  await waitText("#toast", "Added 2 rasters", p);
+  const [dem, rgb] = await rasterLayers(p);
+  const near = (a, b, eps) => a.every((v, i) => Math.abs(v - b[i]) < eps);
+  expect(
+    dem.name === "dem-jackson" && dem.epsg === 4269 && dem.width === 360 && dem.height === 270 && dem.bands === 1 && dem.dtype === "float32" && dem.nodata === -9999 && dem.overviews === 2,
+    "DEM " + JSON.stringify({ ...dem, stats: undefined }),
+  );
+  expect(near(dem.bbox, [-90.3, 32.25, -90.1, 32.4], 1e-6), "DEM extent " + dem.bbox);
+  expect(dem.style.mode === "single" && dem.style.ramp === "terrain" && dem.stats[0].min > 70 && dem.stats[0].max < 140, "DEM look " + JSON.stringify(dem.style));
+  // The colour picture is in UTM zone 15N: its extent comes back in degrees.
+  expect(rgb.epsg === 26915 && rgb.bands === 3 && rgb.style.mode === "rgb" && near(rgb.bbox, [-90.3045, 32.2454, -90.0953, 32.4045], 1e-3), "RGB " + JSON.stringify({ ...rgb, stats: undefined }));
+  // The DEM draws where it has values and leaves its nodata corner to the map below.
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), rgb.id);
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.2, 32.325], zoom: 11 }));
+  const shown = await mapColors(p, [DEM_INSIDE, DEM_NODATA]);
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
+  const hidden = await mapColors(p, [DEM_INSIDE, DEM_NODATA]);
+  expect(colorGap(shown[0], hidden[0]) > 40, "the DEM did not draw: " + shown[0] + " vs " + hidden[0]);
+  expect(colorGap(shown[1], hidden[1]) < 12, "the nodata corner drew: " + shown[1] + " vs " + hidden[1]);
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
+  // Its row legend has the stretch's ends; Source says what the file holds.
+  await waitText(`[data-legend-for="${dem.id}"]`, "121", p);
+  await p.evaluate((id) => window.rumb.app.focusLayer(id), dem.id);
+  await openPanel(p, "style");
+  await p.click("#ptab-source");
+  await waitText("#source-info", "360 × 270, 1 band of float32", p);
+  await waitText("#source-info", "EPSG:4269", p);
+  // Pixel values for a point: the worker reads the full-resolution image.
+  const values = await p.evaluate(
+    ([id, pts]) => window.rumb.app.rasters().then((m) => m.values(id, pts, window.rumb.app.rasterLookup)),
+    [dem.id, [DEM_INSIDE, DEM_NODATA, [-80, 30]]],
+  );
+  // A value per band; null at nodata, and no values off the raster.
+  expect(values[0]?.[0] > 70 && values[0][0] < 140 && values[1]?.[0] === null && values[2] === null, "values " + JSON.stringify(values));
+  await shot("raster-import", p);
+  await p.context().close();
+});
+
+await check("raster-style", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.2, 32.325], zoom: 11 }));
+  await openPanel(p, "style");
+  await p.click("#ptab-symbology");
+  await p.locator("#raster-mode").waitFor();
+  // The feature controls make way for the raster's.
+  expect(!(await p.locator("#measure").isVisible()), "feature symbology still shown");
+  const tile = () => p.evaluate((id) => window.rumb.app.atlas.rasterOf(id).tiles[0], dem.id);
+  const before = await tile();
+  const [terrain] = await mapColors(p, [DEM_INSIDE]);
+  // Another ramp: new tiles, other colours.
+  await p.click('[data-ramp="magma"]');
+  await p.waitForFunction(([id, t]) => window.rumb.app.atlas.rasterOf(id).tiles[0] !== t, [dem.id, before]);
+  const [magma] = await mapColorsUntil(p, [DEM_INSIDE], ([c]) => colorGap(terrain, c) > 60);
+  expect(colorGap(terrain, magma) > 60, "the ramp did not change the colours: " + terrain + " vs " + magma);
+  // A custom stretch keeps the values typed.
+  await p.selectOption("#raster-stretch", "custom");
+  await p.fill("#raster-min", "90");
+  await p.press("#raster-min", "Enter");
+  await p.waitForFunction((id) => window.rumb.app.layerById(id).raster.style.min === 90, dem.id);
+  await waitText("#legend", "90", p);
+  // Undo puts the ramp's stretch back.
+  await p.evaluate(() => window.rumb.app.runCommand("undo"));
+  await p.waitForFunction((id) => window.rumb.app.layerById(id).raster.style.stretch !== "custom" || window.rumb.app.layerById(id).raster.style.min !== 90, dem.id);
+  // Hillshade: grey, lit from the north-west, and still clear at nodata.
+  const coloured = await tile();
+  await p.selectOption("#raster-mode", "hillshade");
+  await p.locator("#raster-azimuth").waitFor();
+  await waitText("#legend", "Hillshade of band 1", p);
+  await p.waitForFunction(([id, t]) => window.rumb.app.atlas.rasterOf(id).tiles[0] !== t, [dem.id, coloured]);
+  const grey = ([c]) => Math.abs(c[0] - c[1]) < 6 && Math.abs(c[1] - c[2]) < 6;
+  const [shade, corner] = await mapColorsUntil(p, [DEM_INSIDE, DEM_NODATA], grey);
+  expect(Math.abs(shade[0] - shade[1]) < 6 && Math.abs(shade[1] - shade[2]) < 6, "hillshade is not grey: " + shade);
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
+  const [, below] = await mapColors(p, [DEM_INSIDE, DEM_NODATA]);
+  expect(colorGap(corner, below) < 12, "hillshade drew in the nodata corner: " + corner + " vs " + below);
+  await p.context().close();
+});
+
+await check("raster-reload", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  await openPanel(p, "style");
+  await p.click("#ptab-symbology");
+  await p.click('[data-ramp="viridis"]');
+  await p.waitForFunction((id) => window.rumb.app.layerById(id).raster.style.ramp === "viridis", dem.id);
+  await autosaved(p);
+  // The file is kept on this device with the project, and draws again after a reload.
+  await p.reload();
+  await ready(p);
+  await waitText("#toast", "Reopened Untitled", p);
+  const [back] = await rasterLayers(p);
+  expect(back?.id === dem.id && back.style.ramp === "viridis", "raster after reload " + JSON.stringify(back?.style));
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.2, 32.325], zoom: 11 }));
+  const [drawn] = await mapColors(p, [DEM_INSIDE]);
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
+  const [under] = await mapColors(p, [DEM_INSIDE]);
+  expect(colorGap(drawn, under) > 40, "the raster did not draw after reload");
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
+  // A .rumb project carries the GeoTIFF, and opens with it.
+  const [saved] = await Promise.all([p.waitForEvent("download"), p.evaluate(() => window.rumb.app.runCommand("save"))]);
+  const bytes = await readFile(await saved.path());
+  const q = await openPage();
+  await restore(q, bytes, "raster.rumb");
+  const [opened] = await rasterLayers(q);
+  expect(opened?.id === dem.id && opened.style.ramp === "viridis", "raster from the project file " + JSON.stringify(opened?.style));
+  const size = await q.evaluate((id) => window.rumb.app.rasterFiles.get(id)?.size, dem.id);
+  expect(size === dem.size, "project file raster size " + size + " vs " + dem.size);
+  await q.context().close();
+  await p.context().close();
+});
+
+// A cloud-optimized GeoTIFF read from a server by range requests.
+await check("raster-url", async () => {
+  const p = await openPage();
+  const url = services.origin + "/cog/dem-jackson.tif";
+  const conn = await connect(p, url);
+  const from = services.requests.length;
+  await p.click(`${conn} [data-web-geotiff]`);
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.raster?.url));
+  const [layer] = await rasterLayers(p);
+  expect(layer.url === url && layer.width === 360 && layer.overviews === 2, "COG " + JSON.stringify({ ...layer, stats: undefined }));
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.2, 32.325], zoom: 11 }));
+  const [drawn] = await mapColors(p, [DEM_INSIDE]);
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), layer.id);
+  const [under] = await mapColors(p, [DEM_INSIDE]);
+  expect(colorGap(drawn, under) > 40, "the COG did not draw");
+  // Read in pieces, never whole.
+  const reads = services.requests.slice(from).filter((r) => r === "/cog/dem-jackson.tif");
+  expect(reads.length > 1, "COG requests " + reads.length);
+  // A server that does not let the browser read it: a message, no layer.
+  await connect(p, services.origin + "/blocked/cog/dem-jackson.tif").then((c) => p.click(`${c} [data-web-geotiff]`));
+  await waitText("#toast", "rumb has no proxy", p);
+  expect((await rasterLayers(p)).length === 1, "a blocked COG was added");
+  await p.context().close();
+});
+
+// Identify on a raster: the values of its bands where you click.
+await check("raster-identify", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  await p.evaluate((id) => window.rumb.app.focusLayer(id), dem.id);
+  await p.evaluate(([lon, lat]) => window.rumb.map.jumpTo({ center: [lon, lat], zoom: 12 }), DEM_INSIDE);
+  await p.evaluate(() => window.rumb.runCommand("tool-identify"));
+  await clickMap(p, await mapPoint(p));
+  const pixel = p.locator(`[data-popup="raster"] [data-pixel="${dem.id}"]`);
+  await pixel.waitFor();
+  const [expected] = await p.evaluate(
+    ([id, pt]) => window.rumb.app.rasters().then((m) => m.values(id, [pt], window.rumb.app.rasterLookup)),
+    [dem.id, await p.evaluate(() => window.rumb.map.getCenter().toArray())],
+  );
+  const shown = Number((await pixel.locator("dd").textContent()).replace(/,/g, ""));
+  expect(Math.abs(shown - expected[0]) < 0.01 && shown > 70 && shown < 140, "identified " + shown + " vs " + expected);
+  // In the nodata corner it says so.
+  await p.evaluate(([lon, lat]) => window.rumb.map.jumpTo({ center: [lon, lat], zoom: 14 }), DEM_NODATA);
+  await clickMap(p, await mapPoint(p));
+  await p.waitForFunction(() => document.querySelector('[data-popup="raster"] dd')?.textContent === "no data");
+  await p.context().close();
+});
+
+// Elevation as 3D terrain: terrarium tiles from the worker lift the map.
+await check("raster-terrain", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  await p.evaluate(([lon, lat]) => window.rumb.map.jumpTo({ center: [lon, lat], zoom: 12 }), DEM_INSIDE);
+  await openPanel(p, "style");
+  await p.click("#ptab-symbology");
+  await p.check("#raster-terrain");
+  await p.waitForFunction(() => window.rumb.map.getTerrain() && window.rumb.map.getPitch() > 0);
+  await p.locator("#raster-terrain-scale").waitFor();
+  // Heights come back from the terrain where the DEM has them (metres × the scale).
+  await p.waitForFunction(
+    ([lon, lat]) => window.rumb.map.areTilesLoaded() && (window.rumb.map.queryTerrainElevation([lon, lat]) ?? 0) > 50,
+    DEM_INSIDE,
+    { timeout: 30000 },
+  );
+  // A taller scale: the terrain is set again with it, and its tiles load.
+  await p.locator("#raster-terrain-scale").fill("3");
+  await p.locator("#raster-terrain-scale").dispatchEvent("change");
+  await p.waitForFunction(
+    (id) => window.rumb.map.getTerrain()?.exaggeration === 3 && window.rumb.map.isSourceLoaded("dem-" + id),
+    dem.id,
+    { timeout: 30000 },
+  );
+  await shot("raster-terrain", p);
+  // Hidden, the terrain goes with it.
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
+  await p.waitForFunction(() => !window.rumb.map.getTerrain());
+  await p.context().close();
+});
+
+// The map's PNG export has the raster in it.
+await check("raster-in-png", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  await p.evaluate(([lon, lat]) => window.rumb.map.jumpTo({ center: [lon, lat], zoom: 11 }), DEM_INSIDE);
+  await mapColors(p, [DEM_INSIDE]);
+  const shown = await download("#export-map", p);
+  await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
+  await mapColors(p, [DEM_INSIDE]);
+  const hidden = await download("#export-map", p);
+  expect(shown.subarray(1, 4).toString() === "PNG", "not a PNG");
+  // The middle of the picture differs where the DEM is drawn.
+  const gap = await p.evaluate(async ([a, b]) => {
+    const middle = async (b64) => {
+      const img = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob());
+      const g = new OffscreenCanvas(img.width, img.height).getContext("2d");
+      g.drawImage(img, 0, 0);
+      return g.getImageData(Math.round(img.width / 2) - 20, Math.round(img.height / 2) - 20, 40, 40).data;
+    };
+    const [x, y] = [await middle(a), await middle(b)];
+    let sum = 0;
+    for (let i = 0; i < x.length; i += 4) sum += Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]);
+    return sum / (x.length / 4);
+  }, [shown.toString("base64"), hidden.toString("base64")]);
+  expect(gap > 30, "the PNG's middle barely changed without the raster: " + gap.toFixed(1));
+  await p.context().close();
+});
+
+// Zonal statistics and sampling, checked against terra (scripts/reference-rasters.R).
+await check("zonal-stats", async () => {
+  const ref = JSON.parse(await readFile("tests/rasters-reference.json", "utf8"));
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  // Raster ▸ Zonal statistics opens the tool on the raster.
+  await p.click('.menubar-item[data-menu="raster"]');
+  await p.locator('.menu-item[data-command="tool:zonal-stats"]').click();
+  await waitText("#toolbox-form h3", "Zonal statistics", p);
+  expect((await p.inputValue("#tool-raster")) === dem.id, "raster input " + (await p.inputValue("#tool-raster")));
+  await p.selectOption("#tool-layer", "tracts");
+  await p.click("#toolbox-run");
+  const { rows } = await toolResult(p, "Mississippi tracts · dem-jackson statistics");
+  expect(rows.length === 878, "tracts " + rows.length);
+  const zones = Object.entries(ref.zonal.zones);
+  const off = [];
+  for (const [geoid, z] of zones) {
+    const r = rows.find((x) => x.GEOID === geoid);
+    const ok =
+      r && r.z_count === z.count && near(r.z_sum, z.sum, 1e-6) && near(r.z_mean, z.mean, 1e-6) && near(r.z_min, z.min, 1e-6) && near(r.z_max, z.max, 1e-6) && Math.abs(r.z_std - z.std) < 1e-4;
+    if (!ok) off.push(geoid + " " + JSON.stringify(r && { count: r.z_count, mean: r.z_mean, std: r.z_std }) + " vs " + JSON.stringify(z));
+  }
+  expect(!off.length, off.length + " of " + zones.length + " zones differ from terra: " + off.slice(0, 2).join("; "));
+  // Tracts off the raster have no cells.
+  const withCells = rows.filter((r) => r.z_count > 0).length;
+  expect(withCells === ref.zonal.withCells, "tracts with cells " + withCells);
+  // Sampling at the fire stations.
+  await addLibrary(p, "fire_stations_2020");
+  await runTool(p, "sample-raster", { raster: dem.id, layer: { id: "fire_stations_2020" } });
+  const sampled = (await toolResult(p, "Fire stations · dem-jackson values")).rows;
+  const values = sampled.map((r) => r.value).filter((v) => v != null);
+  const sum = values.reduce((a, b) => a + b, 0);
+  expect(sampled.length === ref.sample.stations && values.length === ref.sample.withValues && near(sum, ref.sample.sum, 1e-6), "sampled " + values.length + " values, sum " + sum);
   await p.context().close();
 });
 

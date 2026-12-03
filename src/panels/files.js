@@ -23,7 +23,8 @@ export function createFiles(app) {
     for (const name of optional(state))
       if (name !== compareFile || comparing) files[name] = await app.ws.asset(name);
     const saved = { ...state, camera: app.atlas.camera() };
-    const blob = await packProject(saved, app.ws.inputs, files);
+    const rasters = new Map([...app.rasterFiles].filter(([id]) => state.layers.some((l) => l.id === id)));
+    const blob = await packProject(saved, app.ws.inputs, files, rasters);
     saveBlob(blob, "project.rumb");
     app.statusbar.saved();
     app.notify("Project exported with its source data and settings.");
@@ -79,6 +80,9 @@ export function createFiles(app) {
     const staged = await app.ws.stage({ ...next, base });
     app.analysis.cancel();
     staged.commit();
+    // The project's GeoTIFFs replace the open ones (the worker forgets those).
+    app.rasterFiles = next.rasterFiles || new Map();
+    app.rasterClient?.then((m) => m.openIds().forEach(m.close));
     app.store.replace(normalizeState(saved, app.catalog, (id) => !!app.ws.meta(id)));
     await app.loadStack();
     await app.ensureTables();

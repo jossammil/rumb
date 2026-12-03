@@ -352,6 +352,20 @@ export function createBrowser(app) {
     if (c.kind === "ogcapi") return ogcRows(c.url);
     if (c.kind === "xyz")
       return [rasterRow(hostOf(c.url.replace(/\{[^}]+\}/g, "0")) || "Tiles", "XYZ tiles", { service: "xyz", url: c.url.replace(/\{[^}]+\}/g, "0"), title: "XYZ tiles", raster: { type: "raster", tileSize: 256, tiles: [c.url] } })];
+    if (c.kind === "geotiff")
+      return [
+        node({
+          label: decodeURIComponent(new URL(c.url).pathname.split("/").pop()),
+          detail: "a GeoTIFF · " + hostOf(c.url),
+          kind: "raster",
+          actions: [
+            action("Add", async () => (await import("../raster/import.js")).addRasterURL(app, c.url), {
+              "data-web-geotiff": c.url,
+              title: "Read the pixels the map needs from the server, by range requests (a cloud-optimized GeoTIFF)",
+            }),
+          ],
+        }),
+      ];
     if (c.kind === "file")
       return [
         node({

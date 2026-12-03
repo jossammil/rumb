@@ -5,7 +5,7 @@
 // kept in the project's tool history. Loaded with the Toolbox panel.
 import { featureId } from "../core/features.js";
 import { crsSQL } from "../geo/filter-sql.js";
-import { activeInputs, combineSelection, describeRun, resolveParams } from "./registry.js";
+import { activeInputs, combineSelection, describeRun, rasterFields, resolveParams } from "./registry.js";
 import { delaunay, extentSQL } from "./vector.js";
 
 /** The most features a tool's result holds (the map's cap). */
@@ -28,7 +28,7 @@ export function layerFields(app, l) {
  */
 export function layerInfo(app, id, tables = []) {
   const l = app.layerById(id);
-  if (!l || l.web?.raster || !l.collection) {
+  if (!l || l.web?.raster || l.raster || !l.collection) {
     const table = !l && tables.find((t) => t.name === id);
     return table ? { id, name: table.name, geometry: null, fields: table.columns.filter((c) => !isGeo(c)).map((c) => c.name), table: true } : null;
   }
@@ -44,6 +44,18 @@ export function toolLayers(app) {
     seen.add(e.id);
     const info = layerInfo(app, e.id);
     if (info && !info.table) out.push(info);
+  }
+  return out;
+}
+
+/** The raster layers in the stack, top first. */
+export function rasterLayers(app) {
+  const seen = new Set();
+  const out = [];
+  for (const e of [...app.state.stack].reverse()) {
+    const l = !seen.has(e.id) && app.layerById(e.id);
+    seen.add(e.id);
+    if (l?.raster) out.push(l);
   }
   return out;
 }
@@ -99,8 +111,13 @@ const slug = (text) =>
  */
 export async function runTool(app, tool, values) {
   const db = await app.ws.db();
-  const find = (id) => layerInfo(app, id, db.tables());
+  const find = (id, kind) => {
+    if (kind !== "raster") return layerInfo(app, id, db.tables());
+    const l = app.layerById(id);
+    return l?.raster ? { id, name: l.name, raster: l.raster } : null;
+  };
   const params = resolveParams(tool, values, find);
+  if (tool.raster) return runRasterTool(app, db, tool, values, params);
   const ctx = { crs: app.catalog.region.projection };
   const made = [];
   const name = tool.select ? null : tool.name(params);
@@ -142,6 +159,61 @@ export async function runTool(app, tool, values) {
   } finally {
     for (const t of made) await db.dropTemp(t).catch(() => {});
   }
+}
+
+/**
+ * Zonal statistics or sampling: the raster worker reads the zones' or points'
+ * cells, and the features come back with the new fields, as a new layer.
+ */
+async function runRasterTool(app, db, tool, values, params) {
+  const { raster, layer } = params;
+  const band = tool.raster === "zonal" ? params.band - 1 : 0;
+  if (band >= raster.raster.bands) throw new Error(raster.name + " has " + raster.raster.bands + (raster.raster.bands === 1 ? " band." : " bands."));
+  const l = layer.layer;
+  let features = l.collection.features;
+  // Shapes simplified for the map: the statistics use the full ones.
+  if (l.simplified && l.sql && tool.raster === "zonal") {
+    app.status("Reading the full shapes…", "running");
+    const full = await db.mapQuery(l.sql, { maxBytes: Infinity });
+    if (full.collection.features.length === features.length) features = features.map((f, i) => ({ ...f, geometry: full.collection.features[i].geometry }));
+  }
+  if (layer.selected) {
+    const ids = new Set(selectionOf(app, layer.id));
+    features = features.filter((f) => ids.has(featureId(f)));
+    if (!features.length) throw new Error("Nothing is selected in " + l.name + ".");
+  }
+  features = features.filter((f) => f.geometry);
+  if (!features.length) throw new Error(l.name + " has no features to use.");
+  if (features.length > RESULT_LIMIT) throw new Error(tool.label + " takes up to " + RESULT_LIMIT.toLocaleString("en-US") + " features.");
+  app.status(tool.label + ": reading " + raster.name + "…", "running");
+  const client = await app.rasters();
+  const fields = rasterFields(tool, params.prefix, raster.raster.bands);
+  let rows;
+  try {
+    if (tool.raster === "zonal") {
+      const stats = await client.zonal(raster.id, band, features.map((f) => f.geometry), app.rasterLookup);
+      rows = stats.map((s) => [s.count, s.sum, s.mean, s.min, s.max, s.std]);
+    } else {
+      const points = features.map((f) => (f.geometry.type === "Point" ? f.geometry.coordinates : f.geometry.coordinates?.[0]));
+      const found = await client.sample(raster.id, points, app.rasterLookup);
+      rows = found.map((v) => v || fields.map(() => null));
+    }
+  } catch (error) {
+    throw new Error(error.code === "crs" ? raster.name + " needs its coordinate system (Layer Properties)." : String(error?.message || error));
+  }
+  const name = tool.name(params);
+  const out = features.map((f, k) => {
+    const properties = Object.fromEntries(Object.entries(f.properties || {}).filter(([key]) => !/^__(rumb|atlas)_/.test(key)));
+    fields.forEach((field, j) => (properties[field] = rows[k][j] ?? null));
+    return { type: "Feature", properties, geometry: f.geometry };
+  });
+  const file = new File([JSON.stringify({ type: "FeatureCollection", features: out })], slug(name) + ".geojson", { type: "application/geo+json" });
+  const { importFiles } = await import("../panels/imports.js");
+  await importFiles(app, [file], { label: "Toolbox: " + tool.label, name, quiet: true });
+  record(app, tool, values, name);
+  const filled = rows.filter((r) => r.some((v) => v != null)).length;
+  app.log?.add(tool.label + ": " + raster.name + (tool.raster === "zonal" ? ", band " + (band + 1) : "") + " over " + out.length.toLocaleString("en-US") + " features of " + l.name + "; " + filled.toLocaleString("en-US") + " have values.");
+  return { name, features: out.length, filled };
 }
 
 /**

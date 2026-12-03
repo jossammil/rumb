@@ -4,6 +4,7 @@ import { referenceLayer, starterSQL } from "../catalog/catalog.js";
 import { normalizeBookmarks } from "./bookmarks.js";
 import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
 import { normalizeWeb } from "../web/layers.js";
+import { normalizeRaster } from "../raster/layers.js";
 
 /** Settings each map layer remembers when you switch away from it and back. */
 export const LAYER_VIEW_KEYS = [
@@ -145,8 +146,9 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
       referenceFields: layer.referenceFields ?? !!baseMeasures,
       // A web layer's addresses are checked before anything asks them for pictures.
       ...(layer.web && { web: normalizeWeb(layer.web) }),
+      ...(layer.raster && { raster: normalizeRaster(layer.raster) }),
     }))
-    .filter((l) => l.web !== null);
+    .filter((l) => l.web !== null && l.raster !== null);
   state.layerViews ||= {};
   state.bookmarks = normalizeBookmarks(state.bookmarks);
   state.toolRuns = (Array.isArray(state.toolRuns) ? state.toolRuns : [])

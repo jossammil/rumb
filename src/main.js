@@ -33,6 +33,7 @@ import { createOffline } from "./data/offline.js";
 import { exportMapImage } from "./map/export-png.js";
 import { parseBreaks } from "./map/classify.js";
 import { ANCHORS, entryStyle, kindOf } from "./map/layer-specs.js";
+import { demSource, rasterSource } from "./raster/layers.js";
 import { mapColors } from "./map/basemap-style.js";
 import { accessLinks } from "./map/flows.js";
 import { rgb } from "./map/hexbin.js";
@@ -306,9 +307,12 @@ async function start() {
     },
     /** The current layer: the one Properties, the inspector and analysis act on. */
     layer: () => app.layerById(store.state.active),
-    /** A layer's geometry kind: "polygon", "point", "line" or "mixed". */
+    /**
+     * A layer's kind: "polygon", "point", "line", "mixed" or "raster"; null for
+     * a layer not loaded yet (a link's stack can name one before it arrives).
+     */
     kindOf: (l) =>
-      l.web?.raster ? "raster" : l.editable?.geometry || l.meta?.geometry || l.web?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
+      !l ? null : l.web?.raster || l.raster ? "raster" : l.editable?.geometry || l.meta?.geometry || l.web?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
     /** Changes the focus layer's stack entry (its look or label) and redraws. */
     setLook(patch) {
       const { stack, active } = store.state;
@@ -330,14 +334,19 @@ async function start() {
         const l = app.layerById(e.id);
         if (!l) continue;
         const kind = app.kindOf(l),
-          style = { ...entryStyle(e, kind), faded: !!store.state.filter && store.state.filterMode !== "hide", ...(l.web?.basemap && { basemap: true }) };
+          style = { ...entryStyle(e, kind), faded: !!store.state.filter && store.state.filterMode !== "hide", ...((l.web?.basemap || l.raster?.style.basemap) && { basemap: true }) };
         if (!app.atlas.has(e.id)) app.atlas.addLayer(e.id, kind, style, tileSource(l));
         else if (JSON.stringify(app.atlas.styleOf(e.id)) !== JSON.stringify(style)) app.atlas.setStyle(e.id, style);
+        // A GeoTIFF whose look changed draws new tiles.
+        if (l.raster && app.atlas.rasterOf(e.id)?.tiles[0] !== tileSource(l).tiles[0]) app.atlas.setRasterTiles(e.id, tileSource(l));
         app.atlas.setVisible(e.id, isShown(e, store.state.groups));
         app.mapped.add(e.id);
       }
       app.atlas.syncStack(drawnIds(stack, store.state.groups));
       app.atlas.setRoads(store.state.roads);
+      // The top shown elevation raster with 3D terrain on lifts the map.
+      const lift = [...stack].reverse().map((e) => isShown(e, store.state.groups) && app.layerById(e.id)).find((l) => l?.raster?.style.terrain);
+      app.atlas.setTerrain(lift ? { id: lift.id, source: demSource(lift.id, lift.raster), exaggeration: lift.raster.style.terrainScale } : null);
       // Layers whose features follow the view (web/live.js) fetch for the new view.
       if (store.state.layers.some((l) => l.web?.mode === "view"))
         (app.live ||= import("./web/live.js").then((m) => m.startLive(app))).then((live) => live.refresh()).catch(report);
@@ -545,6 +554,8 @@ async function start() {
         ? { title: ref.title, subtitle: ref.subtitle, credit: ref.credit, context: ref.context || ref.subtitle }
         : l.web
           ? { title: l.name, subtitle: describeLayer(l, ref), credit: shortCredit(l.web.raster?.attribution) || l.source, context: l.source }
+        : l.raster
+          ? { title: l.name, subtitle: describeLayer(l, ref) + " · " + l.source, credit: l.source, context: l.source }
         : l.meta
           ? {
               title: l.name,
@@ -820,6 +831,7 @@ async function start() {
   /** Where a tile layer's tiles are, for the map; null for other layers. */
   function tileSource(l) {
     if (l?.web?.raster) return l.web.raster;
+    if (l?.raster) return rasterSource(l.id, l.raster);
     const meta = l?.meta;
     if (!meta?.tiled) return null;
     return {
@@ -904,6 +916,36 @@ async function start() {
     const counted = { ...view, collection, extraFields, countFields, countedFrom: points.map((p) => p.name) };
     countViews.set(view.id, { base: view.collection, points: points.map((p) => p.collection), view: counted });
     return counted;
+  }
+
+  /** A popup with the band values of rasters at a point, top layer first. */
+  async function identifyPixels(point, layers) {
+    const client = await app.rasters();
+    const values = await Promise.all(layers.map((l) => client.values(l.id, [point], app.rasterLookup).then((v) => v[0], () => undefined)));
+    app.atlas.popup(
+      point,
+      h(
+        "div",
+        { class: "map-popup", "data-popup": "raster" },
+        h("h3", { text: number(point[1], 5) + ", " + number(point[0], 5) }),
+        layers.map((l, i) =>
+          h(
+            "section",
+            { "data-pixel": l.id },
+            h("p", { class: "subtle", text: l.name }),
+            values[i] === undefined
+              ? h("p", { text: "Could not read this raster." })
+              : !values[i]
+                ? h("p", { text: "Outside the raster." })
+                : h(
+                    "dl",
+                    null,
+                    values[i].map((v, b) => [h("dt", { text: "Band " + (b + 1) }), h("dd", { text: v == null ? "no data" : number(v, Math.abs(v) < 100 ? 3 : 2) })]),
+                  ),
+          ),
+        ),
+      ),
+    );
   }
 
   /** A popup for a feature of a layer that is not the focus, with a way to focus it. */
@@ -1015,10 +1057,29 @@ async function start() {
       app.atlas.closePopup();
       app.selectMany(ids);
     },
+    // Rasters answer a click with their pixel values: always when one is the
+    // current layer, and where no feature is hit while one is shown.
+    onPoint: ({ lngLat, found }) => {
+      const shown = [...store.state.stack].reverse().filter((e) => isShown(e, store.state.groups)).map((e) => app.layerById(e.id)).filter((l) => l?.raster);
+      const current = app.layer();
+      if (!current?.raster && (found.length || !shown.length)) return false;
+      const layers = current?.raster ? [current, ...shown.filter((l) => l !== current)] : shown;
+      identifyPixels(lngLat.toArray(), layers).catch(report);
+      return true;
+    },
     // The lasso: a freehand shape drawn with the select tool.
     onLasso: ({ ring, additive }) => app.selectInShape({ kind: "polygon", ring }, additive),
     onPointer: (lngLat) => app.statusbar?.position(lngLat),
   });
+  // GeoTIFF layers draw through cog:// tiles from the raster worker; its
+  // client loads with the first tile, so nothing of it is in the first map.
+  app.rasterFiles = new Map();
+  app.rasterLookup = (id) => {
+    const l = app.layerById(id);
+    return l?.raster ? { raster: l.raster, file: app.rasterFiles.get(id) } : null;
+  };
+  app.rasters = () => (app.rasterClient ??= import("./raster/client.js"));
+  app.atlas.addProtocol("cog", (params, abort) => app.rasters().then((m) => m.tile(params, abort, app.rasterLookup)));
   await Promise.all([
     app.atlas.ready.then(() => bootLog("engine", "map engine ready")),
     ws.loadDisplay().then((d) => bootLog("display", number(d.features.length, 0) + " " + ws.ref.name)),
@@ -1059,6 +1120,11 @@ async function start() {
   // The edit session ends (without its unsaved edits) when its layer goes, or another project opens.
   store.subscribe((state, keys) => {
     if (keys.has("layers") && app.editing && !state.layers.some((l) => l.id === app.editing.layerId)) app.editing.stop({ ask: false });
+    // A removed GeoTIFF closes in the raster worker (undo opens it again from its file).
+    if (keys.has("layers") && app.rasterClient)
+      app.rasterClient.then((m) => {
+        for (const id of m.openIds()) if (!state.layers.some((l) => l.id === id)) m.close(id);
+      });
   });
   app.compare = createCompare(app);
   app.files = createFiles(app);
@@ -1462,6 +1528,11 @@ function wire(app) {
     "new-layer": () => import("./edit/layers.js").then((m) => m.newLayer(app)),
     "editable-copy": () => import("./edit/layers.js").then((m) => m.editableCopy(app, app.layer())),
     "add-service": () => {
+      app.docks.show("browser");
+      return app.browser.load().then((b) => b.focus(), report);
+    },
+    "add-raster": () => $("file-picker").click(),
+    "add-raster-url": () => {
       app.docks.show("browser");
       return app.browser.load().then((b) => b.focus(), report);
     },

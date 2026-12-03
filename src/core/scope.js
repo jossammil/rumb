@@ -25,10 +25,14 @@ export const SCOPED_COMMANDS = new Set([
 /** The reason for a raster layer from a web service. */
 export const RASTER_REASON =
   "This layer is pictures drawn by a web service: it has no features of its own to analyze, filter or search. Make a layer with features the current one.";
+/** The reason for a GeoTIFF layer. */
+export const GEOTIFF_REASON =
+  "This layer is a raster: it has pixels, not features. Click it to read its values; Raster ▸ Zonal statistics and Sample raster values carry them to a layer with features.";
 
 /** { viewOnly, reason, raster } for a layer view (the focus layer). */
 export function layerScope(layer) {
   if (layer?.web?.raster) return { viewOnly: true, reason: RASTER_REASON, raster: true };
+  if (layer?.raster) return { viewOnly: true, reason: GEOTIFF_REASON, raster: true };
   const viewOnly = !!layer?.meta?.tiled;
   return { viewOnly, reason: viewOnly ? TILE_REASON : null };
 }

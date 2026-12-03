@@ -207,6 +207,29 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   - Save edits checks every shape with `ST_IsValid` first and names the ones
     that are not valid. A save is a step of the project's undo and history,
     and the layer's table in Data and SQL follows it.
+- **Rasters.** Raster ▸ Add a GeoTIFF file (or drop one) adds elevation,
+  imagery or any gridded data; Raster ▸ Add a GeoTIFF from a URL, or a
+  `.tif` address in the Browser panel, reads a cloud-optimized GeoTIFF from
+  a server by range requests, a piece at a time.
+  - Files are read where they are, not loaded whole, and drawn through a
+    worker that picks the overview for the zoom and reprojects to the map:
+    longitude/latitude, Web Mercator, UTM and the state plane and other
+    projections rumb knows. A file that does not say its coordinate system
+    asks for it.
+  - Layer Properties ▸ Symbology draws one band through a colour ramp
+    (stretched over the 2nd to 98th percentile, the minimum and maximum, the
+    data type's range or values you type), three bands as a colour picture,
+    or a hillshade of an elevation band with the sun where you put it.
+    Nodata is transparent; a raster can draw under the areas or over them.
+  - **3D terrain**: an elevation band in metres lifts the map, seen when it
+    is tilted, with a height scale.
+  - The Identify tool shows every band's value where you click.
+  - Raster ▸ **Zonal statistics** gives each area the count, sum, mean,
+    minimum, maximum and standard deviation of a band over the cells whose
+    centres are inside it; **Sample raster values** adds each band's value
+    at points. Both are toolbox tools, checked against R's terra.
+  - Raster files are kept with the project in this browser and in `.rumb`
+    files.
 - **Spatial SQL.** DuckDB with its spatial extension, in your browser.
   - Import by picking or dropping files: CSV and text (with x/y or WKT
     columns found for you), Excel (.xlsx), Parquet and GeoParquet, GeoJSON,
@@ -413,6 +436,15 @@ The spatial query returned one result per tract and counted 39,670 points inside
   saved; unsaved edits are lost on reload. An editable layer's features are
   kept in the project, so a copy of a very large layer makes autosave and
   project files larger.
+- Rasters are GeoTIFFs only (no NetCDF, HDF or JPEG 2000 files), and are
+  for viewing, Identify, zonal statistics and sampling: there is no raster
+  calculator, reclassification, resampling or raster export, and a
+  raster is not part of SQL. 3D terrain expects heights in metres. Pictures
+  are drawn with the nearest cell and elevation with bilinear sampling;
+  reprojection is exact at 81 points of each tile and interpolated between
+  them. A raster from a URL needs a server that lets browsers read it
+  (CORS); rumb has no proxy. Raster files over 500 MB still work but make
+  autosave and project files as large.
 - The scan is purely spatial (no space-time), and there is no geographically
   weighted regression or Bayesian disease mapping. Distances, access
   included, are straight lines in the state's projection, not travel times.
@@ -500,12 +532,14 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 | [DuckDB-Wasm](https://github.com/duckdb/duckdb-wasm) and its parquet, json, spatial and excel extensions | MIT | Spatial SQL in the browser; Excel imports |
 | [Apache Arrow](https://arrow.apache.org/) and FlatBuffers | Apache-2.0 | DuckDB result tables |
 | [GeoDaLib](https://github.com/geodaai/geodalib) (`@geoda/lisa`) | MIT | Local Moran statistics |
-| R packages [spdep](https://r-spatial.github.io/spdep/), [smerc](https://cran.r-project.org/package=smerc) and R itself | GPL-2 or later | Reference values for the tests (not shipped; nothing is ported from them) |
+| R packages [spdep](https://r-spatial.github.io/spdep/), [smerc](https://cran.r-project.org/package=smerc), [sf](https://r-spatial.github.io/sf/), [terra](https://rspatial.org/) and R itself | GPL-2 or later (sf also MIT; terra GPL-3 or later) | Reference values for the tests (not shipped; nothing is ported from them) |
 | [JSTS](https://github.com/bjornharrtell/jsts) | EDL-1.0 or EPL-1.0 | Polygon contiguity for imported layers |
 | [zip.js](https://gildas-lormeau.github.io/zip.js/) | BSD-3-Clause | `.rumb` project files, zipped imports and Shapefile exports |
 | [sql.js](https://sql.js.org/) (SQLite compiled to WebAssembly) | MIT | Writing GeoPackage exports, loaded on first use |
 | [FlatGeobuf](https://flatgeobuf.org/) (`flatgeobuf`, with FlatBuffers, slice-source and @repeaterjs/repeater, MIT and Apache-2.0) | BSD-3-Clause | Writing FlatGeobuf exports, loaded on first use |
 | [Terra Draw](https://terradraw.io/) (`terra-draw` and `terra-draw-maplibre-gl-adapter`) | MIT | Drawing and editing features, loaded on first use |
+| [geotiff.js](https://geotiffjs.github.io/) (`geotiff`, with pako, lerc, zstddec, @petamoriken/float16, quick-lru and xml-utils: MIT, Zlib, Apache-2.0, BSD-3-Clause and CC0-1.0) | MIT | Reading GeoTIFF and cloud-optimized GeoTIFF rasters, loaded on first use |
+| [Proj4js](https://proj4js.org/) (`proj4`, with wkt-parser and mgrs) | MIT | Reprojecting rasters to the map, loaded on first use |
 | [hyparquet](https://github.com/hyparam/hyparquet) | MIT | Reading attribute tables and tract values stored as Parquet |
 | [GSAP](https://gsap.com/) and its ScrambleTextPlugin | [GSAP Standard "no charge" licence](https://gsap.com/standard-license) (not an open-source licence) | Animated readouts, loaded only when motion is allowed |
 | [deck.gl](https://deck.gl/) (`@deck.gl/core`, `layers`, `aggregation-layers`, `maplibre`, with luma.gl, math.gl, loaders.gl, probe.gl and mjolnir.js) | MIT | Hexagon bins, 3D columns, heatmaps, arcs and links, loaded on first use |

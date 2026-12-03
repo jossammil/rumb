@@ -9,14 +9,16 @@ import { specLabel } from "../data/formats.js";
 import { mapColors } from "../map/basemap-style.js";
 import { fillTemplate, LABEL_DEFAULTS, normalizeLabelStyle, templateFields } from "../map/labels.js";
 import { describeRule, normalizeRules, OPS } from "../map/rules.js";
-import { $, h, options } from "../ui/dom.js";
+import { $, h, options, report } from "../ui/dom.js";
 import { hostOf, SERVICE_NAMES } from "../web/layers.js";
 
 export function createProperties(app) {
   let tab = "symbology";
   const tabs = () => [...document.querySelectorAll("#sec-style [data-ptab]")].filter((b) => !b.hidden);
-  // A raster layer (pictures from a server) has no features to color, label or list.
+  // A raster layer (pictures from a server) has no features to color, label or
+  // list; a GeoTIFF's Symbology is its own (panels/raster-style.js).
   const NOT_RASTER = ["symbology", "labels", "fields"];
+  const offFor = (l, name) => NOT_RASTER.includes(name) && !(l.raster && name === "symbology");
 
   function select(name, { focus = false } = {}) {
     tab = name;
@@ -411,6 +413,10 @@ export function createProperties(app) {
         "Kind",
         meta?.tiled
           ? "Vector tiles (PMTiles), drawn from the tile file"
+          : l.raster
+            ? l.raster.url
+              ? "Cloud-optimized GeoTIFF, read from its server by range requests"
+              : "GeoTIFF raster, read from the file on this device"
           : web
             ? SERVICE_NAMES[web.service] + (web.raster ? ": pictures the server draws" + (web.basemap ? ", as a basemap" : "") : ": features in the map's view, fetched as it moves")
           : spec
@@ -429,10 +435,11 @@ export function createProperties(app) {
       kind !== "raster" && ["Features", plural(features.length, "feature") + (web ? " in view" : "")],
       kind !== "raster" && ["Fields", String(fieldsOf(l).length)],
       web && ["Server", hostOf(web)],
+      ...(l.raster ? rasterRows(l.raster) : []),
       web?.raster?.attribution && ["Source", web.raster.attribution],
       spec && ["File", specLabel(input) + (spec.files?.length > 1 ? " and " + plural(spec.files.length - 1, "sidecar file") : "")],
       spec && ["SQL table", table],
-      ["CRS", web?.raster ? "EPSG:3857 (Web Mercator) pictures" : "EPSG:4326 (WGS 84) data, drawn in EPSG:3857"],
+      !l.raster && ["CRS", web?.raster ? "EPSG:3857 (Web Mercator) pictures" : "EPSG:4326 (WGS 84) data, drawn in EPSG:3857"],
       spec?.choices?.crs && ["Source CRS", spec.choices.crs + ", reprojected on import"],
       spec?.choices?.coords && ["Coordinates", spec.choices.coords.wkt ? "WKT in " + spec.choices.coords.wkt : spec.choices.coords.x + ", " + spec.choices.coords.y],
       l.simplified && ["Display", "Shapes simplified for the map (about " + Math.round(l.simplified * 100000) + " m); SQL and exports use the full shapes"],
@@ -464,7 +471,24 @@ export function createProperties(app) {
         }),
       ext && h("button", { class: "plain-btn", type: "button", text: "Zoom to the extent", onclick: () => app.atlas.fit(l.collection) }),
       !ext && web?.bbox && h("button", { class: "plain-btn", type: "button", text: "Zoom to the service's extent", onclick: () => app.atlas.fitBounds(web.bbox) }),
+      l.raster && h("button", { class: "plain-btn", type: "button", text: "Zoom to the raster", onclick: () => app.atlas.fitBounds(l.raster.bbox) }),
     );
+  }
+
+  /** What a GeoTIFF holds, for the Source tab. */
+  function rasterRows(r) {
+    const code = r.crs || r.epsg;
+    const degrees = r.bbox && Math.abs(r.resolution[0]) < 1 && !r.crs && [4326, 4269, 4258].includes(r.epsg);
+    return [
+      ["Pixels", number(r.width) + " × " + number(r.height) + ", " + plural(r.bands, "band") + " of " + r.dtype],
+      ["Cell size", r.resolution.map((v) => number(v, degrees ? 7 : 2)).join(" × ") + (degrees ? " degrees" : " (map units)")],
+      ["CRS", code ? "EPSG:" + code + (r.crs ? ", chosen at import" : "") + "; drawn in EPSG:3857" : "unknown"],
+      r.nodata != null && ["Nodata", number(r.nodata)],
+      ["Overviews", r.overviews ? plural(r.overviews, "level") : "none (zoomed-out views read the full image)"],
+      r.file && ["File", r.file + (r.size ? " (" + number(r.size / 2 ** 20, 1) + " MB)" : "")],
+      r.url && ["Link", r.url],
+      ["Extent", r.bbox.map((v) => number(v, 4)).join(", ")],
+    ].filter(Boolean);
   }
 
   function render() {
@@ -472,8 +496,17 @@ export function createProperties(app) {
     if (!l) return;
     $("prop-layer").textContent = l.name;
     const raster = app.kindOf(l) === "raster";
-    for (const b of document.querySelectorAll("#sec-style [data-ptab]")) if (NOT_RASTER.includes(b.dataset.ptab)) b.hidden = raster;
-    if (raster && NOT_RASTER.includes(tab)) return select("rendering");
+    for (const b of document.querySelectorAll("#sec-style [data-ptab]")) if (NOT_RASTER.includes(b.dataset.ptab)) b.hidden = raster && offFor(l, b.dataset.ptab);
+    if (raster && offFor(l, tab)) return select("rendering");
+    const symbology = document.querySelector('#sec-style [data-prop-tab="symbology"]');
+    symbology.toggleAttribute("data-raster", !!l.raster);
+    $("raster-symbology").hidden = !l.raster;
+    if (l.raster) {
+      if (tab === "symbology") import("./raster-style.js").then((m) => app.layer() === l && m.renderRasterStyle(app, $("raster-symbology"), l), report);
+      if (tab === "rendering") renderRendering();
+      else if (tab === "source") renderSource();
+      return;
+    }
     renderRules();
     if (tab === "labels") renderLabels();
     else if (tab === "rendering") renderRendering();

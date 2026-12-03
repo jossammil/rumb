@@ -663,6 +663,26 @@
   display: none;
 }
 
+/* A GeoTIFF's symbology replaces the feature controls (panels/raster-style.js). */
+.prop-tab[data-raster] > :not(#raster-symbology) {
+  display: none !important;
+}
+.raster-ramps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.raster-ramp {
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+.raster-ramp[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* The spatial filter panel. */
 #filter-kind {
   display: grid;

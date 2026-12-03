@@ -2,7 +2,8 @@
 // imported files under imports/ and the reference files under base/.
 // Version 2 keeps each import's files together (imports/<n>/<file>) with
 // what was chosen at import (layer, CRS, coordinate columns); version 1
-// projects, one file per import, still open.
+// projects, one file per import, still open. GeoTIFFs for raster layers are
+// under rasters/<n> (a project without them still opens).
 import {
   BlobReader,
   BlobWriter,
@@ -16,7 +17,7 @@ import { parseCRS, specOf } from "./formats.js";
 const options = { useWebWorkers: false, level: 0 };
 // "field-atlas" is the format name written before the app was renamed rumb.
 const FORMATS = ["rumb", "field-atlas"];
-export async function packProject(state, inputs, baseFiles) {
+export async function packProject(state, inputs, baseFiles, rasterFiles = new Map()) {
   const zip = new ZipWriter(new BlobWriter("application/zip"), options);
   const items = [...inputs].map(([table, input], i) => {
     const spec = specOf(input);
@@ -30,8 +31,11 @@ export async function packProject(state, inputs, baseFiles) {
     };
   });
   const files = items.map(({ files, ...item }) => ({ ...item, files: files.map(({ blob, ...f }) => f) }));
-  await zip.add("project.json", new TextReader(JSON.stringify({ format: "rumb", version: 2, state, files })));
+  const rasters = [...rasterFiles].map(([id, file], i) => ({ id, name: file.name, path: "rasters/" + i, size: file.size, blob: file }));
+  const manifest = { format: "rumb", version: 2, state, files, ...(rasters.length && { rasters: rasters.map(({ blob, ...r }) => r) }) };
+  await zip.add("project.json", new TextReader(JSON.stringify(manifest)));
   for (const item of items) for (const f of item.files) await zip.add(f.path, new BlobReader(f.blob));
+  for (const r of rasters) await zip.add(r.path, new BlobReader(r.blob));
   for (const [name, blob] of Object.entries(baseFiles)) await zip.add("base/" + name, new BlobReader(blob));
   return zip.close();
 }
@@ -88,6 +92,14 @@ export async function unpackProject(file, reference) {
       const spec = specOf(files.find((x) => x.name === f.main));
       inputs.set(f.table, { ...spec, files, main: f.main, ...(f.choices && { choices: normalizeChoices(f.choices) }) });
     }
+    const rasterFiles = new Map();
+    for (const r of Array.isArray(m.rasters) ? m.rasters : []) {
+      if (typeof r.id !== "string" || !/^raster-[a-z0-9]+$/.test(r.id) || typeof r.name !== "string" || /[\\/]/.test(r.name))
+        throw new Error("Project contains an invalid raster.");
+      const blob = await read(r.path, new BlobWriter());
+      if (blob.size !== r.size) throw new Error("Raster file size mismatch for " + r.name);
+      rasterFiles.set(r.id, new File([blob], r.name, { type: "image/tiff" }));
+    }
     const base = {};
     for (const name of reference.required)
       base[name] = await read("base/" + name, new BlobWriter());
@@ -96,7 +108,7 @@ export async function unpackProject(file, reference) {
     for (const name of optional)
       if (entries.has("base/" + name))
         base[name] = await read("base/" + name, new BlobWriter());
-    return { state: m.state, inputs, base };
+    return { state: m.state, inputs, base, rasterFiles };
   } finally {
     await zip.close();
   }

@@ -37,7 +37,7 @@ const collection = (features) => ({ type: "FeatureCollection", features });
  *     setCompare, select, visibleIds, camera, graticule, retheme }
  * `layer` in onSelect is a rumb layer id, or "cmp" while Compare is showing.
  */
-export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLasso = () => {}, onPointer = () => {} }) {
+export function initMap({ region, regionPath, onSelect, onPoint = () => false, onBox = () => {}, onLasso = () => {}, onPointer = () => {} }) {
   workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
   maplibregl.setWorkerUrl(workerUrl);
   const map = new maplibregl.Map({
@@ -95,6 +95,7 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLass
   let order = [];
   let comparing = false;
   let popupNow = null;
+  let terrainKey = "";
   let orderKey = "",
     roadsAt = "above";
   const cmpById = new Map();
@@ -211,6 +212,8 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLass
       seen.add(layer);
       found.push({ layer, id: pickedId(f) });
     }
+    // A click the app reads itself (pixel values of rasters) opens no feature.
+    if (mode === "identify" && onPoint({ lngLat: e.lngLat, found })) return;
     if (found.length)
       onSelect({ ...found[0], hits: found, lngLat: e.lngLat, additive: e.originalEvent?.shiftKey || selecting() });
   });
@@ -448,6 +451,29 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLass
     has: (id) => layers.has(id),
     /** The raster source a layer was added with (null for other layers). */
     rasterOf: (id) => layers.get(id)?.raster || null,
+    /**
+     * Lifts the map on an elevation raster ({ id, source, exaggeration }), or
+     * lays it flat again with null. One terrain at a time.
+     */
+    setTerrain(terrain) {
+      const key = terrain ? terrain.id + "|" + terrain.source.tiles[0] + "|" + terrain.exaggeration : "";
+      if (key === terrainKey) return;
+      terrainKey = key;
+      map.setTerrain(null);
+      for (const id of Object.keys(map.getStyle().sources)) if (id.startsWith("dem-")) map.removeSource(id);
+      if (!terrain) return;
+      map.addSource("dem-" + terrain.id, terrain.source);
+      map.setTerrain({ source: "dem-" + terrain.id, exaggeration: terrain.exaggeration });
+    },
+    /** The raster lifting the map, or null. */
+    terrain: () => map.getTerrain()?.source?.replace(/^dem-/, "") || null,
+    /** Points a raster layer at new tiles (a GeoTIFF whose look changed). */
+    setRasterTiles(id, raster) {
+      const l = layers.get(id);
+      if (!l?.raster) return;
+      l.raster = raster;
+      map.getSource(sourceId(id))?.setTiles(raster.tiles);
+    },
     /**
      * Features must carry properties.__rumb_id and __rumb_color. A tile layer
      * takes them as feature-state (color, out, unreliable), replacing every

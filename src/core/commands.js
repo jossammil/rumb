@@ -30,7 +30,12 @@ export const TOOL_COMMANDS = [
   ["delaunay", "Delaunay triangulation…", "Delaunay triangles between points"],
   ["geometry-fields", "Add geometry fields…", "Add area, length or coordinate fields"],
   ["field-calculator", "Field calculator…", "Field calculator: a new or recomputed field from an expression"],
-].map(([id, short, label]) => ({ id: "tool:" + id, label: label + "…", short, group: "Vector" }));
+].map(([id, short, label]) => ({ id: "tool:" + id, label: label + "…", short, group: "Vector" })).concat(
+  [
+    ["zonal-stats", "Zonal statistics…", "Zonal statistics: a raster band summarized in each area"],
+    ["sample-raster", "Sample raster values…", "Sample raster values at points"],
+  ].map(([id, short, label]) => ({ id: "tool:" + id, label: label + "…", short, group: "Raster" })),
+);
 
 /** { id, label, short?, group } in palette order; `short` names it in menus. Handlers are bound in main.js. */
 export const COMMANDS = [
@@ -58,6 +63,8 @@ export const COMMANDS = [
   { id: "add-layer", label: "Add a layer from the library…", group: "Map" },
   { id: "browser", label: "Show the Browser (library and web services)", short: "Browser panel", group: "Web" },
   { id: "add-service", label: "Add a web service (ArcGIS, WMS, WMTS, OGC API, XYZ)…", short: "Add a web service…", group: "Web" },
+  { id: "add-raster", label: "Add a raster from a GeoTIFF file…", short: "Add a GeoTIFF file…", group: "Raster" },
+  { id: "add-raster-url", label: "Add a cloud-optimized GeoTIFF from its URL…", short: "Add a GeoTIFF from a URL…", group: "Raster" },
   { id: "new-layer", label: "New editable layer (points, lines or areas)…", short: "New layer…", group: "Editing" },
   { id: "editable-copy", label: "Make an editable copy of the current layer", short: "Make an editable copy", group: "Editing" },
   { id: "layer-down", label: "Make the layer below current", group: "Map" },
@@ -228,7 +235,7 @@ export const MENUS = [
       "filter-clear",
     ],
   },
-  { id: "raster", label: "Raster", items: [] },
+  { id: "raster", label: "Raster", items: ["add-raster", "add-raster-url", "-", "style", "-", "tool:zonal-stats", "tool:sample-raster"] },
   {
     id: "analysis",
     label: "Analysis",

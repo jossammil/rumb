@@ -28,6 +28,7 @@ import { methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
 import { acsReliability, UNSTABLE_EVENTS } from "../stats/rates.js";
 import { $, h, options } from "../ui/dom.js";
+import { rasterLegend } from "../raster/layers.js";
 
 export function createStyle(app) {
   let items = [],
@@ -337,6 +338,18 @@ export function createStyle(app) {
         legends.set(e.id, { colors: [], title: null, items: (l.web.legend || []).map((x) => ({ src: x.src, text: x.label })) });
         continue;
       }
+      // A GeoTIFF: its ramp and the values at its ends.
+      if (l.raster) {
+        const lg = rasterLegend(l.raster, l.name);
+        const mode = l.raster.style.mode;
+        const colors = mode === "single" ? lg.items.map((x) => x.color) : mode === "rgb" ? ["#d55e00", "#009e73", "#0072b2"] : ["#222222", "#eeeeee"];
+        legends.set(e.id, {
+          colors,
+          title: null,
+          items: lg.extents ? [{ color: colors[0], text: number(lg.extents[0]) }, { color: colors.at(-1), text: number(lg.extents[1]) }] : [],
+        });
+        continue;
+      }
       // A layer being edited draws from the edit session.
       const drawn = colorize(app.editing?.shown(l) || l, viewOf(l));
       lastDrawn.set(e.id, drawn.annotated);
@@ -400,6 +413,10 @@ export function createStyle(app) {
     if (l.web?.raster) {
       items = [];
       renderLegend(legend, { kind: "categories", title: l.name, items, note: "Drawn by " + (l.web.raster.attribution || l.source), action });
+    } else if (l.raster) {
+      const lg = rasterLegend(l.raster, l.name);
+      items = lg.items;
+      renderLegend(legend, { ...lg, action });
     } else if (focusLook?.render === "hexbin") {
       const lg = focusLook.legend;
       lookTitle = "Points per hexagon (" + number(lg.miles, 1) + " mi)";

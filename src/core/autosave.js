@@ -5,7 +5,7 @@
 // states: undoing applies the state before the change, as opening a project
 // does. The project in use reopens on the next visit to the region.
 import { specOf } from "../data/formats.js";
-import { digest, openProjects } from "../data/idb.js";
+import { digest, openProjects, sampleDigest } from "../data/idb.js";
 import {
   changedKeys,
   copyName,
@@ -22,6 +22,8 @@ import { normalizeState } from "./state.js";
 
 const SAVE_DELAY = 1000,
   STEP_DELAY = 400;
+// Files larger than this are keyed by samples of their bytes (idb.sampleDigest).
+const BIG_FILE = 64 * 2 ** 20;
 const NO_FEATURES = Object.freeze({ type: "FeatureCollection", features: Object.freeze([]) });
 
 /** A state to keep: its layers' features by reference, everything else copied. */
@@ -59,7 +61,8 @@ export async function startAutosave(app, { fresh = false } = {}) {
     if (key && stored.has(key)) return { key };
     const blob = make();
     if (!key) {
-      key = await digest(new Uint8Array(await blob.arrayBuffer()));
+      // Big files (rasters) are keyed by samples, not read whole.
+      key = blob.size > BIG_FILE ? await sampleDigest(blob) : await digest(new Uint8Array(await blob.arrayBuffer()));
       keys.set(value, key);
     }
     return { key, blob };
@@ -88,10 +91,18 @@ export async function startAutosave(app, { fresh = false } = {}) {
       }
       inputs.push({ table, main: spec.main, reader: spec.reader, label: spec.label, ...(spec.choices && { choices: spec.choices }), files });
     }
+    // GeoTIFF files, for the raster layers the project has.
+    const rasters = [];
+    for (const [id, file] of app.rasterFiles || []) {
+      if (!state.layers.some((l) => l.id === id)) continue;
+      const b = await blobFor(file, () => file);
+      blobs.push(b);
+      rasters.push({ id, name: file.name, size: file.size, type: file.type, key: b.key });
+    }
     const { result, ...rest } = state;
-    const head = { state: { ...rest, result, layers }, camera: app.atlas.camera(), inputs };
+    const head = { state: { ...rest, result, layers }, camera: app.atlas.camera(), inputs, ...(rasters.length && { rasters }) };
     const kept = Object.fromEntries(Object.entries(head.state).filter(([k]) => !PASSING_KEYS.has(k)));
-    return { head, blobs, fingerprint: await digest(stableJSON({ state: kept, inputs })) };
+    return { head, blobs, fingerprint: await digest(stableJSON({ state: kept, inputs, rasters })) };
   }
 
   /** A head back as { state, inputs } for files.openProject. */
@@ -110,7 +121,9 @@ export async function startAutosave(app, { fresh = false } = {}) {
       const { table, main, reader, label, choices } = input;
       inputs.set(table, { ...specOf(files.find((f) => f.name === main)), main, reader, label, ...(choices && { choices }), files });
     }
-    return { state: { ...head.state, layers, camera: head.camera }, inputs };
+    const rasterFiles = new Map();
+    for (const r of head.rasters || []) rasterFiles.set(r.id, new File([await blob(r.key)], r.name, { type: r.type || "image/tiff" }));
+    return { state: { ...head.state, layers, camera: head.camera }, inputs, rasterFiles };
   }
 
   // What was last saved: the version kept before a structural change is it.

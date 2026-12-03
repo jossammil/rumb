@@ -12,6 +12,7 @@ export const GROUPS = [
   "Vector selection and joins",
   "Vector creation",
   "Vector table",
+  "Raster analysis",
   "Spatial statistics",
   "Rates, density and access",
   "Filters",
@@ -340,6 +341,42 @@ const VECTOR_TOOLS = [
 ];
 
 /** rumb's own tools, opened from the toolbox. */
+// Raster tools run in the raster worker (raster/worker.js), not DuckDB: `raster`
+// names which, and tools/run.js adds the results to the zones or points.
+const rasterInput = { name: "raster", kind: "raster", label: "Raster layer" };
+const RASTER_TOOLS = [
+  {
+    id: "zonal-stats",
+    label: "Zonal statistics",
+    group: "Raster analysis",
+    help: "For each area, the count, sum, mean, minimum, maximum and standard deviation of a raster band over the cells whose centres fall inside it (nodata cells left out).",
+    inputs: [
+      rasterInput,
+      anyLayer("layer", "Zones", ["polygon"]),
+      { name: "band", kind: "number", label: "Band", default: 1, min: 1, step: 1 },
+      { name: "prefix", kind: "text", label: "Field name prefix", default: "z_", optional: true },
+    ],
+    name: (p) => p.layer.name + " · " + p.raster.name + " statistics",
+    raster: "zonal",
+  },
+  {
+    id: "sample-raster",
+    label: "Sample raster values at points",
+    group: "Raster analysis",
+    help: "Adds each band's value at every point (the cell the point falls in; empty off the raster or at nodata).",
+    inputs: [rasterInput, anyLayer("layer", "Points", ["point"]), { name: "prefix", kind: "text", label: "Field name prefix", default: "", optional: true }],
+    name: (p) => p.layer.name + " · " + p.raster.name + " values",
+    raster: "sample",
+  },
+];
+
+/** The fields a raster tool adds: zonal statistics, or one per band when sampling. */
+export function rasterFields(tool, prefix, bands) {
+  prefix = String(prefix || "");
+  if (tool.raster === "zonal") return ["count", "sum", "mean", "min", "max", "std"].map((k) => prefix + k);
+  return Array.from({ length: bands }, (_, i) => prefix + (bands === 1 ? "value" : "band_" + (i + 1)));
+}
+
 const OWN_TOOLS = [
   ...Object.values(METHODS).map((m) => ({
     id: "method-" + m.id,
@@ -360,7 +397,7 @@ const OWN_TOOLS = [
   { id: "import", label: "Import data files", group: "Import and export", help: "Adds files from this device as tables and layers.", command: "import" },
 ];
 
-export const TOOLS = [...VECTOR_TOOLS, ...OWN_TOOLS];
+export const TOOLS = [...VECTOR_TOOLS, ...RASTER_TOOLS, ...OWN_TOOLS];
 export const toolById = (id) => TOOLS.find((t) => t.id === id) || null;
 
 /** A selection after a select tool found `found`: new, add, remove or within. */
@@ -412,6 +449,12 @@ export function resolveParams(tool, values, find) {
         out[i.name] = { ...l, selected: !!v?.selected };
         break;
       }
+      case "raster": {
+        const l = v && find(v, "raster");
+        if (!l) throw missing();
+        out[i.name] = l;
+        break;
+      }
       case "layers": {
         const list = (Array.isArray(v) ? v : []).map((id) => find(id)).filter(Boolean);
         out[i.name] = list;
@@ -457,6 +500,7 @@ export function describeRun(tool, values, nameOf) {
   for (const i of activeInputs(tool, values)) {
     const v = values[i.name];
     if (i.kind === "layer" || i.kind === "table") parts.push((nameOf(v?.id ?? v) || "?") + (v?.selected ? " (selected)" : ""));
+    else if (i.kind === "raster") parts.push(nameOf(v) || "?");
     else if (i.kind === "layers") parts.push((v || []).map(nameOf).join(" + "));
     else if (i.kind === "distance") parts.push(v.value + " " + v.unit);
     else if (i.kind === "boolean") v && parts.push(i.label.toLowerCase());

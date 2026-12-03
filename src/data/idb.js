@@ -27,10 +27,29 @@ export async function digest(data) {
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** The blob keys a head names: its imported files and its layers' features. */
+/**
+ * A key for a large file without reading all of it: SHA-256 of its name,
+ * size and date with its first and last megabyte. Rasters of a gigabyte or
+ * more are kept this way.
+ */
+export async function sampleDigest(file) {
+  const MB = 1 << 20;
+  const parts = [new TextEncoder().encode([file.name, file.size, file.lastModified].join("|")), new Uint8Array(await file.slice(0, MB).arrayBuffer())];
+  if (file.size > MB) parts.push(new Uint8Array(await file.slice(Math.max(MB, file.size - MB)).arrayBuffer()));
+  const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    bytes.set(p, at);
+    at += p.length;
+  }
+  return "s" + (await digest(bytes));
+}
+
+/** The blob keys a head names: its imported files, its rasters and its layers' features. */
 export function headKeys(head) {
   const keys = [];
   for (const input of head?.inputs || []) for (const f of input.files || []) keys.push(f.key);
+  for (const r of head?.rasters || []) keys.push(r.key);
   for (const l of head?.state?.layers || []) if (l.collection?.blob) keys.push(l.collection.blob);
   return keys;
 }
