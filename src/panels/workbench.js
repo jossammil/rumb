@@ -2,6 +2,7 @@
 // checker, the SQL editor, and adding a query result to the map.
 import { number } from "../catalog/format.js";
 import { featureId } from "../core/features.js";
+import { isMeasureField, specLabel } from "../data/formats.js";
 import { ident } from "../data/sql.js";
 import { filterSQL } from "../geo/filter-sql.js";
 import { $, fill, h, icon, options, saveBlob } from "../ui/dom.js";
@@ -61,7 +62,7 @@ export function createWorkbench(app) {
   const tableTitle = (t) =>
     t === ref.id
       ? app.catalog.region.name + " " + (ref.nouns || "features")
-      : attributeTables().find((x) => x.name === t)?.title || app.ws.inputs.get(t)?.name || t;
+      : attributeTables().find((x) => x.name === t)?.title || (app.ws.inputs.has(t) ? specLabel(app.ws.inputs.get(t)) : t);
   const idText = () => app.catalog.region.name + " " + noun + " " + ref.idField;
 
   function showTables() {
@@ -102,10 +103,21 @@ export function createWorkbench(app) {
       opts.referenceJoined && hasGeom
         ? "SELECT * EXCLUDE (geometry) FROM (" + sql.replace(/;+\s*$/, "") + ") AS joined"
         : sql;
-    const { collection, truncated } = await engine.mapQuery(query);
+    let { collection, truncated } = await engine.mapQuery(query);
+    // Too much geometry: simplify it for display, a step at a time (about
+    // 50 m, 250 m, then 1 km). SQL, exports and the table keep the full shapes.
+    let simplified = 0;
+    for (const tolerance of [0.0005, 0.0025, 0.01]) {
+      if (truncated !== "bytes") break;
+      app.status("Simplifying the shapes for display…", "running");
+      ({ collection, truncated } = await engine.mapQuery(query, { simplify: tolerance }));
+      simplified = tolerance;
+    }
     if (truncated)
       throw new Error(
-        "This result exceeds the map preview budget. Filter or aggregate it in SQL, then add the complete result to the map.",
+        truncated === "rows"
+          ? "The map shows up to 50,000 features. Filter or aggregate this in SQL, then add the result to the map."
+          : "These shapes are too detailed for the map, even simplified. Filter them in SQL, then add the result to the map.",
       );
     if (!collection.features.length) throw new Error("There are no matching geometries to map.");
     if (onReference) {
@@ -129,14 +141,21 @@ export function createWorkbench(app) {
       collection,
       reference: onReference,
       referenceFields: !!opts.referenceJoined,
+      ...(simplified && { simplified }),
     };
     const fields = app.fieldList(layer);
-    layer.preferredMeasure =
-      (opts.preferred || []).find((f) => fields.includes(f)) ||
-      fields.find((f) => !Object.hasOwn(ref.fields || {}, f)) ||
-      fields[0] ||
-      "";
+    // An imported file starts in one color unless a field is worth coloring by.
+    if (opts.source) {
+      layer.source = opts.source;
+      layer.preferredMeasure = fields.find(isMeasureField) || "";
+    } else
+      layer.preferredMeasure =
+        (opts.preferred || []).find((f) => fields.includes(f)) ||
+        fields.find((f) => !Object.hasOwn(ref.fields || {}, f)) ||
+        fields[0] ||
+        "";
     app.addLayer(layer, sql);
+    if (simplified) app.notify(name + ": shapes simplified for display (about " + Math.round(simplified * 100000) + " m). SQL and exports use the full shapes.");
   }
 
   function sqlView() {
@@ -348,5 +367,6 @@ export function createWorkbench(app) {
       selected = ref.id;
       lastPreview = null;
     },
+    mapSQL,
   };
 }

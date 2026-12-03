@@ -5,6 +5,7 @@
 import { number, plural } from "../catalog/format.js";
 import { QUALITATIVE } from "../map/classify.js";
 import { normalizeFieldConfig } from "../core/fields.js";
+import { specLabel } from "../data/formats.js";
 import { mapColors } from "../map/basemap-style.js";
 import { fillTemplate, LABEL_DEFAULTS, normalizeLabelStyle, templateFields } from "../map/labels.js";
 import { describeRule, normalizeRules, OPS } from "../map/rules.js";
@@ -396,13 +397,19 @@ export function createProperties(app) {
     const features = l.collection.features;
     const ext = extentOf(features);
     const meta = l.meta;
+    // A layer added by importing a file reads its table whole.
+    const table = /^SELECT \* FROM "((?:[^"]|"")+)"$/.exec(l.sql || "")?.[1]?.replaceAll('""', '"');
+    const input = table && app.ws.inputs.get(table);
+    const spec = input && (input.files ? input : { main: input.name, label: "" });
     const rows = [
       ["Name", l.name],
       [
         "Kind",
         meta?.tiled
           ? "Vector tiles (PMTiles), drawn from the tile file"
-          : l.sql
+          : spec
+            ? "Imported file" + (spec.label ? " (" + spec.label + ")" : "")
+            : l.sql
             ? "Query layer (SQL)"
             : l.generated
               ? "Generated surface"
@@ -415,7 +422,12 @@ export function createProperties(app) {
       ["Geometry", kind],
       ["Features", plural(features.length, "feature")],
       ["Fields", String(fieldsOf(l).length)],
+      spec && ["File", specLabel(input) + (spec.files?.length > 1 ? " and " + plural(spec.files.length - 1, "sidecar file") : "")],
+      spec && ["SQL table", table],
       ["CRS", "EPSG:4326 (WGS 84) data, drawn in EPSG:3857"],
+      spec?.choices?.crs && ["Source CRS", spec.choices.crs + ", reprojected on import"],
+      spec?.choices?.coords && ["Coordinates", spec.choices.coords.wkt ? "WKT in " + spec.choices.coords.wkt : spec.choices.coords.x + ", " + spec.choices.coords.y],
+      l.simplified && ["Display", "Shapes simplified for the map (about " + Math.round(l.simplified * 100000) + " m); SQL and exports use the full shapes"],
       ext && ["Extent", ext.map((v) => number(v, 4)).join(", ")],
       meta?.vintage && ["Vintage", String(meta.vintage)],
       (meta?.credit || (l.id === app.ref.id && app.ref.credit)) && ["Source", meta?.credit || app.ref.credit],

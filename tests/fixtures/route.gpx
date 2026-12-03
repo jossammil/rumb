@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="rumb fixtures" xmlns="http://www.topografix.com/GPX/1/1">
+<wpt lat="32.343120" lon="-88.746680"><name>186 Air Refueling Wing Fire and Emergency Services Flight</name></wpt>
+<wpt lat="32.859090" lon="-88.445560"><name>3 Mile Corner Volunteer Fire Department</name></wpt>
+<wpt lat="31.327400" lon="-90.116590"><name>4th District Volunteer Fire Department Station 1</name></wpt>
+<wpt lat="31.229150" lon="-90.116320"><name>4th District Volunteer Fire Department Station 2</name></wpt>
+<wpt lat="31.265930" lon="-90.041870"><name>4th District Volunteer Fire Department Station 3</name></wpt>
+<wpt lat="33.826120" lon="-88.552340"><name>Aberdeen Fire Department</name></wpt>
+<wpt lat="34.698430" lon="-89.810510"><name>ACI Fire Department</name></wpt>
+<wpt lat="33.308890" lon="-89.168570"><name>Ackerman Fire Department</name></wpt>
+<wpt lat="33.310450" lon="-89.171640"><name>Ackerman Volunteer Fire Department</name></wpt>
+<wpt lat="33.478470" lon="-88.921570"><name>Adaton - Self Creek Volunteer Fire Department</name></wpt>
+<wpt lat="30.818780" lon="-88.518580"><name>Agricola Volunteer Fire Department</name></wpt>
+<wpt lat="32.358930" lon="-88.468020"><name>Alamucha Volunteer Fire and Rescue Department</name></wpt>
+<wpt lat="34.179270" lon="-89.032780"><name>Algoma Volunteer Fire Department</name></wpt>
+<wpt lat="31.748230" lon="-90.658380"><name>Allen Community Volunteer Fire Department</name></wpt>
+<wpt lat="34.802850" lon="-89.809680"><name>Alphaba - Cockrum - Ingrams Mill Volunteer Fire Department Station 1</name></wpt>
+<wpt lat="34.791500" lon="-89.759770"><name>Alphaba - Cockrum - Ingrams Mill Volunteer Fire Department Station 2</name></wpt>
+<wpt lat="34.494530" lon="-88.797860"><name>Alpine Volunteer Fire Department</name></wpt>
+<wpt lat="34.667680" lon="-88.443100"><name>Altitude Volunteer Fire Department</name></wpt>
+<wpt lat="30.834560" lon="-89.753040"><name>Amackertown Volunteer Fire Department Station 1 Headquarters</name></wpt>
+<wpt lat="30.905020" lon="-89.725470"><name>Amackertown Volunteer Fire Department Station 2</name></wpt>
+<wpt lat="33.983790" lon="-88.489410"><name>Amory Fire and Rescue Department Station 1</name></wpt>
+<wpt lat="33.987870" lon="-88.498180"><name>Amory Fire and Rescue Department Station 2</name></wpt>
+<wpt lat="32.975090" lon="-90.830170"><name>Anguilla Volunteer Fire Department</name></wpt>
+<wpt lat="33.270830" lon="-90.878170"><name>Arcola Volunteer Fire Department</name></wpt>
+<wpt lat="34.659200" lon="-90.184990"><name>Arkabutla Fire Department</name></wpt>
+<trk><name>Station tour</name><trkseg>
+<trkpt lat="32.343120" lon="-88.746680"/>
+<trkpt lat="32.859090" lon="-88.445560"/>
+<trkpt lat="31.327400" lon="-90.116590"/>
+<trkpt lat="31.229150" lon="-90.116320"/>
+<trkpt lat="31.265930" lon="-90.041870"/>
+<trkpt lat="33.826120" lon="-88.552340"/>
+<trkpt lat="34.698430" lon="-89.810510"/>
+<trkpt lat="33.308890" lon="-89.168570"/>
+<trkpt lat="33.310450" lon="-89.171640"/>
+<trkpt lat="33.478470" lon="-88.921570"/>
+</trkseg></trk>
+</gpx>

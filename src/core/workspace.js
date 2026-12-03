@@ -60,7 +60,7 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
     const { openDatabase } = await import("../data/database.js");
     const engine = await openDatabase({ reference: await reference(files, geo) });
     try {
-      for (const [name, file] of imports) await engine.importFile(file, name);
+      for (const [name, input] of imports) await engine.importSource(input, name);
     } catch (error) {
       await engine.close();
       throw error;

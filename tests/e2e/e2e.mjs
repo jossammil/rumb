@@ -1157,6 +1157,103 @@ await check("points", async () => {
   expect((await page.inputValue("#measure")) === "point_count", "point count measure");
 });
 
+// Import fixtures (scripts/make-fixtures.R): Mississippi counties and fire stations.
+const fixture = (name) => path.join(import.meta.dirname, "../fixtures", name);
+// Every coordinate of a layer, checked to lie in Mississippi.
+const inMississippi = (p, name) =>
+  p.evaluate((name) => {
+    const l = window.rumb.state.stack.map((e) => window.rumb.app.layerById(e.id)).find((x) => x.name === name);
+    const out = [];
+    const walk = (c) => (typeof c[0] === "number" ? out.push(c) : c.forEach(walk));
+    for (const f of l?.collection.features || []) walk(f.geometry.coordinates);
+    return out.length > 0 && out.every(([x, y]) => x > -92 && x < -88 && y > 30 && y < 35.1);
+  }, name);
+
+let importedProject = null;
+await check("import-formats", async () => {
+  const p = await openPage();
+  const layers = () =>
+    p.evaluate(() =>
+      window.rumb.state.stack.map((e) => {
+        const l = window.rumb.app.layerById(e.id);
+        return l.name + ":" + l.collection.features.length + ":" + (l.source || "");
+      }),
+    );
+  // A GeoPackage with two layers: both are offered, ticked, and imported.
+  await p.setInputFiles("#file-picker", fixture("ms.gpkg"));
+  await p.locator("#import-layers").waitFor();
+  expect((await p.locator("#import-layers input:checked").count()) === 2, "GeoPackage layers offered");
+  await p.click("#import-layers-go");
+  await waitText("#toast", "Imported 2 tables, 2 on the map", p);
+  // Five files at once: a zipped Shapefile, a KMZ, a GPX (its empty layers
+  // are not offered), an Excel workbook and FlatGeobuf.
+  await p.setInputFiles("#file-picker", ["counties_shp.zip", "stations.kmz", "route.gpx", "stations.xlsx", "counties.fgb"].map(fixture));
+  await p.locator("#import-layers").waitFor();
+  const offered = await p.locator("#import-layers li").allTextContents();
+  expect(offered.length === 3 && /^waypoints/.test(offered[0]) && /^track_points/.test(offered[2]), "GPX layers " + offered);
+  await p.uncheck("#import-layer-2");
+  await p.click("#import-layers-go");
+  await waitText("#toast", "Imported 6 tables, 6 on the map", p);
+  const got = await layers();
+  for (const want of ["counties:12:GeoPackage", "stations:25:GeoPackage", "counties:12:Shapefile", "stations:25:KML", "waypoints:25:GPX", "tracks:1:GPX", "stations:25:Excel workbook", "counties:12:FlatGeobuf"])
+    expect(got.includes(want), "missing " + want + " in " + got);
+  // Mississippi TM (the GeoPackage) and State Plane feet (the Shapefile) both land in Mississippi.
+  expect((await inMississippi(p, "counties")) && (await inMississippi(p, "stations")), "reprojected layers off the map");
+  // Points without a field worth coloring by start in one color.
+  await p.click('[data-layer]:has-text("waypoints")');
+  expect((await p.inputValue("#measure")) === "", "waypoints colored by " + (await p.inputValue("#measure")));
+  // Source says where a layer came from.
+  const shp = await p.evaluate(() => window.rumb.state.stack.find((e) => window.rumb.app.layerById(e.id).source === "Shapefile").id);
+  await p.click(`[data-layer="${shp}"]`);
+  await p.evaluate(() => window.rumb.reveal("#source-info"));
+  await waitText("#source-info", /counties\.shp and \d sidecar files/, p);
+  await waitText("#source-info", "Imported file (Shapefile)", p);
+  // Imports travel in a project with their sidecars and choices.
+  importedProject = await download("#save-project", p);
+  await p.context().close();
+});
+
+await check("import-restore", async () => {
+  if (!importedProject) return "skip";
+  const p = await openPage();
+  await restore(p, importedProject, "imports.rumb");
+  const n = await p.evaluate(() => window.rumb.state.stack.length);
+  expect(n === 9, n + " layers after restore");
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT (SELECT count(*) FROM ms_stations) + (SELECT count(*) FROM counties) * 100 + (SELECT count(*) FROM route_tracks) * 10000 AS n");
+  await p.click("#run-query");
+  await waitText("#query-grid", "11225", p);
+  await p.context().close();
+});
+
+await check("import-crs-prompt", async () => {
+  const p = await openPage();
+  // A Shapefile without its .prj: rumb asks, and checks the answer.
+  await p.setInputFiles("#file-picker", ["noprj.shp", "noprj.shx", "noprj.dbf"].map(fixture));
+  await p.locator("#crs-search").waitFor();
+  await p.fill("#crs-search", "4326");
+  await p.keyboard.press("Enter");
+  await waitText("#crs-error", "land off the map", p);
+  await p.fill("#crs-search", "mississippi east");
+  await p.click('[data-crs="EPSG:2254"]');
+  await waitText("#map-title", "noprj", p);
+  expect(await inMississippi(p, "noprj"), "noprj not in Mississippi");
+  // Projected x and y in a CSV.
+  await p.setInputFiles("#file-picker", fixture("stations_xy.csv"));
+  await waitText(".import-crs", "not longitude and latitude", p);
+  await p.fill("#crs-search", "3814");
+  await p.keyboard.press("Enter");
+  await waitText("#map-title", "stations_xy", p);
+  expect(await inMississippi(p, "stations_xy"), "stations_xy not in Mississippi");
+  await p.evaluate(() => window.rumb.reveal("#source-info"));
+  await waitText("#source-info", "EPSG:3814, reprojected on import", p);
+  // A Shapefile alone names the files it needs.
+  await p.setInputFiles("#file-picker", fixture("noprj.shp"));
+  await waitText("#toast", "noprj.shp needs noprj.shx and noprj.dbf", p);
+  await shot("import-crs", p);
+  await p.context().close();
+});
+
 await check("mobile", async () => {
   const p = await openPage({ width: 390, height: 844 });
   // One panel at a time, picked along the foot.
@@ -2164,7 +2261,7 @@ await check("compare-districts", async () => {
     mimeType: "application/geo+json",
     buffer: Buffer.from(JSON.stringify(districts)),
   });
-  await p.click("#map-source");
+  // A file with geometry goes on the map as it is imported.
   await waitText("#map-title", "districts", p);
   await openPanel(p, "compare");
   await chooseSettings(p, ["need", "reach", "capacity"], [40, 35, 25], ["higher", "lower", "higher"]);

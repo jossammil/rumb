@@ -6,6 +6,7 @@ import {
   DuckDBDataProtocol,
   LogLevel,
 } from "@duckdb/duckdb-wasm";
+import { baseName, detectXY, layerTableName, MissingCRS, specOf, stemOf } from "./formats.js";
 import { ident, sqlString } from "./sql.js";
 
 const appURL = (path) => new URL(path, document.baseURI).href;
@@ -15,16 +16,6 @@ const keyNames =
   /^(geo_?id(?:fq)?|geoid\d{2}|statefp|countyfp|tractce|fips|zip(?:code)?|zcta5ce\d{2})$/i;
 const geometryLimit = 32 * 1024 * 1024;
 
-function tableName(fileName) {
-  const simple =
-    fileName
-      .replace(/\.[^.]+$/, "")
-      .toLowerCase()
-      .normalize("NFKD")
-      .replace(/[^a-z0-9_]+/g, "_")
-      .replace(/^_+|_+$/g, "") || "layer";
-  return /^[a-z_]/.test(simple) ? simple : "layer_" + simple;
-}
 function safeLimit(value, max) {
   if (!Number.isInteger(value) || value < 1 || value > max)
     throw new Error("The result limit must be between 1 and " + max + ".");
@@ -158,100 +149,164 @@ export async function openDatabase({ reference }) {
     }
     return { column, sourceCRS };
   }
-  async function reader(file, suffix) {
-    const path = sqlString(file);
-    if (suffix === "csv") {
-      let read = "read_csv(" + path + ", header=true, sample_size=20480";
-      const columns = await describe(
-        "SELECT * FROM " + read + ", all_varchar=true)",
-      );
-      const ids = columns.filter((c) => keyNames.test(c.name));
-      if (ids.length)
-        read +=
-          ", types={" +
-          ids.map((c) => sqlString(c.name) + ": 'VARCHAR'").join(", ") +
-          "}";
-      return { from: read + ")" };
+  const crsOf = (crs) =>
+    crs?.auth_name && crs?.auth_code ? crs.auth_name + ":" + crs.auth_code : crs?.wkt || null;
+  let excel = null;
+  const loadExcel = () => (excel ||= conn.query("LOAD excel").catch((e) => {
+    excel = null;
+    throw e;
+  }));
+
+  /** Registers a dataset's files together in a folder of their own. */
+  async function register(spec) {
+    const dir = "source_" + ++nextFile;
+    const paths = [];
+    try {
+      for (const file of spec.files) {
+        const path = dir + "/" + baseName(file.name);
+        await engine.registerFileHandle(path, file, DuckDBDataProtocol.BROWSER_FILEREADER, true);
+        paths.push(path);
+      }
+    } catch (error) {
+      for (const p of paths) await engine.dropFile(p).catch(() => {});
+      throw error;
     }
-    if (suffix === "parquet" || suffix === "geoparquet") {
-      return {
-        from: "read_parquet(" + path + ")",
-        spatial: await parquetInfo(file),
-      };
-    }
-    if (suffix === "geojson" || suffix === "json") {
-      const [{ layers }] = await execute(
-        "SELECT layers FROM ST_Read_Meta(" + path + ")",
-      );
-      const field = layers?.[0]?.geometry_fields?.[0];
-      if (!field)
-        throw new Error(
-          "Choose a GeoJSON feature collection with a geometry field.",
-        );
-      const crs = field.crs;
-      const sourceCRS =
-        crs?.auth_name && crs?.auth_code
-          ? crs.auth_name + ":" + crs.auth_code
-          : crs?.wkt || "OGC:CRS84";
-      return {
-        from: "ST_Read(" + path + ")",
-        spatial: { column: field.name || "geom", sourceCRS },
-      };
-    }
-    throw new Error("Choose a CSV, Parquet, GeoParquet, or GeoJSON file.");
+    return { paths, main: dir + "/" + baseName(spec.main) };
+  }
+  const unregister = async ({ paths }) => {
+    for (const p of paths) await engine.dropFile(p).catch(() => {});
+  };
+
+  /** A GDAL dataset's layers: [{ name, count, geometry, column, crs }]. */
+  async function gdalLayers(path) {
+    const [row] = await execute(
+      "SELECT driver_short_name AS driver, layers FROM ST_Read_Meta(" + sqlString(path) + ")",
+    );
+    if (!row?.layers?.length)
+      throw new Error("rumb could not read " + baseName(path) + ". The file may be damaged, or in a form the browser cannot read.");
+    return {
+      driver: row.driver,
+      layers: row.layers.map((l) => {
+        const field = l.geometry_fields?.[0];
+        return {
+          name: l.name,
+          count: Number.isFinite(l.feature_count) && l.feature_count >= 0 ? l.feature_count : null,
+          geometry: field?.type || null,
+          column: field ? field.name || "geom" : null,
+          crs: field ? crsOf(field.crs) : null,
+        };
+      }),
+    };
   }
 
-  async function addFile(file, name, suffix) {
-    if (sources.has(name))
-      throw new Error("A layer named " + name + " already exists.");
-    const path = "source_" + ++nextFile + "." + suffix;
-    await engine.registerFileHandle(
-      path,
-      file,
-      DuckDBDataProtocol.BROWSER_FILEREADER,
-      true,
-    );
+  /** The table expression of a delimited text file or a workbook. */
+  async function tableReader(path, reader) {
+    if (reader === "xlsx") {
+      await loadExcel();
+      return "read_xlsx(" + sqlString(path) + ", header=true)";
+    }
+    let read = "read_csv(" + sqlString(path) + ", header=true, sample_size=20480";
+    const columns = await describe("SELECT * FROM " + read + ", all_varchar=true)");
+    const ids = columns.filter((c) => keyNames.test(c.name));
+    if (ids.length) read += ", types={" + ids.map((c) => sqlString(c.name) + ": 'VARCHAR'").join(", ") + "}";
+    return read + ")";
+  }
+
+  // Coordinates from columns: a point from x and y, or geometry from WKT.
+  const coordsExpr = (coords) =>
+    coords.wkt
+      ? "TRY(ST_GeomFromText(" + ident(coords.wkt) + "))"
+      : "ST_Point(TRY_CAST(" + ident(coords.x) + " AS DOUBLE), TRY_CAST(" + ident(coords.y) + " AS DOUBLE))";
+
+  /**
+   * What a dataset holds, before it is imported: its GDAL layers (name, count,
+   * geometry type, CRS), or a table's columns, the coordinates it seems to
+   * have ({ x, y } or { wkt }) and their extent.
+   */
+  async function probe(input) {
+    const spec = specOf(input);
+    const reg = await register(spec);
     try {
-      const { from, spatial } = await reader(path, suffix);
+      if (spec.reader === "gdal") return { reader: "gdal", ...(await gdalLayers(reg.main)) };
+      if (spec.reader === "parquet") {
+        const spatial = await parquetInfo(reg.main);
+        return { reader: "parquet", layers: [{ name: stemOf(spec.main), geometry: spatial ? "Geometry" : null, crs: spatial?.sourceCRS || null }] };
+      }
+      const from = await tableReader(reg.main, spec.reader);
+      const columns = await describe("SELECT * FROM " + from);
+      const coords = detectXY(columns);
+      let extent = null;
+      if (coords) {
+        const g = coordsExpr(coords);
+        const [e] = await execute(
+          "SELECT min(ST_XMin(g)) AS minX, min(ST_YMin(g)) AS minY, max(ST_XMax(g)) AS maxX, max(ST_YMax(g)) AS maxY, count(g) AS n, count(*) AS total FROM (SELECT " +
+            g +
+            " AS g FROM " +
+            from +
+            ")",
+        );
+        if (e?.n) extent = e;
+      }
+      const [{ n }] = await execute("SELECT count(*) AS n FROM " + from);
+      return { reader: spec.reader, columns, coords: extent ? coords : null, extent, rows: n };
+    } finally {
+      await unregister(reg);
+    }
+  }
+
+  /**
+   * The SQL a dataset reads from, and where its geometry is:
+   * { from, spatial: { column | expr, sourceCRS } }.
+   */
+  async function readerFor(spec, main, { layer, crs, coords } = {}) {
+    if (spec.reader === "parquet") return { from: "read_parquet(" + sqlString(main) + ")", spatial: await parquetInfo(main) };
+    if (spec.reader === "gdal") {
+      const { layers } = await gdalLayers(main);
+      const chosen = layer == null ? layers[0] : layers.find((l) => l.name === layer);
+      if (!chosen) throw new Error(baseName(spec.main) + " has no layer named " + layer + ".");
+      const from = "ST_Read(" + sqlString(main) + (layers.length > 1 ? ", layer=" + sqlString(chosen.name) : "") + ")";
+      if (!chosen.geometry) return { from };
+      const sourceCRS = crs || chosen.crs;
+      if (!sourceCRS) throw new MissingCRS(baseName(spec.main));
+      return { from, spatial: { column: chosen.column, sourceCRS } };
+    }
+    const from = await tableReader(main, spec.reader);
+    if (!coords) return { from };
+    return {
+      from,
+      spatial: {
+        expr: coordsExpr(coords),
+        replace: coords.wkt || null,
+        sourceCRS: crs || "EPSG:4326",
+      },
+    };
+  }
+
+  async function addSource(input, name, choices = {}) {
+    if (sources.has(name)) throw new Error("A layer named " + name + " already exists.");
+    const spec = specOf(input);
+    const reg = await register(spec);
+    try {
+      const { from, spatial } = await readerFor(spec, reg.main, choices);
       const fields = await describe("SELECT * FROM " + from);
       let select = "SELECT * FROM " + from;
       if (spatial) {
-        const field =
-          fields.find((c) => c.name === spatial.column) ||
-          fields.find((c) => isGeo(c.type));
-        if (!field)
-          throw new Error(
-            "Could not find the primary geometry field in " + name + ".",
-          );
+        let expr, drop;
+        if (spatial.expr) {
+          expr = spatial.expr;
+          drop = spatial.replace;
+        } else {
+          const field = fields.find((c) => c.name === spatial.column) || fields.find((c) => isGeo(c.type));
+          if (!field) throw new Error("Could not find the primary geometry field in " + name + ".");
+          drop = field.name;
+          expr = field.type === "BLOB" || field.type === "WKB_BLOB" ? "ST_GeomFromWKB(" + ident(field.name) + ")" : ident(field.name);
+        }
         // Keep every attribute; a pre-existing ordinary column named geometry would be ambiguous.
-        if (
-          field.name !== "geometry" &&
-          fields.some((c) => c.name.toLowerCase() === "geometry")
-        ) {
-          throw new Error(
-            "Rename the non-spatial geometry attribute before import.",
-          );
-        }
-        const col = ident(field.name);
-        let expr =
-          field.type === "BLOB" || field.type === "WKB_BLOB"
-            ? "ST_GeomFromWKB(" + col + ")"
-            : col;
-        if (!/^(EPSG:4326|OGC:CRS84|OGC:CRS84H)$/i.test(spatial.sourceCRS)) {
-          expr =
-            "ST_Transform(" +
-            expr +
-            ", " +
-            sqlString(spatial.sourceCRS) +
-            ", 'EPSG:4326', always_xy:=true)";
-        }
-        select =
-          "SELECT * EXCLUDE (" +
-          col +
-          "), " +
-          expr +
-          " AS geometry FROM " +
-          from;
+        if (drop !== "geometry" && fields.some((c) => c.name.toLowerCase() === "geometry"))
+          throw new Error("Rename the non-spatial geometry attribute before import.");
+        if (!/^(EPSG:4326|OGC:CRS84|OGC:CRS84H)$/i.test(spatial.sourceCRS))
+          expr = "ST_Transform(" + expr + ", " + sqlString(spatial.sourceCRS) + ", 'EPSG:4326', always_xy:=true)";
+        select = "SELECT * " + (drop ? "EXCLUDE (" + ident(drop) + ")" : "") + ", " + expr + " AS geometry FROM " + from;
       }
       await conn.query("CREATE TEMP VIEW " + ident(name) + " AS " + select);
       const columns = await describe("SELECT * FROM " + ident(name));
@@ -260,19 +315,13 @@ export async function openDatabase({ reference }) {
       // Validate the transform before registering the view. Unknown CRS errors then surface at import.
       if (geometry)
         await conn.query(
-          "SELECT ST_AsText(ST_Centroid(" +
-            ident(geometry) +
-            ")) FROM " +
-            ident(name) +
-            " WHERE " +
-            ident(geometry) +
-            " IS NOT NULL LIMIT 1",
+          "SELECT ST_AsText(ST_Centroid(" + ident(geometry) + ")) FROM " + ident(name) + " WHERE " + ident(geometry) + " IS NOT NULL LIMIT 1",
         );
-      sources.set(name, { path, columns, geometry, rows });
+      sources.set(name, { paths: reg.paths, columns, geometry, rows });
       return inspect(name);
     } catch (error) {
-      await conn.query("DROP VIEW IF EXISTS " + ident(name));
-      await engine.dropFile(path);
+      await conn.query("DROP VIEW IF EXISTS " + ident(name)).catch(() => {});
+      await unregister(reg);
       throw error;
     }
   }
@@ -291,19 +340,45 @@ export async function openDatabase({ reference }) {
       "read_csv(" + sqlString(path) + ", header=true, sample_size=-1, types={" + sqlString(idName) + ": 'VARCHAR'})";
     await conn.query("CREATE TEMP VIEW " + ident(name) + " AS SELECT * FROM " + from);
     const columns = await describe("SELECT * FROM " + ident(name));
-    sources.set(name, { path, columns, geometry: null, rows: data.ids.length });
+    sources.set(name, { paths: [path], columns, geometry: null, rows: data.ids.length });
     return inspect(name);
   }
-  async function importFile(file, preferredName) {
-    const base = tableName(file.name || "layer");
-    let name = preferredName || base;
-    if (preferredName && !/^[a-z_][a-z0-9_]*$/.test(preferredName))
-      throw new Error("Invalid saved SQL table name.");
-    if (!preferredName) {
-      let n = 2;
-      while (sources.has(name)) name = base + "_" + n++;
-    }
-    return addFile(file, name, file.name.split(".").pop().toLowerCase());
+  /** A free table name: the preferred one, or base, base_2, base_3… */
+  function freeName(base) {
+    let name = base,
+      n = 2;
+    while (sources.has(name)) name = base + "_" + n++;
+    return name;
+  }
+  /**
+   * Imports a dataset (an import spec, or one File) as a view. A saved
+   * project passes its table name; otherwise the name comes from the file
+   * (and the layer, for files that hold several).
+   */
+  async function importSource(input, preferredName, choices = {}) {
+    if (preferredName && !/^[a-z_][a-z0-9_]*$/.test(preferredName)) throw new Error("Invalid saved SQL table name.");
+    const spec = specOf(input);
+    const name = preferredName || freeName(layerTableName(spec.main, choices.layer, choices.many));
+    return addSource(spec, name, { ...spec.choices, ...choices });
+  }
+  const importFile = (file, preferredName) => importSource(file, preferredName);
+  /** Drops an imported table and its files. */
+  async function dropTable(name) {
+    const info = sources.get(name);
+    if (!info || name === refTable) return;
+    await conn.query("DROP VIEW IF EXISTS " + ident(name));
+    for (const p of info.paths) await engine.dropFile(p).catch(() => {});
+    sources.delete(name);
+  }
+  /** A table's geometry extent in longitude and latitude: { minX, minY, maxX, maxY }, or null. */
+  async function extentOf(name) {
+    const info = checkSource(name);
+    if (!info.geometry) return null;
+    const g = ident(info.geometry);
+    const [e] = await execute(
+      "SELECT min(ST_XMin(" + g + ")) AS minX, min(ST_YMin(" + g + ")) AS minY, max(ST_XMax(" + g + ")) AS maxX, max(ST_YMax(" + g + ")) AS maxY FROM " + ident(name),
+    );
+    return e && e.minX != null ? e : null;
   }
   async function query(input, { limit = 100 } = {}) {
     safeLimit(limit, 10000);
@@ -330,7 +405,12 @@ export async function openDatabase({ reference }) {
     const truncated = rows.length > limit;
     return { columns, rows: rows.slice(0, limit), truncated };
   }
-  async function mapQuery(input, { idColumn = idField, limit = 10000 } = {}) {
+  /**
+   * Streams a query's rows as GeoJSON features, up to `limit` rows and the
+   * geometry budget. `simplify` (degrees) simplifies geometry for display.
+   * `truncated` is false, "rows" or "bytes".
+   */
+  async function mapQuery(input, { idColumn = idField, limit = 50000, simplify = 0 } = {}) {
     safeLimit(limit, 50000);
     const sql = await selectStatement(input);
     const columns = await describe("SELECT * FROM (" + sql + ") AS described");
@@ -356,7 +436,7 @@ export async function openDatabase({ reference }) {
     const select = [...attrs];
     if (geom)
       select.push(
-        "ST_AsGeoJSON(" + ident(geom) + ")::VARCHAR AS " + ident(gname),
+        "ST_AsGeoJSON(" + (simplify > 0 ? "ST_SimplifyPreserveTopology(" + ident(geom) + ", " + Number(simplify) + ")" : ident(geom)) + ")::VARCHAR AS " + ident(gname),
       );
     const sub =
       "SELECT " +
@@ -380,7 +460,7 @@ export async function openDatabase({ reference }) {
         const raw = row[gname];
         bytes += raw?.length || 0;
         if (++seen > limit || bytes > geometryLimit) {
-          truncated = true;
+          truncated = seen > limit ? "rows" : "bytes";
           break;
         }
         if (geom) delete row[gname];
@@ -560,7 +640,7 @@ export async function openDatabase({ reference }) {
     await engine.terminate();
   }
   try {
-    await addFile(reference.file, refTable, "parquet");
+    await addSource({ files: [reference.file], main: reference.file.name, reader: "parquet" }, refTable);
     // A streaming result owns the connection until its last batch. Queue concurrent
     // UI calls so a new preview cannot overwrite an in-flight export or map stream.
     let queue = Promise.resolve();
@@ -574,6 +654,10 @@ export async function openDatabase({ reference }) {
     return {
       inspect: serial(inspect),
       importFile: serial(importFile),
+      importSource: serial(importSource),
+      probe: serial(probe),
+      dropTable: serial(dropTable),
+      extentOf: serial(extentOf),
       addTable: serial(addTable),
       query: serial(query),
       mapQuery: serial(mapQuery),

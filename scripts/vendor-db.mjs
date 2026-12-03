@@ -17,6 +17,8 @@ const sums = {
   parquet: "22765c8f7dc741cda2b571a66ac7bb355295d7d69a6c37e5315b265672984f55",
   spatial: "04b776946da64a15a7b14501790c75093e38f876acc46b2922f0daeb6aaa1d60",
   json: "b997276c8e15cc3ebdeda340d73d15dc1c4f4755ad281280451cb0a2f79302e9",
+  // read_xlsx for Excel imports, loaded only when one is imported.
+  excel: "b2262171df7c810b0cddb2c86e6bbc320526e2ccba1c1395320cccbd488ccc50",
 };
 const hash = (b) => createHash("sha256").update(b).digest("hex");
 const packageInfo = JSON.parse(

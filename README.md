@@ -388,7 +388,7 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 | Component | Licence | Used for |
 | --- | --- | --- |
 | [MapLibre GL JS](https://maplibre.org/) | BSD-3-Clause | The map |
-| [DuckDB-Wasm](https://github.com/duckdb/duckdb-wasm) and its parquet, json and spatial extensions | MIT | Spatial SQL in the browser |
+| [DuckDB-Wasm](https://github.com/duckdb/duckdb-wasm) and its parquet, json, spatial and excel extensions | MIT | Spatial SQL in the browser; Excel imports |
 | [Apache Arrow](https://arrow.apache.org/) and FlatBuffers | Apache-2.0 | DuckDB result tables |
 | [GeoDaLib](https://github.com/geodaai/geodalib) (`@geoda/lisa`) | MIT | Local Moran statistics |
 | R packages [spdep](https://r-spatial.github.io/spdep/), [smerc](https://cran.r-project.org/package=smerc) and R itself | GPL-2 or later | Reference values for the tests (not shipped; nothing is ported from them) |

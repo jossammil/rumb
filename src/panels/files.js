@@ -1,6 +1,5 @@
 // Files in and out: importing data, saving a .rumb project and opening one
 // (including Field Atlas .bgis projects from before the rename).
-import { plural } from "../catalog/format.js";
 import { normalizeState } from "../core/state.js";
 import { palettes } from "../map/classify.js";
 import { saveBlob } from "../ui/dom.js";
@@ -8,25 +7,8 @@ import { saveBlob } from "../ui/dom.js";
 export function createFiles(app) {
   async function importFiles(files) {
     if (!files?.length) return;
-    const engine = await app.ws.db();
-    let last,
-      errors = [];
-    for (const file of files) {
-      try {
-        app.status("Importing " + file.name + "…", "running");
-        const info = await engine.importFile(file);
-        app.ws.inputs.set(info.name, file);
-        last = info.name;
-      } catch (err) {
-        errors.push(file.name + " — " + err.message);
-      }
-    }
-    if (last) {
-      app.bench.select(last);
-      app.setView("data");
-    }
-    if (errors.length) throw new Error(errors.join("\n"));
-    app.notify("Imported " + plural(files.length, "file") + " on this device.");
+    const { importFiles: run } = await import("./imports.js");
+    return run(app, files);
   }
 
   async function saveProject() {

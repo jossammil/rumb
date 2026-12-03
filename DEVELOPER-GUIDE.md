@@ -671,7 +671,7 @@ least two weeks old.
 | esbuild | 0.28.2 | MIT | Bundling (dev) |
 | playwright | 1.65.1 | Apache-2.0 | Browser tests (dev) |
 
-DuckDB's extensions (parquet, json, spatial for DuckDB 1.4.3) are fetched by
+DuckDB's extensions (parquet, json, spatial and excel for DuckDB 1.4.3) are fetched by
 `scripts/vendor-db.mjs` and checked against SHA-256 pins.
 
 The GPU statistics use the browser's WebGPU directly, with no library: the

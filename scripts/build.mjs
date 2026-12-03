@@ -282,7 +282,7 @@ if (watch) {
       fontLicences.push(`---- ${name} ----\n` + (await readFile(`node_modules/${name}/LICENSE`, "utf8")));
   }
   notices.push(
-    "DuckDB parquet, json and spatial extensions (MIT; spatial includes GEOS, PROJ and GDAL components)",
+    "DuckDB parquet, json, spatial and excel extensions (MIT; spatial includes GEOS, PROJ and GDAL components)",
     "",
     "Data: U.S. Census Bureau (TIGER/Line, ACS) and CDC PLACES are public; Natural Earth is public domain.",
     "",

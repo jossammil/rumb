@@ -492,7 +492,7 @@ async function start() {
                 ? " cells · kernel density surface"
                 : l.flows
                   ? " flows · from the imported table " + l.flows
-                  : " features · " + (l.reference ? ref.name : "Local query layer")),
+                  : " features · " + (l.reference ? ref.name : l.source ? "Imported " + l.source : "Local query layer")),
             credit: l.name,
             context: l.name,
           },
@@ -583,7 +583,7 @@ async function start() {
     const saved =
       id === state.active
         ? {}
-        : layerViews[id] || layerViewDefaults(catalog, l.preferredMeasure || app.fieldList(l)[0] || "");
+        : layerViews[id] || layerViewDefaults(catalog, l.preferredMeasure ?? (app.fieldList(l)[0] || ""));
     delete layerViews[id];
     store.set({ active: id, compareLayer: id, stack: withLayer(state.stack, id), ...saved, layerViews });
     setView("map");
