@@ -78,6 +78,7 @@ const PANEL_BODIES = {
   browser: "browser-panel",
   data: "data-panel",
   style: "sec-style",
+  toolbox: "toolbox-panel",
   analysis: "sec-analyze",
   filter: "sec-filter",
   identify: "inspect-panel",
@@ -501,7 +502,7 @@ async function start() {
                 ? " cells · kernel density surface"
                 : l.flows
                   ? " flows · from the imported table " + l.flows
-                  : " features · " + (l.reference ? ref.name : l.source ? "Imported " + l.source : "Local query layer")),
+                  : " features · " + (l.reference ? ref.name : l.source ? (l.source.startsWith("Toolbox: ") ? "Made by " + l.source.slice(9) : "Imported " + l.source) : "Local query layer")),
             credit: l.name,
             context: l.name,
           },
@@ -576,6 +577,7 @@ async function start() {
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
     if (added.includes("table")) loadTable().then((t) => t.render(), report);
     if (added.includes("browser")) loadBrowser().catch(report);
+    if (added.includes("toolbox")) app.toolbox.load().catch(report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -965,12 +967,24 @@ async function start() {
   app.style = createStyle(app);
   app.properties = createProperties(app);
   // The attribute table loads the first time it shows (panels/table.js).
-  let table = null;
-  const loadTable = async () => (table ||= (await import("./panels/table.js")).createTable(app));
+  let table = null,
+    tableLoading = null;
+  // Each lazy panel keeps its loading promise, so two callers at once (showing the panel and a command) share one panel.
+  const loadTable = () => (tableLoading ||= import("./panels/table.js").then((m) => (table = m.createTable(app))));
   // The Browser (library and web services) loads the first time it shows.
   let browser = null;
-  const loadBrowser = async () => (browser ||= (await import("./panels/browser.js")).createBrowser(app));
+  const loadBrowser = () => (browser ||= import("./panels/browser.js").then((m) => m.createBrowser(app)));
   app.browser = { load: loadBrowser };
+  // The Toolbox (tools/*) loads the first time it shows, or a tool is asked for.
+  let toolbox = null;
+  app.toolbox = {
+    load: () => (toolbox ||= import("./panels/toolbox.js").then((m) => m.createToolbox(app))),
+    /** Shows the Toolbox on a tool's form (`values` fills it, as History does). */
+    open: (id, values) => {
+      app.docks.show("toolbox");
+      return app.toolbox.load().then((t) => t.open(id, values), report);
+    },
+  };
   app.table = {
     open: (id) => loadTable().then((t) => t.open(id), report),
     render: () => table?.render(),
@@ -1323,6 +1337,15 @@ function wire(app) {
     graticule: () => store.set({ graticule: !app.state.graticule }),
     "add-layer": () => openLibrary(app),
     browser: () => app.docks.show("browser"),
+    toolbox: () => {
+      app.docks.show("toolbox");
+      return app.toolbox.load().then((t) => t.focus(), report);
+    },
+    "tool-history": () => {
+      app.docks.show("toolbox");
+      return app.toolbox.load().then((t) => t.history(), report);
+    },
+    ...Object.fromEntries(COMMANDS.filter((c) => c.id.startsWith("tool:")).map((c) => [c.id, () => app.toolbox.open(c.id.slice(5))])),
     "add-service": () => {
       app.docks.show("browser");
       return app.browser.load().then((b) => b.focus(), report);

@@ -170,7 +170,7 @@ function chooseCRS(file, why, test) {
  * each spatial table to the map. Returns the table names imported.
  */
 /** Imports files; `label` names where they came from (a web service) instead of their format. */
-export async function importFiles(app, files, { label } = {}) {
+export async function importFiles(app, files, { label, name, quiet = false } = {}) {
   const engine = await app.ws.db();
   app.status("Reading " + plural(files.length, "file") + "…", "running");
   const entries = await expand(files);
@@ -241,7 +241,7 @@ export async function importFiles(app, files, { label } = {}) {
   for (const t of imported) {
     if (!t.geometry) continue;
     try {
-      await app.bench.mapSQL("SELECT * FROM " + quote(t.name), labelOf(t.name, app), { source: app.ws.inputs.get(t.name).label });
+      await app.bench.mapSQL("SELECT * FROM " + quote(t.name), name || labelOf(t.name, app), { source: app.ws.inputs.get(t.name).label });
       mapped++;
     } catch (err) {
       errors.push(t.name + ": " + err.message);
@@ -256,7 +256,7 @@ export async function importFiles(app, files, { label } = {}) {
   }
   // Tools that need an imported table (Flows from a table…) show now.
   if (imported.length) app.style.renderControls(app.fieldList(app.layer()));
-  if (imported.length)
+  if (imported.length && !quiet)
     app.notify(
       "Imported " +
         plural(imported.length, "table") +

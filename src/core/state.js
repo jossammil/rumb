@@ -103,6 +103,8 @@ export function defaults(catalog) {
     filterMode: "dim",
     // Named views of the map (core/bookmarks.js).
     bookmarks: [],
+    // Toolbox runs, newest first (tools/run.js): { tool, values, at, label, layer }.
+    toolRuns: [],
   };
 }
 
@@ -147,6 +149,9 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
     .filter((l) => l.web !== null);
   state.layerViews ||= {};
   state.bookmarks = normalizeBookmarks(state.bookmarks);
+  state.toolRuns = (Array.isArray(state.toolRuns) ? state.toolRuns : [])
+    .filter((r) => r && typeof r.tool === "string" && r.values && typeof r.values === "object")
+    .slice(0, 30);
   state.comparisons ||= {};
   // Projects saved before layers could stack drew only the active layer.
   const known = new Set([referenceLayer(catalog).id, ...state.layers.map((l) => l.id)]);
