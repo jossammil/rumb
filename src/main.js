@@ -14,7 +14,7 @@ import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
 import { bindCommands, COMMANDS, MENUS } from "./core/commands.js";
 import { featureId } from "./core/features.js";
-import { drawnIds, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
+import { drawnIds, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
 import { THEMES } from "./core/settings.js";
 import { defaults, LAYER_VIEW_KEYS, layerViewDefaults, stateFields } from "./core/state.js";
@@ -320,10 +320,10 @@ async function start() {
           style = { ...entryStyle(e, kind), faded: !!store.state.filter && store.state.filterMode !== "hide" };
         if (!app.atlas.has(e.id)) app.atlas.addLayer(e.id, kind, style, tileSource(l));
         else if (JSON.stringify(app.atlas.styleOf(e.id)) !== JSON.stringify(style)) app.atlas.setStyle(e.id, style);
-        app.atlas.setVisible(e.id, e.visible);
+        app.atlas.setVisible(e.id, isShown(e, store.state.groups));
         app.mapped.add(e.id);
       }
-      app.atlas.syncStack(drawnIds(stack));
+      app.atlas.syncStack(drawnIds(stack, store.state.groups));
       app.atlas.setRoads(store.state.roads);
     },
     mapped: new Set(),
@@ -367,7 +367,7 @@ async function start() {
     },
     toggleLayer(id) {
       const e = store.state.stack.find((x) => x.id === id);
-      if (!e || id === store.state.active) return;
+      if (!e) return;
       store.set({ stack: setVisible(store.state.stack, id, !e.visible) });
       renderAll();
     },
@@ -1041,7 +1041,7 @@ function toggleCounts(app) {
     if (/^(count|rate)_/.test(state.measure)) app.store.set({ measure: app.fieldList(app.layer())[0] || "" });
     return app.renderAll();
   }
-  const points = state.stack.filter((e) => e.visible && e.id !== state.active && app.kindOf(app.layerById(e.id)) === "point");
+  const points = state.stack.filter((e) => isShown(e, state.groups) && e.id !== state.active && app.kindOf(app.layerById(e.id)) === "point");
   if (!points.length) throw new Error("Add a point layer to the map first (N), then count its points here.");
   app.store.set({ stack: state.stack.map((e) => (e.id === state.active ? { ...e, counts: points.map((p) => p.id) } : e)) });
   app.setMeasure("count_" + points.at(-1).id);
@@ -1050,7 +1050,7 @@ function toggleCounts(app) {
 
 /** Moves the focus to the next shown layer below (-1) or above (+1) in the stack. */
 function stepFocus(app, delta) {
-  const shown = app.state.stack.filter((e) => e.visible);
+  const shown = app.state.stack.filter((e) => isShown(e, app.state.groups));
   const i = shown.findIndex((e) => e.id === app.state.active);
   const next = shown[i + delta];
   if (next) app.focusLayer(next.id);

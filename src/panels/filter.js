@@ -5,6 +5,7 @@
 import { number, plural } from "../catalog/format.js";
 import { featureId } from "../core/features.js";
 import { formatPosition } from "../core/settings.js";
+import { isShown } from "../core/stack.js";
 import { applyFilter, describeFilter, normalizeFilter, projectedIndex } from "../geo/filter.js";
 import { mapGeometry } from "../geo/spatial.js";
 import { callStats } from "../stats/client.js";
@@ -261,7 +262,7 @@ export function createFilter(app) {
       { state } = app;
     for (const e of [...state.stack].reverse()) {
       const l = app.layerById(e.id);
-      if (!l || !e.visible || l.meta?.tiled) continue;
+      if (!l || !isShown(e, state.groups) || l.meta?.tiled) continue;
       const kept = keptFor(l);
       rows.push(
         h(

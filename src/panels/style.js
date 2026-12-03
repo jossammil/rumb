@@ -5,6 +5,7 @@ import { number } from "../catalog/format.js";
 import { gapNotes } from "../catalog/gaps.js";
 import { featureId } from "../core/features.js";
 import { layerViewDefaults } from "../core/state.js";
+import { isShown } from "../core/stack.js";
 import { neutralColors } from "../map/basemap-style.js";
 import {
   categories,
@@ -67,7 +68,7 @@ export function createStyle(app) {
     measure.disabled = !fields.length && !cats.length;
     // Polygon layers can count the map's point layers in each area.
     const entry = state.stack.find((e) => e.id === l.id);
-    const pointsShown = state.stack.some((e) => e.visible && e.id !== l.id && app.kindOf(app.layerById(e.id)) === "point");
+    const pointsShown = state.stack.some((e) => isShown(e, state.groups) && e.id !== l.id && app.kindOf(app.layerById(e.id)) === "point");
     $("count-points").hidden = kind === "point" || (!pointsShown && !entry?.counts?.length);
     $("count-points").textContent = entry?.counts?.length
       ? "Stop counting " + (l.countedFrom || []).join(", ")
@@ -301,7 +302,7 @@ export function createStyle(app) {
       if (e.id === state.active) {
         focus = drawn;
         focusLook = look;
-      } else if (e.visible)
+      } else if (isShown(e, state.groups))
         others.unshift({
           ...(look && look.render !== "arcs"
             ? { name: l.name, kind: "polygon", colors: look.legend.colors, note: look.render === "hexbin" ? "points per hexagon" : "point density" }
@@ -312,7 +313,7 @@ export function createStyle(app) {
     // 3D columns offer the tilt button; without any, the map lies flat again.
     const tall = state.stack.some((e) => {
       const x = app.layerById(e.id);
-      return e.visible && x && isExtruded(e.style, app.kindOf(x));
+      return isShown(e, state.groups) && x && isExtruded(e.style, app.kindOf(x));
     });
     // It tilts once when columns appear (from the panel, a project or a link); V flattens it after.
     $("tilt").hidden = !tall;

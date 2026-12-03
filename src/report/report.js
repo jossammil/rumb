@@ -7,6 +7,7 @@ import { number, plural } from "../catalog/format.js";
 import { formatValue } from "../catalog/popup.js";
 import { featureId } from "../core/features.js";
 import { formatPosition } from "../core/settings.js";
+import { isShown } from "../core/stack.js";
 import { describeFilter } from "../geo/filter.js";
 import { $, h } from "../ui/dom.js";
 import { getSettings } from "../ui/themes.js";
@@ -75,7 +76,7 @@ export async function buildReport(app, { sections, title, notes }) {
       selected.length && ["Selection", plural(selected.length, "feature")],
       state.result && [methodOf(state.result).title, methodOf(state.result).reportText(state.result)],
       state.result?.caution && ["Caution", state.result.caution],
-      ["Layers shown", state.stack.filter((e) => e.visible).map((e) => app.layerById(e.id)?.name).filter(Boolean).join(", ")],
+      ["Layers shown", state.stack.filter((e) => isShown(e, state.groups)).map((e) => app.layerById(e.id)?.name).filter(Boolean).join(", ")],
       ["Made", new Date().toLocaleString() + " · rumb " + app.version],
     ].filter(Boolean);
     // A method's own tables (a regression's coefficients and diagnostics) follow.
@@ -132,7 +133,7 @@ export async function buildReport(app, { sections, title, notes }) {
     if (filter)
       for (const e of [...state.stack].reverse()) {
         const x = app.layerById(e.id);
-        if (x && e.visible && !x.meta?.tiled) rows.push([x.name, number(app.filter.keptFor(x).size, 0) + " of " + number(x.collection.features.length, 0) + " kept"]);
+        if (x && isShown(e, state.groups) && !x.meta?.tiled) rows.push([x.name, number(app.filter.keptFor(x).size, 0) + " of " + number(x.collection.features.length, 0) + " kept"]);
       }
     for (const f of l.countFields || [])
       if (f.startsWith("count_"))
@@ -143,7 +144,7 @@ export async function buildReport(app, { sections, title, notes }) {
     const credits = [];
     for (const e of state.stack) {
       const x = app.layerById(e.id);
-      if (!x || !e.visible) continue;
+      if (!x || !isShown(e, state.groups)) continue;
       if (x.meta) credits.push(x.name + " (" + x.meta.vintage + "): " + x.meta.credit + ". " + (x.meta.source?.url || ""));
       else if (x.id === app.ref.id) credits.push(x.name + ": " + (app.ref.credit || "") + " · " + (app.ref.context || ""));
       else credits.push(x.name + ": a query layer made on this device.");
