@@ -79,8 +79,8 @@ test("activating a panel unfolds its pane and brings a closed one home", () => {
   tree = closePanel(tree, "analysis");
   assert.equal(paneOf(tree, "analysis"), null);
   tree = activate(tree, "analysis");
-  // Back on the right, after style (its neighbor in PANELS order).
-  assert.deepEqual(paneOf(tree, "analysis").panels.slice(0, 2), ["style", "analysis"]);
+  // Back on the right, after the toolbox (its neighbor in PANELS order).
+  assert.deepEqual(paneOf(tree, "analysis").panels.slice(0, 3), ["style", "toolbox", "analysis"]);
   // Identify sits in its own pane below the tools.
   assert.equal(paneOf(tree, "identify").id, "inspect");
 });

@@ -30,7 +30,7 @@ export function createTools(app) {
   }
   function stop() {
     sketch.clear();
-    if (tool === "pick") app.atlas.capture(null);
+    if (tool === "pick" || tool === "circle") app.atlas.capture(null);
     tool = null;
     card.hidden = true;
     app.onTool?.();
@@ -49,12 +49,56 @@ export function createTools(app) {
     });
   }
 
+  /**
+   * A circle: a click at its center, then one at its edge. Hands
+   * { center, miles } to onDone; the radius shows as the pointer moves.
+   */
+  function drawCircle(title, onDone) {
+    stop();
+    tool = "circle";
+    app.onTool?.();
+    let center = null;
+    show(title, [], "Click the center · Esc to stop");
+    const miles = (lonlat) => {
+      const [x0, y0] = projection.forward(center),
+        [x1, y1] = projection.forward(lonlat);
+      return Math.hypot(x1 - x0, y1 - y0) / 1609.344;
+    };
+    app.atlas.capture({
+      click: (lonlat) => {
+        if (!center) {
+          center = lonlat;
+          show(title, [row("Radius", "–", "circle-radius")], "Click the edge · Esc to stop");
+          return;
+        }
+        const r = miles(lonlat);
+        stop();
+        if (r > 0) onDone({ center, miles: r });
+      },
+      move: (lonlat) => {
+        if (!center) return;
+        if ($("circle-radius")) $("circle-radius").textContent = formatMiles(miles(lonlat));
+        // The circle so far, drawn in the projection (so it is round on the ground).
+        const [x0, y0] = projection.forward(center),
+          [x1, y1] = projection.forward(lonlat);
+        const r = Math.hypot(x1 - x0, y1 - y0);
+        const ring = Array.from({ length: 65 }, (_, k) => projection.inverse([x0 + r * Math.cos((k / 64) * 2 * Math.PI), y0 + r * Math.sin((k / 64) * 2 * Math.PI)]));
+        app.atlas.setSketch([
+          { type: "Feature", properties: { i: 0 }, geometry: { type: "Point", coordinates: center } },
+          { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: ring } },
+          { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } },
+        ]);
+      },
+    });
+  }
+
   /** Draws a closed area by clicking its corners, then hands the ring to onDone. */
-  function drawArea(onDone) {
+  function drawArea(onDone, title = "Draw an area") {
     stop();
     tool = "area";
+    app.onTool?.();
     const card = (points) =>
-      show("Draw an area", [], plural(points.length, "point") + " · Enter or the first point to finish · Backspace to undo · Esc to stop", [
+      show(title, [], plural(points.length, "point") + " · Enter or the first point to finish · Backspace to undo · Esc to stop", [
         h("button", { class: "small-btn", id: "area-finish", text: "Finish", onclick: () => sketch.finish() }),
       ]);
     sketch.start({
@@ -163,9 +207,10 @@ export function createTools(app) {
     projection,
     pick,
     drawArea,
+    drawCircle,
     /** Enter, Backspace and Esc while drawing (Esc also stops picking); true when used. */
     key(e) {
-      if (tool === "pick" && e.key === "Escape") {
+      if ((tool === "pick" || tool === "circle") && e.key === "Escape") {
         stop();
         return true;
       }

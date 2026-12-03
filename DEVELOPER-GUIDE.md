@@ -164,6 +164,7 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   ├── panels/              one module per part of the screen (layers, style, filter, tools, …)
 │   ├── report/              the printable report (loaded when used)
 │   ├── web/                 web services: ArcGIS REST, WMS, WMTS, OGC API, XYZ; web layer specs
+│   ├── tools/               the processing toolbox: tool registry, vector SQL builders, running a tool
 │   ├── ui/                  h(), toasts, icons, palette, themes, help, status bar
 │   └── styles/              tokens, base, shell, map, panels, themes (CSS)
 ├── scripts/                 build, serve, vendor DuckDB, data preparation, benchmarks
@@ -381,6 +382,10 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `web/wms.js`, `web/wmts.js`, `web/ogcapi.js` | yes | WMS 1.1/1.3 and WMTS capabilities and raster sources in Web Mercator; OGC API – Features collections and items through `next` links | `parseCapabilities`, `rasterSource`, `collections`, `itemsAll` |
 | `web/layers.js` | yes | Web layer specs (what links and projects carry), their ids and checks; the public presets | `webLayer`, `normalizeWeb`, `webLayerId`, `PRESETS` |
 | `web/live.js` | no | Layers "in view": fetch the view's features after the map moves (lazy) | `startLive`, `VIEW_LIMIT` |
+| `tools/registry.js` | yes | The toolbox's tools: groups, inputs and their kinds, defaults, which inputs apply, resolving a form's values, how a run reads in History; combining selections | `TOOLS`, `GROUPS`, `toolById`, `activeInputs`, `resolveParams`, `describeRun`, `combineSelection` |
+| `tools/vector.js` | yes | Vector tools as DuckDB SQL builders over temporary tables (longitude/latitude `geom`, `rumb_fid`), measuring in the region's projection; selection SQL; the field calculator and its `$area_sqmi`-style helpers; Delaunay (Bowyer–Watson, in JS) | `buffer`, `dissolve`, `spatialJoin`, `selectByExpression`, `fieldCalculator`, `GEOMETRY_HELPERS`, `delaunay`, … |
+| `tools/run.js` | no | Runs a tool: its layers as temporary tables, the SQL, the result imported as a GeoJSON file (a new table and layer) or applied as a selection; Log and History (lazy) | `runTool`, `layerInfo`, `toolLayers`, `RESULT_LIMIT` |
+| `panels/toolbox.js` | no | The Toolbox panel: search, the tool tree, forms built from the inputs (field and value pickers, helpers), History (lazy) | `createToolbox` |
 | `panels/browser.js` | no | The Browser panel: connections, presets, the service tree, adding and downloading (lazy) | `createBrowser` |
 | `panels/imports.js` | no | Unzipping, the layer and CRS choosers, mapping imports (lazy) | `importFiles` |
 | `panels/projects.js` | no | Projects on this device, Version history (lazy) | `openProjects`, `openVersions` |
@@ -785,7 +790,8 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
   3. Run `npm test`; the library test checks every file and field.
 - **The R fixtures** for class breaks, the projection, filters, and counts and
   pooling: rerun `scripts/reference-classify.R`, `reference-geo.R`,
-  `reference-filters.R` and `reference-counts.R` only when their inputs change.
+  `reference-filters.R`, `reference-counts.R` and `reference-tools.R` only
+  when their inputs change.
   `scripts/reference-stats.R` writes every statistics fixture (distributions,
   weights, hot spots, variants, rates, scans) into `tests/stats-reference.json`.
   `scripts/reference-models.R` writes the models, access and point-pattern
@@ -900,6 +906,16 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       (`identify-step`);
     - **tools:** measuring, my location and go-to; the radius, buffer and
       area filters against GEOS; pooled selections and point counts;
+    - **toolbox:** search, Enter and the menus opening forms
+      (`toolbox-search`); a dissolved buffer's area and the tracts dissolved
+      by county against sf (`buffer-dissolve`, `field-calculator`, from
+      `tests/tools-reference.json`); stations counted per tract by a
+      spatial join (`spatial-join`); select by expression built from the
+      field and value pickers, "within", invert, clear, and the freehand and
+      radius map tools (`select-by-expression`); a field replaced in place
+      and an error that adds nothing (`field-calculator`); History reopening
+      a run, undo, and the history kept with the project
+      (`tool-history-rerun`);
     - **sharing and output:** share links in a second browser; exports
       (CSV, GeoJSON, GeoParquet read back; `export-formats`: GeoPackage,
       Shapefile, FlatGeobuf in projected systems and KML, each imported back

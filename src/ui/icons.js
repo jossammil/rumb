@@ -1,5 +1,6 @@
 // Stroke icons on a 24px grid, drawn with currentColor.
 export const icons = {
+  tool: '<path d="M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 6.3-6.3a4 4 0 0 1-5-5L13 5zM3 21l6-6"/>',
   layers: '<path d="m3 8 9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
   data: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5M4 12v7c0 4 16 4 16 0v-7"/>',
   code: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/>',
@@ -45,6 +46,9 @@ export const icons = {
   fold: '<path d="M4 20h16M7 9l5 5 5-5"/>',
   hand: '<path d="M8 12V5a1.5 1.5 0 0 1 3 0v6m0-1V3.5a1.5 1.5 0 0 1 3 0V11m0-6a1.5 1.5 0 0 1 3 0v7m0-4a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3.4L4 14a1.6 1.6 0 0 1 2.6-1.8L8 14"/>',
   pointer: '<path d="m4 4 7 17 2.5-7.5L21 11z"/>',
+  lasso: '<path d="M12 4c5 0 9 2.2 9 5s-4 5-9 5-9-2.2-9-5 4-5 9-5z"/><path d="M6 13c-1 2 0 4 2 4s2 2 1 4"/>',
+  polygon: '<path d="m12 3 8 6-3 11H7L4 9z"/><circle cx="12" cy="3" r="1"/><circle cx="20" cy="9" r="1"/><circle cx="17" cy="20" r="1"/><circle cx="7" cy="20" r="1"/><circle cx="4" cy="9" r="1"/>',
+  radius: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.2"/><path d="M12 12h9"/>',
   select: '<path d="M4 4h4M12 4h4M20 4v4M20 12v4M16 20h-4M8 20H4M4 16v-4M4 8V4"/><path d="m11 11 9 3-4 1.5-1.5 4z"/>',
   ruler: '<path d="m3 17 14-14 4 4L7 21zM7 13l2 2m1-5 2 2m1-5 2 2"/>',
   bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',

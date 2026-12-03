@@ -54,6 +54,9 @@
         <button data-mode="pan" title="Pan: drag the map, clicks pick nothing" aria-label="Pan" aria-pressed="false"><i data-icon="hand"></i></button
         ><button data-mode="identify" title="Identify: click a feature for its values" aria-label="Identify" aria-pressed="true"><i data-icon="pointer"></i></button
         ><button data-mode="select" title="Select: click features or drag a box (Shift adds)" aria-label="Select" aria-pressed="false"><i data-icon="select"></i></button
+        ><button data-mode="lasso" title="Select freehand: draw around features (Shift adds)" aria-label="Select freehand" aria-pressed="false"><i data-icon="lasso"></i></button
+        ><button data-mode="select-polygon" title="Select in a polygon: click its corners" aria-label="Select in a polygon" aria-pressed="false"><i data-icon="polygon"></i></button
+        ><button data-mode="select-radius" title="Select within a radius: click the center, then the edge" aria-label="Select within a radius" aria-pressed="false"><i data-icon="radius"></i></button
         ><button data-mode="measure" title="Measure distance and area (M)" aria-label="Measure" aria-pressed="false"><i data-icon="ruler"></i></button>
       </div>
       <div class="tool-group" aria-label="Navigate">
@@ -348,6 +351,7 @@
         </div>
       </aside>
       <section id="browser-panel" class="panel-body" aria-label="Browser"></section>
+      <section id="toolbox-panel" class="panel-body" aria-label="Toolbox"></section>
       <div id="data-panel" class="panel-body">
         <div class="workside">
           <button id="import-data" class="primary full"><i data-icon="upload"></i>Import files</button>

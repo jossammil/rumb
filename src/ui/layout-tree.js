@@ -13,6 +13,7 @@ export const PANELS = {
   browser: { label: "Browser", icon: "globe", home: "left" },
   data: { label: "Data", icon: "data", home: "left" },
   style: { label: "Properties", icon: "sliders", home: "right", key: "S" },
+  toolbox: { label: "Toolbox", icon: "tool", home: "right" },
   analysis: { label: "Analysis", icon: "cluster", home: "right", key: "A" },
   filter: { label: "Filter", icon: "filter", home: "right", key: "C" },
   identify: { label: "Identify", icon: "inspect", home: "right" },
@@ -40,7 +41,7 @@ const left = (active = "layers") => pane("left", ["layers", "browser", "data"], 
 const bottom = (active = "table", collapsed = true) => pane("bottom", ["table", "sql", "log"], active, collapsed);
 // The right dock: tools above, Identify (the selected feature and analysis results) below.
 const right = (panels, ratio = 0.6) => split("s4", "col", ratio, pane("right", panels), pane("inspect", ["identify"]));
-const TOOLS = ["style", "analysis", "filter", "compare"];
+const TOOLS = ["style", "toolbox", "analysis", "filter", "compare"];
 
 /**
  * Named layouts. Workstation is the default: layers on the left, the map
@@ -55,7 +56,7 @@ export const PRESETS = {
   compare: {
     label: "Compare areas",
     tree: () =>
-      split("s1", "row", 0.18, left(), split("s2", "row", 0.56, split("s3", "col", 0.72, pane("center", ["map"]), bottom()), right(["compare", "style", "analysis", "filter"], 0.75))),
+      split("s1", "row", 0.18, left(), split("s2", "row", 0.56, split("s3", "col", 0.72, pane("center", ["map"]), bottom()), right(["compare", "style", "toolbox", "analysis", "filter"], 0.75))),
   },
   data: {
     label: "Data and SQL",

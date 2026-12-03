@@ -657,6 +657,67 @@ export async function openDatabase({ reference }) {
       await engine.dropFile(file).catch(() => {});
     }
   }
+  // ---- The toolbox (tools/run.js) ----------------------------------------------
+  /**
+   * A layer's features (a GeoJSON collection in longitude and latitude, each
+   * with a rumb_fid property) as a temporary table: its fields, rumb_fid
+   * and geom. Returns { rel, fields }.
+   */
+  async function addFeatures(collection) {
+    const name = "rumb_tool_" + ++nextFile;
+    const path = name + ".geojson";
+    await engine.registerFileBuffer(path, new TextEncoder().encode(JSON.stringify(collection)));
+    try {
+      await conn.query("CREATE TEMP TABLE " + ident(name) + " AS SELECT * FROM ST_Read(" + sqlString(path) + ")");
+    } finally {
+      await engine.dropFile(path).catch(() => {});
+    }
+    const columns = await describe("SELECT * FROM " + ident(name));
+    return { rel: ident(name), table: name, fields: columns.map((c) => c.name).filter((n) => n !== "geom" && n !== "rumb_fid") };
+  }
+  /**
+   * A query's rows as a temporary table in the same shape (its geometry
+   * column as geom, row numbers as rumb_fid), for layers whose map copy is
+   * simplified: tools then use the full shapes.
+   */
+  async function addQuery(input) {
+    const sql = await selectStatement(input);
+    const columns = await describe("SELECT * FROM (" + sql + ") AS described");
+    const geom = columns.find((c) => isGeo(c.type))?.name;
+    if (!geom) throw new Error("This layer's query has no geometry column.");
+    const name = "rumb_tool_" + ++nextFile;
+    const keep = columns.filter((c) => c.name !== geom && c.name !== "rumb_fid" && c.name !== "geom").map((c) => ident(c.name));
+    await conn.query(
+      "CREATE TEMP TABLE " + ident(name) + " AS SELECT " + [...keep, "CAST(row_number() OVER () AS VARCHAR) AS rumb_fid", ident(geom) + " AS geom"].join(", ") + " FROM (" + sql + ") AS q",
+    );
+    return { rel: ident(name), table: name, fields: keep.map((k) => k.slice(1, -1).replaceAll('""', '"')) };
+  }
+  async function dropTemp(name) {
+    await conn.query("DROP TABLE IF EXISTS " + ident(name));
+  }
+  /** Every table: { name, geometry, rows, columns }, for the toolbox's table inputs. */
+  function tables() {
+    return [...sources.keys()].map((name) => ({ name, ...sources.get(name), columns: sources.get(name).columns.map((c) => ({ ...c })) }));
+  }
+  /**
+   * A tool's SELECT (with a geom column in longitude and latitude) as GeoJSON
+   * features, up to `limit`. `truncated` says there were more.
+   */
+  async function toolFeatures(sql, { limit = 50000 } = {}) {
+    safeLimit(limit, 50000);
+    let g = "__rumb_geometry";
+    const rows = await execute(
+      "SELECT * EXCLUDE (geom), ST_AsGeoJSON(geom)::VARCHAR AS " + ident(g) + " FROM (" + sql + ") AS tool WHERE geom IS NOT NULL AND NOT ST_IsEmpty(geom) LIMIT " + (limit + 1),
+    );
+    const truncated = rows.length > limit;
+    const features = rows.slice(0, limit).map((r) => {
+      const geometry = JSON.parse(r[g]);
+      delete r[g];
+      return { type: "Feature", properties: r, geometry };
+    });
+    return { features, truncated };
+  }
+
   async function close() {
     await conn.close();
     await engine.terminate();
@@ -689,6 +750,17 @@ export async function openDatabase({ reference }) {
       pointCountSQL,
       exportCSV: serial(exportCSV),
       exportGeoParquet: serial(exportGeoParquet),
+      addFeatures: serial(addFeatures),
+      addQuery: serial(addQuery),
+      dropTemp: serial(dropTemp),
+      tables,
+      toolFeatures: serial(toolFeatures),
+      /** A select tool's ids (its SELECT's rumb_fid column), as text. */
+      toolIds: serial(async (sql) => (await execute("SELECT CAST(rumb_fid AS VARCHAR) AS id FROM (" + sql + ") AS ids")).map((r) => r.id)),
+      /** Projected x/y of a relation's points (tools/run.js: Delaunay). */
+      projectedPoints: serial(async (rel, target) =>
+        execute("SELECT rumb_fid, ST_X(p) AS x, ST_Y(p) AS y FROM (SELECT rumb_fid, ST_Transform(ST_Centroid(geom), 'EPSG:4326', " + target + ", always_xy := true) AS p FROM " + rel + ") AS t"),
+      ),
       close: serial(close),
     };
   } catch (error) {

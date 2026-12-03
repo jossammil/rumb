@@ -1129,3 +1129,164 @@
   max-height: 20px;
   flex: none;
 }
+
+/* ---- Toolbox: tools, their forms and the run history (panels/toolbox.js) ---- */
+#toolbox-panel {
+  overflow: auto;
+  padding: 10px 12px 16px;
+}
+.toolbox-search input {
+  width: 100%;
+}
+.toolbox-tools ul,
+.toolbox-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.toolbox-group {
+  margin: 4px 0;
+}
+.toolbox-group > summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-weight: 600;
+  font-size: 0.84rem;
+}
+.toolbox-tool {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 4px 14px;
+  border-radius: var(--radius);
+  font-size: 0.86rem;
+  text-align: left;
+  color: var(--text1);
+}
+.toolbox-tool:hover,
+.toolbox-tool:focus-visible {
+  background: var(--hover);
+}
+.toolbox-tool small {
+  color: var(--text3);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+.toolbox-found .toolbox-tool {
+  padding-left: 6px;
+}
+.toolbox-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.toolbox-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.toolbox-head .iconbtn svg {
+  transform: rotate(-90deg);
+}
+.toolbox-help {
+  margin: 6px 0 10px;
+}
+.tool-input {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+}
+.tool-input > label {
+  font-size: 0.8rem;
+  color: var(--text2);
+}
+.tool-input select,
+.tool-input input[type="number"],
+.tool-input input[type="text"],
+.tool-input textarea {
+  width: 100%;
+  min-width: 0;
+}
+.tool-input textarea {
+  font-family: var(--mono-font);
+  font-size: 0.8rem;
+  resize: vertical;
+}
+.tool-layer,
+.tool-layers,
+.tool-expression {
+  display: grid;
+  gap: 4px;
+}
+.tool-distance {
+  display: flex;
+  gap: 6px;
+}
+.tool-distance input {
+  flex: 1;
+}
+.tool-distance select {
+  flex: none;
+  width: auto;
+}
+.tool-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 84px;
+  overflow: auto;
+}
+.tool-field {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font: 0.72rem var(--mono-font);
+  color: var(--text2);
+}
+.tool-field:hover {
+  color: var(--text1);
+  background: var(--hover);
+}
+.toolbox-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.toolbox-runs {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.toolbox-runs > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.84rem;
+  padding: 4px 0;
+}
+.toolbox-history li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8rem;
+}
+.toolbox-history li.subtle {
+  display: block;
+}
+.toolbox-history time {
+  grid-row: 2;
+  color: var(--text3);
+  font-size: 0.72rem;
+}
+.toolbox-history .plain-btn {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+}
+.tool-values {
+  padding-top: 4px;
+  border-top: 1px dashed var(--line);
+}
+.tool-values[hidden] {
+  display: none;
+}

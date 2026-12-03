@@ -56,7 +56,7 @@ import { createFilter } from "./panels/filter.js";
 
 import { parseCoordinate } from "./geo/coords.js";
 import { countPoints } from "./geo/counts.js";
-import { projectedIndex } from "./geo/filter.js";
+import { applyFilter, projectedIndex } from "./geo/filter.js";
 import { formatPosition } from "./core/settings.js";
 import { createWorkbench } from "./panels/workbench.js";
 import { $, addIcons, h, on, report, toast } from "./ui/dom.js";
@@ -71,6 +71,8 @@ import { createMenubar } from "./ui/menubar.js";
 import { applySettings, cycleTheme, getSettings, onSettings, openAppearance, update } from "./ui/themes.js";
 
 const VERSION = __RUMB_VERSION__;
+/** The most features a selection holds (as many as a map layer). */
+const SELECT_LIMIT = 50000;
 /** Each panel's body in index.html, by panel id (ui/layout-tree.js). */
 const PANEL_BODIES = {
   map: "canvas-area",
@@ -78,6 +80,7 @@ const PANEL_BODIES = {
   browser: "browser-panel",
   data: "data-panel",
   style: "sec-style",
+  toolbox: "toolbox-panel",
   analysis: "sec-analyze",
   filter: "sec-filter",
   identify: "inspect-panel",
@@ -441,9 +444,31 @@ async function start() {
     },
     /** Selects many features of the focus layer at once (those a filter keeps, say). */
     selectMany(ids) {
-      const list = [...ids].map(String).filter((id) => app.values.has(id)).slice(0, 2000);
+      const all = [...new Set([...ids].map(String))].filter((id) => app.values.has(id));
+      const list = all.slice(0, SELECT_LIMIT);
       store.set({ selected: list[0] || null, picks: list, inspector: true });
       app.renderAll();
+      if (all.length > SELECT_LIMIT) app.notify("Selected the first " + number(SELECT_LIMIT, 0) + " of " + number(all.length, 0) + " features.");
+      return list.length;
+    },
+    /** The current layer's selected ids. */
+    selection() {
+      const { selected, picks } = store.state;
+      return [...new Set([selected, ...(picks || [])].filter(Boolean).map(String))];
+    },
+    /**
+     * Selects the current layer's features inside a drawn shape (a polygon
+     * filter's ring, or a radius around a center), adding to the selection
+     * with Shift.
+     */
+    selectInShape(filter, additive = false) {
+      const l = app.layer();
+      if (!l?.collection) return app.notify("This layer has no features to select on the map.");
+      const index = projectedIndex(l.collection, app.tools.projection, featureId);
+      const kept = applyFilter(filter, index, { projection: app.tools.projection });
+      app.atlas.closePopup();
+      const n = app.selectMany([...(additive ? app.selection() : []), ...kept.keys()]);
+      app.notify(n ? "Selected " + number(n, 0) + " " + (n === 1 ? "feature" : "features") + " of " + l.name + "." : "Nothing of " + l.name + " is in that shape.");
     },
     /** Maps a field, first reading the table it comes from when needed. */
     async setMeasure(field) {
@@ -501,7 +526,7 @@ async function start() {
                 ? " cells · kernel density surface"
                 : l.flows
                   ? " flows · from the imported table " + l.flows
-                  : " features · " + (l.reference ? ref.name : l.source ? "Imported " + l.source : "Local query layer")),
+                  : " features · " + (l.reference ? ref.name : l.source ? (l.source.startsWith("Toolbox: ") ? "Made by " + l.source.slice(9) : "Imported " + l.source) : "Local query layer")),
             credit: l.name,
             context: l.name,
           },
@@ -576,6 +601,7 @@ async function start() {
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
     if (added.includes("table")) loadTable().then((t) => t.render(), report);
     if (added.includes("browser")) loadBrowser().catch(report);
+    if (added.includes("toolbox")) app.toolbox.load().catch(report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -954,8 +980,9 @@ async function start() {
       const ids = new Set([...before, ...hits.filter((h) => h.layer === active).map((h) => h.id)]);
       app.atlas.closePopup();
       app.selectMany(ids);
-      if (ids.size > 2000) app.notify("Selected the first 2,000 of " + number(ids.size, 0) + " features.");
     },
+    // The lasso: a freehand shape drawn with the select tool.
+    onLasso: ({ ring, additive }) => app.selectInShape({ kind: "polygon", ring }, additive),
     onPointer: (lngLat) => app.statusbar?.position(lngLat),
   });
   await Promise.all([
@@ -965,12 +992,24 @@ async function start() {
   app.style = createStyle(app);
   app.properties = createProperties(app);
   // The attribute table loads the first time it shows (panels/table.js).
-  let table = null;
-  const loadTable = async () => (table ||= (await import("./panels/table.js")).createTable(app));
+  let table = null,
+    tableLoading = null;
+  // Each lazy panel keeps its loading promise, so two callers at once (showing the panel and a command) share one panel.
+  const loadTable = () => (tableLoading ||= import("./panels/table.js").then((m) => (table = m.createTable(app))));
   // The Browser (library and web services) loads the first time it shows.
   let browser = null;
-  const loadBrowser = async () => (browser ||= (await import("./panels/browser.js")).createBrowser(app));
+  const loadBrowser = () => (browser ||= import("./panels/browser.js").then((m) => m.createBrowser(app)));
   app.browser = { load: loadBrowser };
+  // The Toolbox (tools/*) loads the first time it shows, or a tool is asked for.
+  let toolbox = null;
+  app.toolbox = {
+    load: () => (toolbox ||= import("./panels/toolbox.js").then((m) => m.createToolbox(app))),
+    /** Shows the Toolbox on a tool's form (`values` fills it, as History does). */
+    open: (id, values) => {
+      app.docks.show("toolbox");
+      return app.toolbox.load().then((t) => t.open(id, values), report);
+    },
+  };
   app.table = {
     open: (id) => loadTable().then((t) => t.open(id), report),
     render: () => table?.render(),
@@ -1153,16 +1192,32 @@ function wire(app) {
   const { store } = app;
   const inMap = () => app.state.view === "map" || app.state.view === "compare";
 
-  /** Picks the map tool: "pan", "identify", "select" or "measure". */
+  /** Picks the map tool: "pan", "identify", "select", "lasso", "select-polygon", "select-radius" or "measure". */
   function setMode(mode) {
     if (mode === "measure") return runCommand("measure");
+    if (mode === "select-polygon" || mode === "select-radius") return runCommand("tool-" + mode);
     if (app.tools.active) app.tools.stop();
     app.atlas.setMode(mode);
     refreshTools();
   }
-  /** The toolbar shows the map tool in use (measuring counts as one). */
+  // The drawing a select-by-shape tool started, while it lasts.
+  let shapeTool = null;
+  /** Selects in a polygon drawn by its corners, or a circle (center, then edge). */
+  function selectByShape(kind) {
+    const done = (filter) => {
+      shapeTool = null;
+      if (filter) app.selectInShape(filter);
+      refreshTools();
+    };
+    if (kind === "polygon") app.tools.drawArea((ring) => done(ring.length >= 3 ? { kind: "polygon", ring } : null), "Select in a polygon");
+    else app.tools.drawCircle("Select within a radius", ({ center, miles }) => done({ kind: "radius", center, miles }));
+    shapeTool = "select-" + kind;
+    refreshTools();
+  }
+  /** The toolbar shows the map tool in use (measuring and drawing a selection count as one). */
   function refreshTools() {
-    const tool = app.tools.active === "measure" ? "measure" : app.atlas.mode;
+    if (!app.tools.active) shapeTool = null;
+    const tool = app.tools.active === "measure" ? "measure" : shapeTool || app.atlas.mode;
     for (const b of document.querySelectorAll("#toolbar [data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === tool));
   }
   const keysOf = Object.fromEntries(SHORTCUTS.map(([id, keys]) => [id, keys.split("  or  ")[0]]));
@@ -1170,7 +1225,10 @@ function wire(app) {
   const checks = {
     "tool-pan": () => app.tools.active !== "measure" && app.atlas.mode === "pan",
     "tool-identify": () => app.tools.active !== "measure" && app.atlas.mode === "identify",
-    "tool-select": () => app.tools.active !== "measure" && app.atlas.mode === "select",
+    "tool-select": () => app.tools.active !== "measure" && !shapeTool && app.atlas.mode === "select",
+    "tool-select-freehand": () => app.tools.active !== "measure" && !shapeTool && app.atlas.mode === "lasso",
+    "tool-select-polygon": () => shapeTool === "select-polygon",
+    "tool-select-radius": () => shapeTool === "select-radius",
     measure: () => app.tools.active === "measure",
     graticule: () => !!app.state.graticule,
     tilt: () => app.atlas.tilted(),
@@ -1239,10 +1297,25 @@ function wire(app) {
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
     "tool-select": () => setMode("select"),
+    "tool-select-freehand": () => setMode("lasso"),
+    "tool-select-polygon": () => selectByShape("polygon"),
+    "tool-select-radius": () => selectByShape("radius"),
+    "select-expression": () => app.toolbox.open("select-expression"),
+    "select-location": () => app.toolbox.open("select-location"),
+    "invert-selection": () => {
+      const chosen = new Set(app.selection());
+      const rest = [...app.values.keys()].map(String).filter((id) => !chosen.has(id));
+      app.atlas.closePopup();
+      if (!rest.length) {
+        app.selectMany([]);
+        return app.notify("Every feature was selected; now none is.");
+      }
+      app.selectMany(rest);
+      app.notify("Selected the other " + number(Math.min(rest.length, SELECT_LIMIT), 0) + " features.");
+    },
     "zoom-full": () => inMap() && app.atlas.map.fitBounds(app.catalog.region.bounds, { padding: 30 }),
     "select-all": () => {
       app.selectMany(app.values.keys());
-      if (app.values.size > 2000) app.notify("Selected the first 2,000 of " + number(app.values.size, 0) + " features.");
     },
     "zoom-selection": () => {
       const { selected, picks } = app.state;
@@ -1323,6 +1396,15 @@ function wire(app) {
     graticule: () => store.set({ graticule: !app.state.graticule }),
     "add-layer": () => openLibrary(app),
     browser: () => app.docks.show("browser"),
+    toolbox: () => {
+      app.docks.show("toolbox");
+      return app.toolbox.load().then((t) => t.focus(), report);
+    },
+    "tool-history": () => {
+      app.docks.show("toolbox");
+      return app.toolbox.load().then((t) => t.history(), report);
+    },
+    ...Object.fromEntries(COMMANDS.filter((c) => c.id.startsWith("tool:")).map((c) => [c.id, () => app.toolbox.open(c.id.slice(5))])),
     "add-service": () => {
       app.docks.show("browser");
       return app.browser.load().then((b) => b.focus(), report);

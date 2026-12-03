@@ -16,17 +16,18 @@ navigator's course of constant bearing. It was called Field Atlas (repository
 
 ## What it does
 
-- **A desktop GIS workspace.** A menu bar (Project, View, Layer, Select,
-  Vector, Analysis, Help), a toolbar, and docked panels around the map, as in
-  QGIS.
-  - Panels: Layers, Data, Properties, Analysis, Filter, Identify, Compare,
-    Table, SQL and a Log of every message.
+- **A desktop GIS workspace.** A menu bar (Project, Edit, View, Layer,
+  Select, Vector, Analysis, Web, Help), a toolbar, and docked panels around
+  the map, as in QGIS.
+  - Panels: Layers, Browser, Data, Properties, Toolbox, Analysis, Filter,
+    Identify, Compare, Table, SQL and a Log of every message.
   - Drag a panel's tab to another dock, split a dock with its ⋯ menu, fold a
     dock to its tabs, and drag or arrow-key the dividers. The layout is kept
     for your next visit. Layouts 1–4 (Workstation, Compare, Data and SQL, Map
     only) set it back.
-  - Map tools on the toolbar: pan, identify, select (click features, or drag
-    a box) and measure.
+  - Map tools on the toolbar: pan, identify, select (click features, drag
+    a box, draw freehand, click a polygon's corners, or a circle from its
+    center) and measure.
   - Bookmarks: named views, saved with the project.
   - The status bar shows the cursor position, a scale you can type (1:24000),
     the zoom, the CRS, timings, whether the project is saved, and new
@@ -100,7 +101,13 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   - Counts per layer and the nearest features are listed.
   - Filtering runs in the page, offline, in the state's own projection.
 - **Selections, counts and pooled measures.**
-  - Shift-click to select several areas.
+  - Shift-click to select several areas, or use the map's select tools.
+  - Select ▸ Select by expression (a condition built from the field list
+    and each field's values) and Select by location (features that
+    intersect, lie within, contain or lie near another layer's). Each makes
+    a new selection, adds to it, removes from it, or keeps what is selected
+    and matches. Invert, clear and zoom to the selection; up to 50,000
+    features are selected at once.
   - The inspector pools rates over the selection, its neighbors and both.
     It sums counts, then divides, and leaves out suppressed values.
   - **Q** counts the map's points in each area as new fields, with rates
@@ -163,6 +170,28 @@ navigator's course of constant bearing. It was called Field Atlas (repository
 - **Compare areas.** Rank polygons on two or three weighted indicators, with
   a linked map, scatterplot and table, and each area's percentiles,
   contributions and uncertainty.
+- **Processing toolbox.** Vector ▸ Toolbox (or Analysis ▸ Toolbox) lists
+  every tool, searchable and grouped, each with a form; rumb's own analysis
+  tools are listed there too.
+  - Overlay: buffer, clip, intersection, difference, union, dissolve (by a
+    field), merge layers.
+  - Geometry: centroids or points on surface, convex hulls, bounding boxes,
+    simplify, multipart to singlepart, fix geometries, add area, length and
+    x/y fields.
+  - Joins and extraction: join attributes by location (the first match, a
+    count, sum, mean, minimum or maximum, or the nearest feature and its
+    distance), join by a field, extract by expression or by location.
+  - Generators: square or hexagon grids, random points, Voronoi polygons and
+    Delaunay triangles.
+  - Field calculator: a new or replaced field from a DuckDB expression, with
+    `$area_sqmi`, `$length_mi`, `$x`, `$y` and the like measured in the
+    state's projection.
+  - Distances and areas are measured in the state's projection (Mississippi
+    East, EPSG:3814, for Mississippi). Each tool can run on the selected
+    features only. Its result is a new layer and table, so it can be styled,
+    queried, exported and used by the next tool; the Log keeps the SQL that
+    ran, and History reopens a run's form to change it and run it again.
+    Buffer, Dissolve and Join by location are checked against R's sf.
 - **Spatial SQL.** DuckDB with its spatial extension, in your browser.
   - Import by picking or dropping files: CSV and text (with x/y or WKT
     columns found for you), Excel (.xlsx), Parquet and GeoParquet, GeoJSON,
@@ -351,6 +380,12 @@ The spatial query returned one result per tract and counted 39,670 points inside
   geometry; past that, shapes are simplified for display (about 50 m, then
   250 m, then 1 km), while SQL and exports keep the full shapes. The SQL
   preview shows 100 rows. Filter or aggregate large inputs first.
+- A toolbox result holds at most 50,000 features; a tool that would make
+  more stops and says so. Tools read the shapes the map holds (simplified
+  ones are read again in full from their query), and union, dissolve and
+  overlay work in longitude and latitude, while buffers, distances and the
+  field calculator's measures use the state's projection. Delaunay takes up
+  to 20,000 points.
 - The scan is purely spatial (no space-time), and there is no geographically
   weighted regression or Bayesian disease mapping. Distances, access
   included, are straight lines in the state's projection, not travel times.
