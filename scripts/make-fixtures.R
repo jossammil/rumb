@@ -10,7 +10,8 @@ suppressMessages({
 out <- "tests/fixtures"
 dir.create(out, showWarnings = FALSE)
 out <- normalizePath(out)
-unlink(list.files(out, full.names = TRUE), recursive = TRUE)
+# Its own files only: web/ and rasters/ come from other scripts.
+unlink(setdiff(list.files(out, full.names = TRUE), list.dirs(out, recursive = FALSE)))
 
 counties <- st_read("public/data/ms/layers/county_boundaries_2015.geojson", quiet = TRUE)
 counties <- counties[order(counties$name), ][1:12, c("name", "seat")]

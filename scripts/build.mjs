@@ -117,7 +117,7 @@ const mapWorker = {
 //    modules. Dynamic imports (DuckDB's bindings, zip.js, jsts, GeoDaLib) become
 //    chunks that load only when first used. CSS imported from JS lands in app.css.
 const options = {
-  entryPoints: { app: "src/main.js", "stats-worker": "src/stats/worker.js" },
+  entryPoints: { app: "src/main.js", "stats-worker": "src/stats/worker.js", "raster-worker": "src/raster/worker.js" },
   bundle: true,
   format: "esm",
   splitting: true,
@@ -270,6 +270,16 @@ if (watch) {
     ["fflate", "decompresses PMTiles directories"],
     ["terra-draw", "drawing and editing features (edit/session.js, loaded on first use)"],
     ["terra-draw-maplibre-gl-adapter", "terra-draw inside the MapLibre map"],
+    ["geotiff", "reads GeoTIFF and cloud-optimized GeoTIFF rasters (raster-worker.js, loaded with the first raster)"],
+    ["pako", "geotiff's Deflate decoding"],
+    ["lerc", "geotiff's LERC decoding (loaded only for LERC files)"],
+    ["zstddec", "geotiff's Zstandard decoding (loaded only for Zstandard files)"],
+    ["@petamoriken/float16", "geotiff's 16-bit floating point"],
+    ["quick-lru", "geotiff's block cache"],
+    ["xml-utils", "geotiff's GDAL metadata"],
+    ["proj4", "places rasters in other coordinate systems (raster-worker.js)"],
+    ["wkt-parser", "proj4's WKT definitions"],
+    ["mgrs", "proj4's MGRS grid references"],
     ["gsap", "animated readouts (with ScrambleTextPlugin), loaded only when motion is allowed"],
     ["@deck.gl/core", "hexagon bins, heatmaps and arcs drawn in the map (vendor/deck-*, loaded on first use)"],
     ["@deck.gl/layers", "deck.gl polygon and arc layers"],

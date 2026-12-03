@@ -25,7 +25,8 @@ export function param(url, name) {
 
 /**
  * { kind, url } for an address: kind "arcgis", "wms", "wmts", "xyz",
- * "ogcapi", "file" or "unknown" (the panel then asks the server). `url` is
+ * "ogcapi", "geotiff" (read by range requests), "file" or "unknown" (the
+ * panel then asks the server). `url` is
  * the address normalized for that kind (an ArcGIS URL without its query).
  */
 export function classify(text) {
@@ -42,6 +43,7 @@ export function classify(text) {
   if (service === "WMTS" || /WMTSCapabilities\.xml$/i.test(path) || /\/WMTS(\/|$)/i.test(path)) return { kind: "wmts", url: url.href };
   if (service === "WMS" || /\/WMSServer$/i.test(path) || /\/wms$/i.test(path)) return { kind: "wms", url: url.href };
   if (/\/collections(\/[^/]+)?\/?$/.test(path) || /\/ogcapi\//i.test(path)) return { kind: "ogcapi", url: url.href };
+  if (/\.tiff?$/i.test(path)) return { kind: "geotiff", url: url.href };
   if (FILE_TYPES.test(path)) return { kind: "file", url: url.href };
   return { kind: "unknown", url: url.href };
 }

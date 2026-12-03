@@ -25,11 +25,13 @@
     "@geoda/lisa": "0.0.25",
     "@zip.js/zip.js": "2.8.11",
     "flatgeobuf": "4.6.0",
+    "geotiff": "3.0.5",
     "gsap": "3.15.1",
     "hyparquet": "1.32.0",
     "jsts": "2.12.1",
     "maplibre-gl": "6.17.0",
     "pmtiles": "4.5.0",
+    "proj4": "2.23.0",
     "sql.js": "1.16.0",
     "terra-draw": "1.40.0",
     "terra-draw-maplibre-gl-adapter": "1.5.0"

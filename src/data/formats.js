@@ -42,7 +42,7 @@ export const UNSUPPORTED = {
 };
 
 /** The file-picker `accept` list. */
-export const ACCEPT = [...Object.keys(FORMATS), ...Object.keys(ARCHIVES), "shx", "dbf", "prj", "cpg", "xsd"].map((e) => "." + e).join(",");
+export const ACCEPT = [...Object.keys(FORMATS), ...Object.keys(ARCHIVES), "shx", "dbf", "prj", "cpg", "xsd", "tif", "tiff"].map((e) => "." + e).join(",");
 
 const SIDECARS = new Set(Object.values(FORMATS).flatMap((f) => [...(f.needs || []), ...(f.extra || [])]));
 

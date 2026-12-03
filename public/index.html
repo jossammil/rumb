@@ -128,6 +128,7 @@
           </div>
         </div>
         <div class="prop-tab" data-prop-tab="symbology" role="tabpanel" aria-labelledby="ptab-symbology">
+          <div id="raster-symbology" hidden></div>
           <label for="measure">Color by</label><select id="measure"></select>
           <div id="rules-editor" hidden></div>
           <button class="plain-btn" id="count-points" hidden>Count points in each area</button>
@@ -395,7 +396,7 @@
     </footer>
     <div id="toast" role="status" hidden></div>
     <div id="drop" hidden><div>Drop to open data or a project</div></div>
-    <input type="file" accept=".csv,.tsv,.txt,.parquet,.geoparquet,.xlsx,.geojson,.json,.topojson,.shp,.gpkg,.kml,.gpx,.fgb,.gml,.dxf,.zip,.kmz,.shx,.dbf,.prj,.cpg,.xsd" id="file-picker" multiple hidden
+    <input type="file" accept=".csv,.tsv,.txt,.parquet,.geoparquet,.xlsx,.geojson,.json,.topojson,.shp,.gpkg,.kml,.gpx,.fgb,.gml,.dxf,.zip,.kmz,.shx,.dbf,.prj,.cpg,.xsd,.tif,.tiff" id="file-picker" multiple hidden
     /><input type="file" accept=".rumb,.bgis,.zip" id="project-picker" hidden />
     <dialog id="dialog">
       <div id="dialog-content"></div>

@@ -28,7 +28,7 @@ export function layerFields(app, l) {
  */
 export function layerInfo(app, id, tables = []) {
   const l = app.layerById(id);
-  if (!l || l.web?.raster || !l.collection) {
+  if (!l || l.web?.raster || l.raster || !l.collection) {
     const table = !l && tables.find((t) => t.name === id);
     return table ? { id, name: table.name, geometry: null, fields: table.columns.filter((c) => !isGeo(c)).map((c) => c.name), table: true } : null;
   }

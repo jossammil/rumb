@@ -2,9 +2,11 @@
 // another origin: an ArcGIS REST root with a FeatureServer (paged, two
 // features a page), a cached MapServer (Web Mercator tiles) and a dynamic
 // one (export), a WMS, XYZ tiles and an OGC API - Features collection
-// (paged by "next" links). Everything answers with CORS headers, except
-// /blocked/, which answers without them, as a server that does not let
-// pages on other sites read it. Requests are recorded for the checks.
+// (paged by "next" links), and cloud-optimized GeoTIFFs read by range
+// (/cog/<fixture>). Everything answers with CORS headers, except /blocked/,
+// which answers without them, as a server that does not let pages on other
+// sites read it. Requests are recorded for the checks.
+import { readFileSync } from "node:fs";
 import http from "node:http";
 import { crc32, deflateSync } from "node:zlib";
 
@@ -72,6 +74,32 @@ export function startServices(port) {
       res.end(body);
     };
     const json = (obj) => send(200, "application/json", JSON.stringify(obj));
+    // GeoTIFFs answer byte ranges (206) with their size, as a COG host does.
+    const cog = /^(?:\/blocked)?\/cog\/([\w-]+\.tif)$/.exec(p);
+    if (cog) {
+      const headers = cors
+        ? { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Range", "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges" }
+        : {};
+      if (req.method === "OPTIONS") {
+        res.writeHead(204, headers);
+        return res.end();
+      }
+      let bytes;
+      try {
+        bytes = readFileSync(new URL("../fixtures/rasters/" + cog[1], import.meta.url));
+      } catch {
+        return send(404, "text/plain", "Not found");
+      }
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || "");
+      if (!range) {
+        res.writeHead(200, { ...headers, "Content-Type": "image/tiff", "Content-Length": bytes.length, "Accept-Ranges": "bytes" });
+        return res.end(bytes);
+      }
+      const start = Number(range[1]),
+        end = Math.min(bytes.length - 1, range[2] ? Number(range[2]) : bytes.length - 1);
+      res.writeHead(206, { ...headers, "Content-Type": "image/tiff", "Content-Range": `bytes ${start}-${end}/${bytes.length}`, "Content-Length": end - start + 1, "Accept-Ranges": "bytes" });
+      return res.end(bytes.subarray(start, end + 1));
+    }
     const image = () => send(200, "image/png", png(p.includes("/export") || p.includes("/wms") ? 512 : 256, p.includes("/export") || p.includes("/wms") ? 512 : 256, p.includes("/wms") ? [30, 120, 220, 140] : [200, 80, 40, 120]));
     const root = "/arcgis/rest/services";
     const q = (k) => url.searchParams.get(k);

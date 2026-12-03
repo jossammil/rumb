@@ -58,6 +58,8 @@ export const COMMANDS = [
   { id: "add-layer", label: "Add a layer from the library…", group: "Map" },
   { id: "browser", label: "Show the Browser (library and web services)", short: "Browser panel", group: "Web" },
   { id: "add-service", label: "Add a web service (ArcGIS, WMS, WMTS, OGC API, XYZ)…", short: "Add a web service…", group: "Web" },
+  { id: "add-raster", label: "Add a raster from a GeoTIFF file…", short: "Add a GeoTIFF file…", group: "Raster" },
+  { id: "add-raster-url", label: "Add a cloud-optimized GeoTIFF from its URL…", short: "Add a GeoTIFF from a URL…", group: "Raster" },
   { id: "new-layer", label: "New editable layer (points, lines or areas)…", short: "New layer…", group: "Editing" },
   { id: "editable-copy", label: "Make an editable copy of the current layer", short: "Make an editable copy", group: "Editing" },
   { id: "layer-down", label: "Make the layer below current", group: "Map" },
@@ -228,7 +230,7 @@ export const MENUS = [
       "filter-clear",
     ],
   },
-  { id: "raster", label: "Raster", items: [] },
+  { id: "raster", label: "Raster", items: ["add-raster", "add-raster-url", "-", "style"] },
   {
     id: "analysis",
     label: "Analysis",

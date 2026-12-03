@@ -17,6 +17,7 @@ import {
   searchCRS,
   stemOf,
 } from "../data/formats.js";
+import { RASTER_EXTENSIONS } from "../raster/layers.js";
 import { $, h } from "../ui/dom.js";
 
 /** Opens zips and KMZs: their files, as Files named by their path in the drop. */
@@ -116,7 +117,7 @@ function chooseLayers(file, layers) {
  * Asks for a CRS. `why` says what is unknown; `test(code)` checks a code by
  * reading the data with it, and returns an error message or null.
  */
-function chooseCRS(file, why, test) {
+export function chooseCRS(file, why, test) {
   return ask((done) => {
     const search = h("input", { type: "search", id: "crs-search", placeholder: "Search: Mississippi, UTM 16N, 2254…", autocomplete: "off" });
     const list = h("ul", { class: "crs-list", id: "crs-list", role: "listbox", "aria-label": "Coordinate systems" });
@@ -171,12 +172,24 @@ function chooseCRS(file, why, test) {
  */
 /** Imports files; `label` names where they came from (a web service) instead of their format. */
 export async function importFiles(app, files, { label, name, quiet = false } = {}) {
+  // GeoTIFFs become raster layers, read by the raster worker, not DuckDB.
+  const rasters = [...files].filter((f) => RASTER_EXTENSIONS.includes(extensionOf(f.name)));
+  let rasterErrors = [];
+  if (rasters.length) {
+    const { importRasters } = await import("../raster/import.js");
+    rasterErrors = (await importRasters(app, rasters, { chooseCRS })).errors;
+    files = [...files].filter((f) => !rasters.includes(f));
+    if (!files.length) {
+      if (rasterErrors.length) throw new Error(rasterErrors.join("\n"));
+      return [];
+    }
+  }
   const engine = await app.ws.db();
   app.status("Reading " + plural(files.length, "file") + "…", "running");
   const entries = await expand(files);
   const byPath = new Map(entries.map((e) => [e.path, e.file]));
   const { datasets, skipped } = groupFiles(entries.map((e) => e.path));
-  const errors = skipped.map((s) => baseName(s.name) + ": " + s.reason);
+  const errors = [...rasterErrors, ...skipped.map((s) => baseName(s.name) + ": " + s.reason)];
   const imported = [];
   for (const d of datasets) {
     const file = baseName(d.main);

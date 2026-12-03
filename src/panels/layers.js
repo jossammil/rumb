@@ -12,6 +12,7 @@ import { $, h, icon } from "../ui/dom.js";
 export function describeLayer(l, ref) {
   const n = l.collection.features.length;
   if (l.web) return l.web.raster ? l.source : number(n) + " in view · " + l.source;
+  if (l.raster) return "Raster " + number(l.raster.width) + " × " + number(l.raster.height) + " · " + plural(l.raster.bands, "band");
   if (l.meta) {
     const noun = l.meta.geometry === "point" ? "point" : l.meta.geometry === "line" ? "line" : "area";
     return [plural(n, noun), l.meta.vintage].filter(Boolean).join(" · ");
