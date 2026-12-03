@@ -10,10 +10,13 @@ import { mapColors } from "../map/basemap-style.js";
 import { fillTemplate, LABEL_DEFAULTS, normalizeLabelStyle, templateFields } from "../map/labels.js";
 import { describeRule, normalizeRules, OPS } from "../map/rules.js";
 import { $, h, options } from "../ui/dom.js";
+import { hostOf, SERVICE_NAMES } from "../web/layers.js";
 
 export function createProperties(app) {
   let tab = "symbology";
-  const tabs = () => [...document.querySelectorAll("#sec-style [data-ptab]")];
+  const tabs = () => [...document.querySelectorAll("#sec-style [data-ptab]")].filter((b) => !b.hidden);
+  // A raster layer (pictures from a server) has no features to color, label or list.
+  const NOT_RASTER = ["symbology", "labels", "fields"];
 
   function select(name, { focus = false } = {}) {
     tab = name;
@@ -397,6 +400,7 @@ export function createProperties(app) {
     const features = l.collection.features;
     const ext = extentOf(features);
     const meta = l.meta;
+    const web = l.web;
     // A layer added by importing a file reads its table whole.
     const table = /^SELECT \* FROM "((?:[^"]|"")+)"$/.exec(l.sql || "")?.[1]?.replaceAll('""', '"');
     const input = table && app.ws.inputs.get(table);
@@ -407,6 +411,8 @@ export function createProperties(app) {
         "Kind",
         meta?.tiled
           ? "Vector tiles (PMTiles), drawn from the tile file"
+          : web
+            ? SERVICE_NAMES[web.service] + (web.raster ? ": pictures the server draws" + (web.basemap ? ", as a basemap" : "") : ": features in the map's view, fetched as it moves")
           : spec
             ? "Imported file" + (spec.label ? " (" + spec.label + ")" : "")
             : l.sql
@@ -420,11 +426,13 @@ export function createProperties(app) {
                   : "Imported layer",
       ],
       ["Geometry", kind],
-      ["Features", plural(features.length, "feature")],
-      ["Fields", String(fieldsOf(l).length)],
+      kind !== "raster" && ["Features", plural(features.length, "feature") + (web ? " in view" : "")],
+      kind !== "raster" && ["Fields", String(fieldsOf(l).length)],
+      web && ["Server", hostOf(web)],
+      web?.raster?.attribution && ["Source", web.raster.attribution],
       spec && ["File", specLabel(input) + (spec.files?.length > 1 ? " and " + plural(spec.files.length - 1, "sidecar file") : "")],
       spec && ["SQL table", table],
-      ["CRS", "EPSG:4326 (WGS 84) data, drawn in EPSG:3857"],
+      ["CRS", web?.raster ? "EPSG:3857 (Web Mercator) pictures" : "EPSG:4326 (WGS 84) data, drawn in EPSG:3857"],
       spec?.choices?.crs && ["Source CRS", spec.choices.crs + ", reprojected on import"],
       spec?.choices?.coords && ["Coordinates", spec.choices.coords.wkt ? "WKT in " + spec.choices.coords.wkt : spec.choices.coords.x + ", " + spec.choices.coords.y],
       l.simplified && ["Display", "Shapes simplified for the map (about " + Math.round(l.simplified * 100000) + " m); SQL and exports use the full shapes"],
@@ -432,6 +440,7 @@ export function createProperties(app) {
       meta?.vintage && ["Vintage", String(meta.vintage)],
       (meta?.credit || (l.id === app.ref.id && app.ref.credit)) && ["Source", meta?.credit || app.ref.credit],
       meta?.source?.url && ["Link", meta.source.url],
+      web && ["Link", web.query?.url || web.url],
     ].filter(Boolean);
     $("source-info").replaceChildren(
       h(
@@ -454,6 +463,7 @@ export function createProperties(app) {
           },
         }),
       ext && h("button", { class: "plain-btn", type: "button", text: "Zoom to the extent", onclick: () => app.atlas.fit(l.collection) }),
+      !ext && web?.bbox && h("button", { class: "plain-btn", type: "button", text: "Zoom to the service's extent", onclick: () => app.atlas.fitBounds(web.bbox) }),
     );
   }
 
@@ -461,6 +471,9 @@ export function createProperties(app) {
     const l = app.layer();
     if (!l) return;
     $("prop-layer").textContent = l.name;
+    const raster = app.kindOf(l) === "raster";
+    for (const b of document.querySelectorAll("#sec-style [data-ptab]")) if (NOT_RASTER.includes(b.dataset.ptab)) b.hidden = raster;
+    if (raster && NOT_RASTER.includes(tab)) return select("rendering");
     renderRules();
     if (tab === "labels") renderLabels();
     else if (tab === "rendering") renderRendering();

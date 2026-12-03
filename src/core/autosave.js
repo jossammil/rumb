@@ -22,6 +22,7 @@ import { normalizeState } from "./state.js";
 
 const SAVE_DELAY = 1000,
   STEP_DELAY = 400;
+const NO_FEATURES = Object.freeze({ type: "FeatureCollection", features: Object.freeze([]) });
 
 /** A state to keep: its layers' features by reference, everything else copied. */
 function snapshot(state) {
@@ -69,8 +70,10 @@ export async function startAutosave(app, { fresh = false } = {}) {
     const { state } = app;
     const blobs = [];
     const layers = [];
-    for (const l of state.layers) {
-      const b = await blobFor(l.collection, () => new Blob([JSON.stringify(l.collection)], { type: "application/geo+json" }));
+    for (const { truncated, ...l } of state.layers) {
+      // Features that follow the view are fetched again on opening, not kept.
+      const collection = l.web?.mode === "view" ? NO_FEATURES : l.collection;
+      const b = await blobFor(collection, () => new Blob([JSON.stringify(collection)], { type: "application/geo+json" }));
       blobs.push(b);
       layers.push({ ...l, collection: { blob: b.key } });
     }

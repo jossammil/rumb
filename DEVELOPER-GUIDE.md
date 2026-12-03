@@ -163,6 +163,7 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   ├── stats/               statistics, contiguity, Compare scoring, the worker
 │   ├── panels/              one module per part of the screen (layers, style, filter, tools, …)
 │   ├── report/              the printable report (loaded when used)
+│   ├── web/                 web services: ArcGIS REST, WMS, WMTS, OGC API, XYZ; web layer specs
 │   ├── ui/                  h(), toasts, icons, palette, themes, help, status bar
 │   └── styles/              tokens, base, shell, map, panels, themes (CSS)
 ├── scripts/                 build, serve, vendor DuckDB, data preparation, benchmarks
@@ -375,6 +376,12 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `data/writers.js` | yes | Shapefile, KML, FlatGeobuf, WKB and GeoPackage geometry blobs | `writeShapefile`, `writeKML`, `writeFlatGeobuf` |
 | `data/geopackage.js` | yes (given sql.js) | A GeoPackage 1.4 file with one feature table | `writeGeoPackage` |
 | `data/write-vector.js` | no | Reprojects (DuckDB) and writes a vector export (lazy) | `writeVector`, `inCRS` |
+| `web/xml.js`, `web/urls.js` | yes | A small XML reader for capabilities; classifying a pasted address, query parameters, the `{bbox-epsg-3857}` template, fetch failures explained (CORS) | `parseXML`, `classify`, `withParams`, `fetchFailure` |
+| `web/arcgis.js` | yes | ArcGIS REST: describing roots, folders, services and layers; raster sources (cached tiles, `export`, `exportImage`); legends; queries, paging by offset or ids, Esri JSON to GeoJSON | `describe`, `rasterSource`, `queryURL`, `queryAll`, `esriFeatures` |
+| `web/wms.js`, `web/wmts.js`, `web/ogcapi.js` | yes | WMS 1.1/1.3 and WMTS capabilities and raster sources in Web Mercator; OGC API – Features collections and items through `next` links | `parseCapabilities`, `rasterSource`, `collections`, `itemsAll` |
+| `web/layers.js` | yes | Web layer specs (what links and projects carry), their ids and checks; the public presets | `webLayer`, `normalizeWeb`, `webLayerId`, `PRESETS` |
+| `web/live.js` | no | Layers "in view": fetch the view's features after the map moves (lazy) | `startLive`, `VIEW_LIMIT` |
+| `panels/browser.js` | no | The Browser panel: connections, presets, the service tree, adding and downloading (lazy) | `createBrowser` |
 | `panels/imports.js` | no | Unzipping, the layer and CRS choosers, mapping imports (lazy) | `importFiles` |
 | `panels/projects.js` | no | Projects on this device, Version history (lazy) | `openProjects`, `openVersions` |
 | `data/csv.js`, `data/sql.js` | yes | CSV cells; SQL quoting | `csvText`, `ident`, `sqlString` |
@@ -656,7 +663,12 @@ by its size. Neither reads the whole file, which matters for the 37 MB of
 tiles. A new version installs itself
 and the page offers **Reload**. The dev server (`npm run dev`) unregisters the
 worker. There is no cross-origin isolation (COOP/COEP); single-threaded DuckDB
-does not need it.
+does not need it. The worker answers only its own origin's requests, so web
+service responses (`src/web/`) are never cached and web layers do not work
+offline. Those fetches send no cookies and no referrer
+(`credentials: "omit"`, `referrerPolicy: "no-referrer"`), and rumb has no
+proxy: a server without CORS headers cannot be used, and `fetchFailure`
+says so.
 
 ## 10. Storage and file formats
 
@@ -895,7 +907,18 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       report as PDF;
     - **shell:** Compare; themes; the palette; keys; the status bar; 320px
       layouts; offline reload;
-    - **privacy:** every request stays on the site's own origin;
+    - **web services:** against `tests/e2e/services.mjs`, a local server on
+      another port that imitates ArcGIS REST (a root with a paged
+      FeatureServer, a cached and a dynamic MapServer, a geocoder that is
+      not offered), WMS, XYZ and OGC API – Features, and a `/blocked/` path
+      without CORS headers. `web-features`: features in view, paging, the
+      view following the map, a filtered download, autosave keeping the
+      live layer; `web-maps`: cached tiles, `export` with `layers=show:`,
+      the legend, Properties and analysis for pictures, raster order;
+      `web-wms-xyz-ogc`; `web-refused`: the CORS message; `web-link-png`:
+      a PNG export with a raster and a share link that draws it in another
+      browser. The fixture's origin is allowed only while these checks run;
+    - **privacy:** every other request stays on the site's own origin;
     - **national:** Delaware's tile layer (`tiles`); and, only when the build
       merged `us` (`RUMB_REGIONS`), the counties (`us-counties`), the tract
       map and Open <state> (`us-tracts`), and its offline download
@@ -905,6 +928,10 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     model check waits for its note to count the covariates before it runs
     (ticks wait for their table to load), and the tiles check waits until
     every tract is drawn, not just colored.
+- `node scripts/check-services.mjs` (by hand, not in CI) asks each public
+  preset in the Browser panel for its description with an `Origin` header,
+  and says whether it answers, allows other sites (CORS), how long it took
+  and what rumb finds there.
 - Benchmarks: `node scripts/benchmark-stats.mjs` times the statistics in
   Node on 9,129 synthetic areas; `node scripts/benchmark-gpu.mjs` (after a
   build; `BROWSER=webkit` for WebKit) runs local Moran at 9,999
@@ -919,7 +946,8 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
   "Cache API operation failed: Context is stopped", and "Fetch API cannot
   load <this site's URL> due to access control checks"). The harness leaves out
   only those, within 5 s of a navigation request or once a context is
-  closing, and counts them on a `NOTE` line. To reproduce a WebKit-only
+  closing, and counts them on a `NOTE` line. It also reports the refused
+  request in `web-refused` as a page error; that one is left out too. To reproduce a WebKit-only
   failure, run the suite in `mcr.microsoft.com/playwright:v<version>-noble`
   (add `--cpus=1` to match a slow runner).
 

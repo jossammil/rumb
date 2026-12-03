@@ -3,6 +3,7 @@
 import { referenceLayer, starterSQL } from "../catalog/catalog.js";
 import { normalizeBookmarks } from "./bookmarks.js";
 import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
+import { normalizeWeb } from "../web/layers.js";
 
 /** Settings each map layer remembers when you switch away from it and back. */
 export const LAYER_VIEW_KEYS = [
@@ -135,11 +136,15 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
   const { camera, mapCamera, ...rest } = saved;
   const state = { ...defaults(catalog), ...rest };
   state.region = catalog.region.id;
-  state.layers = (state.layers || []).map(({ tracts, baseMeasures, ...layer }) => ({
-    ...layer,
-    reference: layer.reference ?? !!tracts,
-    referenceFields: layer.referenceFields ?? !!baseMeasures,
-  }));
+  state.layers = (state.layers || [])
+    .map(({ tracts, baseMeasures, ...layer }) => ({
+      ...layer,
+      reference: layer.reference ?? !!tracts,
+      referenceFields: layer.referenceFields ?? !!baseMeasures,
+      // A web layer's addresses are checked before anything asks them for pictures.
+      ...(layer.web && { web: normalizeWeb(layer.web) }),
+    }))
+    .filter((l) => l.web !== null);
   state.layerViews ||= {};
   state.bookmarks = normalizeBookmarks(state.bookmarks);
   state.comparisons ||= {};

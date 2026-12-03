@@ -1,7 +1,8 @@
 # rumb
 
 A field GIS that runs entirely in your browser: maps, spatial SQL and cluster
-statistics, with no server, no install and nothing uploaded. Open it from
+statistics, with no server, no install and nothing uploaded. It talks to
+other servers only for the web services you add. Open it from
 [GitHub Pages](https://jossammil.github.io/rumb/), drop in your own files, and
 keep working offline. It opens on all 878 Mississippi census tracts with ACS
 poverty and CDC PLACES measures, plus a library of 33 public layers to stack
@@ -172,6 +173,20 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   - Check a join to the tract GEOIDs before mapping it, and count points by
     tract.
   - Map any query that returns geometry or a GEOID, or export it to CSV.
+- **Web services.** The **Browser** panel (Web ▸ Add a web service…) connects
+  to ArcGIS REST (a services root, folder, MapServer, FeatureServer, layer or
+  ImageServer), WMS, WMTS, OGC API – Features and XYZ tile addresses, and
+  lists public presets: USGS National Map basemaps and hydrography, Census
+  TIGERweb, NOAA weather and radar, and USGS water data. A preset is only
+  contacted when you open it.
+  - Map and image services draw as picture layers, as a basemap under
+    everything or over the areas, with the server's legend.
+  - Feature layers come **In view** (fetched again as the map moves, up to
+    4,000 features) or by **Download** (up to 50,000, with an optional
+    filter), which copies them into the project for the table, tools and
+    exports.
+  - Links and projects carry web layers by their address; a link that uses
+    them says which servers it will contact.
 - **Export layers** as GeoPackage, Shapefile (zipped), KML, FlatGeobuf,
   GeoJSON, CSV or GeoParquet: all features, the ones a filter keeps, or the
   selection. GeoPackage, Shapefile, FlatGeobuf and CSV can be in another
@@ -186,7 +201,8 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   reference data, settings, SQL and results, to move or share; **Open a
   project file** restores it. Field Atlas `.bgis` projects still open.
 - **Offline.** Install it as an app, or choose **Download for offline** in the
-  palette. The map, SQL and statistics then work with no network.
+  palette. The map, SQL and statistics then work with no network. Web
+  service layers are not kept offline; download their features first.
 - **Themes for the conditions you work in.**
   - **Workstation** (plain greys, a blue accent, the system's font) is the
     default. It follows your system's light or dark setting, or pin either.
@@ -381,7 +397,14 @@ The spatial query returned one result per tract and counted 39,670 points inside
   Shapefile needs its .shx and .dbf. KML exports carry names and fields, not
   styles beyond each feature's color, and are always longitude and latitude,
   as are GeoJSON and GeoParquet.
-- Everything stays on your device. Projects live in this browser's storage,
+- Web services are reached straight from your browser, with no proxy: a
+  server that does not allow requests from other sites (CORS) cannot be
+  used, and rumb says so. Secured services (tokens, sign-in) are not
+  supported. Picture layers can be styled only by opacity; analysis needs
+  features. WMS and WMTS layers must be offered in Web Mercator
+  (EPSG:3857, or WMTS's GoogleMapsCompatible set).
+- Everything stays on your device, except requests to web services you add,
+  which send the server the area of the map you are looking at. Projects live in this browser's storage,
   which the browser may clear when space runs low unless you let it keep
   them (Projects on this device). A project file is the only way to move
   work to another browser. Undo covers the project's layers, styles,

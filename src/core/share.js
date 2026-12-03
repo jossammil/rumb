@@ -2,8 +2,9 @@
 // #state=, so nothing is uploaded and the server never sees it (the part
 // after # stays in the browser). Only built-in data travels: the camera, the
 // stacked catalog layers and their looks, styles and classes, the filter,
-// the selection and Compare's settings for the reference layer. Imported
-// files, SQL, query layers and analysis results never go into a link.
+// the selection and Compare's settings for the reference layer, and web
+// service layers by their addresses (not their legends). Imported files,
+// SQL, query layers and analysis results never go into a link.
 // Format: "1." + base64url(deflate-raw(JSON)), or "0." + base64url(JSON)
 // where the browser cannot compress. Pure apart from CompressionStream.
 import { normalizeFilter } from "../geo/filter.js";
@@ -13,6 +14,7 @@ import { normalizeFieldConfig } from "./fields.js";
 import { METHODS } from "../stats/methods.js";
 import { densitySpec, derivedSpec, MODEL_KINDS } from "./derived.js";
 import { WEIGHT_KINDS } from "../stats/neighbors.js";
+import { normalizeWeb, webLayer } from "../web/layers.js";
 
 /** Longest link part rumb writes (characters after #state=). */
 export const SHARE_LIMIT = 8000;
@@ -94,9 +96,32 @@ export function shareState(state, { camera, isShared, reference }) {
     c: state.comparisons?.[reference] ? pick(state.comparisons[reference], ["components", "color", "selected"]) : undefined,
     // Generated layers (density surfaces) travel as their specs and are rebuilt.
     gen: (state.layers || []).filter((l) => l.generated && stack.some((e) => e.id === l.id)).map((l) => l.generated),
+    // Web service layers travel as their addresses (legends are fetched again where needed).
+    web: (state.layers || [])
+      .filter((l) => l.web && stack.some((e) => e.id === l.id))
+      .map((l) => {
+        const { legend, ...web } = l.web;
+        return { n: l.name, w: web };
+      }),
   };
   if (!data.gen.length) delete data.gen;
+  if (!data.web.length) delete data.web;
   return JSON.parse(JSON.stringify(data));
+}
+
+/** The web service layers a link asks for, rebuilt from checked specs. */
+export function webLayersOf(data) {
+  const out = [];
+  for (const x of Array.isArray(data?.web) ? data.web.slice(0, 12) : []) {
+    const web = normalizeWeb(x?.w);
+    if (!web) continue;
+    try {
+      out.push(webLayer(str(x.n, 120) || "", web));
+    } catch {
+      /* not a usable address */
+    }
+  }
+  return out;
 }
 
 /** The generated layers a link asks for, as safe specs. */

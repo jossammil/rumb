@@ -150,7 +150,7 @@ export function createStyle(app) {
     $("look-height").value = String(look.height ?? COLUMN_HEIGHT.default);
     $("look-heat").value = String(look.heatRadius ?? HEAT_RADIUS.default);
     $("look-color").value = uniformOf(l);
-    $("look-opacity").value = String(look.opacity ?? (kind === "point" ? 1 : 0.94));
+    $("look-opacity").value = String(look.opacity ?? (kind === "point" || kind === "raster" ? 1 : 0.94));
     $("look-size").value = String(look.size ?? (kind === "line" ? 3 : 5));
     $("look-shape").value = look.shape || "circle";
     $("look-outline").value = String(look.outline ?? 0.75);
@@ -332,6 +332,11 @@ export function createStyle(app) {
     for (const e of state.stack) {
       const l = app.layerById(e.id);
       if (!l || !app.atlas.has(e.id)) continue;
+      // Pictures from a server: their legend is the server's.
+      if (l.web?.raster) {
+        legends.set(e.id, { colors: [], title: null, items: (l.web.legend || []).map((x) => ({ src: x.src, text: x.label })) });
+        continue;
+      }
       const drawn = colorize(l, viewOf(l));
       lastDrawn.set(e.id, drawn.annotated);
       // The spatial filter dims (or hides) what it leaves out.
@@ -391,7 +396,10 @@ export function createStyle(app) {
         }
       : null;
     lookTitle = null;
-    if (focusLook?.render === "hexbin") {
+    if (l.web?.raster) {
+      items = [];
+      renderLegend(legend, { kind: "categories", title: l.name, items, note: "Drawn by " + (l.web.raster.attribution || l.source), action });
+    } else if (focusLook?.render === "hexbin") {
       const lg = focusLook.legend;
       lookTitle = "Points per hexagon (" + number(lg.miles, 1) + " mi)";
       items = classItems(lg.colors, lg.cuts, null).filter((x) => !x.missing);

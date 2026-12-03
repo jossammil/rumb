@@ -1,0 +1,198 @@
+{
+ "currentVersion": 11.3,
+ "cimVersion": "3.3.0",
+ "id": 6,
+ "name": "Flowline - Large Scale",
+ "type": "Feature Layer",
+ "description": "Abstract:\nThe National Hydrography Dataset (NHD) is a feature-based database that interconnects and uniquely identifies the stream segments or reaches that make up the nation's surface water drainage ",
+ "geometryType": "esriGeometryPolyline",
+ "sourceSpatialReference": {
+  "wkid": 102100,
+  "latestWkid": 3857,
+  "xyTolerance": 0.014825979256467222,
+  "zTolerance": 0.001,
+  "mTolerance": 0.002,
+  "falseX": -20037700,
+  "falseY": -30241100,
+  "xyUnits": 8633.21537943329,
+  "falseZ": -100000,
+  "zUnits": 10000,
+  "falseM": 0,
+  "mUnits": 8000
+ },
+ "copyrightText": "U.S. Geological Survey",
+ "parentLayer": null,
+ "subLayers": [],
+ "minScale": 73220,
+ "maxScale": 0,
+ "referenceScale": 0.0,
+ "defaultVisibility": true,
+ "extent": {
+  "xmin": -19942895.93534643,
+  "ymin": -1617170.5568981804,
+  "xmax": 20012473.914773434,
+  "ymax": 11537091.63764175,
+  "spatialReference": {
+   "wkid": 102100,
+   "latestWkid": 3857,
+   "xyTolerance": 0.001,
+   "zTolerance": 0.001,
+   "mTolerance": 0.001,
+   "falseX": -21950421.053211346,
+   "falseY": -30241100,
+   "xyUnits": 144357891.6793486,
+   "falseZ": -100000,
+   "zUnits": 10000,
+   "falseM": -100000,
+   "mUnits": 10000
+  }
+ },
+ "hasAttachments": false,
+ "htmlPopupType": "esriServerHTMLPopupTypeNone",
+ "displayField": "GNIS_NAME",
+ "typeIdField": "ftype",
+ "subtypeFieldName": "ftype",
+ "subtypeField": "ftype",
+ "defaultSubtypeCode": 468,
+ "fields": [
+  {
+   "name": "OBJECTID",
+   "type": "esriFieldTypeOID",
+   "alias": "OBJECTID",
+   "domain": null
+  },
+  {
+   "name": "permanent_identifier",
+   "type": "esriFieldTypeString",
+   "alias": "PERMANENT_IDENTIFIER",
+   "length": 40,
+   "domain": null
+  },
+  {
+   "name": "fdate",
+   "type": "esriFieldTypeDate",
+   "alias": "FDATE",
+   "length": 8,
+   "domain": null
+  },
+  {
+   "name": "resolution",
+   "type": "esriFieldTypeInteger",
+   "alias": "Resolution",
+   "domain": null
+  },
+  {
+   "name": "gnis_id",
+   "type": "esriFieldTypeString",
+   "alias": "GNIS_ID",
+   "length": 10,
+   "domain": null
+  },
+  {
+   "name": "gnis_name",
+   "type": "esriFieldTypeString",
+   "alias": "GNIS_NAME",
+   "length": 65,
+   "domain": null
+  }
+ ],
+ "geometryField": {
+  "name": "Shape",
+  "type": "esriFieldTypeGeometry",
+  "alias": "Shape"
+ },
+ "indexes": [
+  {
+   "name": "FDO_OBJECTID",
+   "fields": "OBJECTID",
+   "isAscending": true,
+   "isUnique": true,
+   "description": ""
+  },
+  {
+   "name": "FDO_Shape",
+   "fields": "Shape",
+   "isAscending": true,
+   "isUnique": false,
+   "description": ""
+  },
+  {
+   "name": "FDO_globalid",
+   "fields": "globalid",
+   "isAscending": true,
+   "isUnique": false,
+   "description": ""
+  }
+ ],
+ "relationships": [],
+ "canModifyLayer": true,
+ "canScaleSymbols": false,
+ "hasLabels": true,
+ "capabilities": "Map,Query,Data",
+ "maxRecordCount": 2000,
+ "supportsStatistics": true,
+ "supportsExceedsLimitStatistics": true,
+ "supportsAdvancedQueries": true,
+ "hasZ": true,
+ "hasM": true,
+ "supportedQueryFormats": "JSON, geoJSON, PBF",
+ "isDataVersioned": false,
+ "ownershipBasedAccessControlForFeatures": {
+  "allowOthersToQuery": true
+ },
+ "useStandardizedQueries": true,
+ "supportedSpatialRelationships": [
+  "esriSpatialRelIntersects",
+  "esriSpatialRelContains",
+  "esriSpatialRelCrosses",
+  "esriSpatialRelEnvelopeIntersects",
+  "esriSpatialRelIndexIntersects",
+  "esriSpatialRelOverlaps",
+  "esriSpatialRelTouches",
+  "esriSpatialRelWithin",
+  "esriSpatialRelRelation"
+ ],
+ "advancedQueryCapabilities": {
+  "useStandardizedQueries": true,
+  "supportsStatistics": true,
+  "supportsPercentileStatistics": true,
+  "supportsHavingClause": true,
+  "supportsOrderBy": true,
+  "supportsDistinct": true,
+  "supportsCountDistinct": true,
+  "supportsAdvancedQueryRelated": true,
+  "supportsQueryRelatedPagination": true,
+  "supportsPagination": true,
+  "supportsLod": false,
+  "supportsQueryWithLodSR": false,
+  "supportsTrueCurve": true,
+  "supportsQueryWithDatumTransformation": true,
+  "supportsReturningQueryExtent": true,
+  "supportsQueryWithDistance": true,
+  "supportsSqlExpression": true,
+  "supportsTimeRelation": true,
+  "supportsSqlFormat": false,
+  "supportsQueryAnalytic": false,
+  "supportsCurrentUserQueries": true
+ },
+ "supportsDatumTransformation": true,
+ "dateFieldsTimeReference": null,
+ "preferredTimeReference": null,
+ "datesInUnknownTimezone": false,
+ "hasGeometryProperties": true,
+ "geometryProperties": {
+  "shapeLengthFieldName": "Shape_Length",
+  "units": "esriMeters",
+  "mapUnits": {
+   "uwkid": 9001
+  }
+ },
+ "hasMetadata": true,
+ "isDataArchived": false,
+ "archivingInfo": {
+  "supportsQueryWithHistoricMoment": false,
+  "startArchivingMoment": -1
+ },
+ "supportsCoordinatesQuantization": true,
+ "supportsDynamicLegends": true
+}

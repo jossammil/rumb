@@ -9,7 +9,7 @@ const SECTIONS = ["sec-filter", "sec-analyze"];
 
 export function renderScope(app) {
   const l = app.layer(),
-    { viewOnly, reason } = layerScope(l);
+    { viewOnly, reason, raster } = layerScope(l);
   for (const id of SECTIONS) {
     const section = $(id);
     if (!section) continue;
@@ -28,7 +28,7 @@ export function renderScope(app) {
           text: "Use " + app.ref.name,
           onclick: () => app.focusLayer(app.ref.id),
         }),
-        h("button", {
+        !raster && h("button", {
           class: "plain-btn",
           "data-scope-action": "state",
           text: "Open the state at the map's center",

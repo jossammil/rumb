@@ -5,6 +5,9 @@
 //   areas  (fills, outlines, lines)   below the roads   → before "anchor-areas"
 //   points (circles)                  above the roads   → before "anchor-points"
 //   labels (text)                     above selections  → before "anchor-labels"
+// A raster layer (a web map service's pictures) draws in the areas band, in
+// stack order with the fills, or as a basemap over the backdrop's land and
+// water, below its rivers and boundaries → before "anchor-basemap".
 // Within a band, layers follow the stack order, bottom to top. So points always
 // draw over polygons, and the stack order decides which polygons cover which.
 //
@@ -14,13 +17,13 @@
 
 import { labelSpec } from "./labels.js";
 
-export const ANCHORS = { area: "anchor-areas", point: "anchor-points", label: "anchor-labels" };
+export const ANCHORS = { basemap: "anchor-basemap", area: "anchor-areas", point: "anchor-points", label: "anchor-labels" };
 
 /** The MapLibre source id for a rumb layer. */
 export const sourceId = (id) => "lyr-" + id;
 
 /** Geometry kinds: a catalog layer says what it holds; query layers may mix. */
-export const KINDS = ["polygon", "point", "line", "mixed"];
+export const KINDS = ["polygon", "point", "line", "mixed", "raster"];
 
 /**
  * A layer's look. Stack entries store the reader's choices (core/stack.js);
@@ -106,6 +109,14 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
   };
   const add = (suffix, band, interactive, spec) =>
     out.push({ id: source + "-" + suffix, band, interactive, spec: { id: source + "-" + suffix, source, ...layerOf, ...spec, ...range(spec) } });
+  if (kind === "raster") {
+    // Opacity is the reader's own (fully opaque by default), not the fills' default.
+    add("raster", style.basemap ? "basemap" : "area", false, {
+      type: "raster",
+      paint: { "raster-opacity": style.fillOpacity ?? 1, "raster-fade-duration": 0 },
+    });
+    return out;
+  }
   if (tiled) {
     add("fill", "area", true, { type: "fill", paint: { "fill-color": color, "fill-opacity": fade(st.fillOpacity) } });
     add("outline", "area", false, {
@@ -225,7 +236,7 @@ export function kindOf(features) {
  * specsOf(id) returns that layer's specs.
  */
 export function orderMapLayers(ids, specsOf) {
-  const bands = { area: [], point: [], label: [] };
+  const bands = { basemap: [], area: [], point: [], label: [] };
   for (const id of ids) for (const s of specsOf(id)) bands[s.band].push(s.id);
-  return [...bands.area, ...bands.point, ...bands.label];
+  return [...bands.basemap, ...bands.area, ...bands.point, ...bands.label];
 }
