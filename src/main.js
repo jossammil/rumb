@@ -50,7 +50,6 @@ import { createLog } from "./panels/log.js";
 import { bookmarkView, goToBookmark, openBookmarks } from "./panels/bookmarks.js";
 import { describeLayer, openLibrary, renderLayers } from "./panels/layers.js";
 import { createProperties } from "./panels/properties.js";
-import { createTable } from "./panels/table.js";
 import { createStyle } from "./panels/style.js";
 import { createTools } from "./panels/tools.js";
 import { createFilter } from "./panels/filter.js";
@@ -296,7 +295,7 @@ async function start() {
         }
       if (changed && ready) renderAll();
     },
-    /** The focus layer: the one the style panel, inspector and analysis act on. */
+    /** The current layer: the one Properties, the inspector and analysis act on. */
     layer: () => app.layerById(store.state.active),
     /** A layer's geometry kind: "polygon", "point", "line" or "mixed". */
     kindOf: (l) => l.meta?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
@@ -566,7 +565,7 @@ async function start() {
       // map, while its panel is in the layout.
       leaveCompare();
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
-    if (added.includes("table")) app.table.render();
+    if (added.includes("table")) loadTable().then((t) => t.render(), report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -948,7 +947,16 @@ async function start() {
   ]);
   app.style = createStyle(app);
   app.properties = createProperties(app);
-  app.table = createTable(app);
+  // The attribute table loads the first time it shows (panels/table.js).
+  let table = null;
+  const loadTable = async () => (table ||= (await import("./panels/table.js")).createTable(app));
+  app.table = {
+    open: (id) => loadTable().then((t) => t.open(id), report),
+    render: () => table?.render(),
+    step: (delta) => loadTable().then((t) => t.step(delta), report),
+    /** The feature's place in the table's rows, once the table has loaded: { k, of } or null. */
+    placeOf: (id) => table?.placeOf(id) ?? null,
+  };
   app.values = app.style.values;
   app.inspector = createInspector(app);
   app.analysis = createAnalysis(app);

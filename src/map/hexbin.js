@@ -11,7 +11,7 @@ const SQRT3 = Math.sqrt(3);
 const project = ([lon, lat]) => [R * lon * RAD, R * Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2))];
 const unproject = ([x, y]) => [x / R / RAD, (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / RAD];
 
-/** Hexagon sizes the Style panel offers, in miles (center to corner). */
+/** Hexagon sizes Properties ▸ Symbology offers, in miles (center to corner). */
 export const HEX_MILES = { min: 0.5, max: 50, default: 5 };
 
 /** Rounds fractional axial coordinates to the hexagon that holds them. */

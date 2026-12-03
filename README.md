@@ -18,8 +18,8 @@ navigator's course of constant bearing. It was called Field Atlas (repository
 - **A desktop GIS workspace.** A menu bar (Project, View, Layer, Select,
   Vector, Analysis, Help), a toolbar, and docked panels around the map, as in
   QGIS.
-  - Panels: Layers, Data, Style, Analysis, Filter, Identify, Compare, SQL and
-    a Log of every message.
+  - Panels: Layers, Data, Properties, Analysis, Filter, Identify, Compare,
+    Table, SQL and a Log of every message.
   - Drag a panel's tab to another dock, split a dock with its ⋯ menu, fold a
     dock to its tabs, and drag or arrow-key the dividers. The layout is kept
     for your next visit. Layouts 1–4 (Workstation, Compare, Data and SQL, Map
@@ -31,8 +31,8 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     the zoom, the CRS, timings, whether the project is saved, and new
     messages.
   - On a phone, one panel at a time, picked along the foot.
-- **Maps.** Choropleths of any numeric field, colors by category, or a single
-  color.
+- **Maps.** Choropleths of any numeric field (graduated), colors by category
+  (Okabe–Ito), rules, or a single color.
   - Classes: quantile, equal interval, natural breaks (Jenks), standard
     deviation or manual breaks, with 3 to 9 classes.
   - Palettes: six sequential ones (Viridis, Magma and Cividis among them) and
@@ -54,13 +54,39 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   state, drawn from map tiles from zoom 5. They can be styled, classified
   and clicked, and a tract's **Open <state>** opens its state at the same
   place.
-- **Layers.** Stack several layers, reorder, hide and remove them.
+- **Layers.** A layer tree, as in QGIS: stack several layers, drag them to
+  reorder, put them in groups, hide and remove them.
+  - Each row has a visibility box and its legend under its name. A group's
+    box hides all its layers; groups fold and rename in place.
+  - Right-click a layer (or its ⋯) to zoom to it, open its properties or
+    attribute table, rename, duplicate, export, show its feature count, move
+    it or group it. Alt+↑/↓ moves the selected layer, F2 renames it.
+  - Points always draw above areas; the order decides which areas cover
+    which.
   - **Add layer** (**N**) opens the library: 33 public layers for Mississippi.
     These include fire stations, schools, hospitals and pharmacies, districts,
     2020 Census county and school-district tables, and County Health Rankings
     2025. Each loads only when added.
-  - Each layer has its own look: color, opacity, size, point shape, outline
-    and labels.
+  - **Properties** (**S**) for the current layer, in five tabs:
+    - Symbology: single color, graduated, categorized, or rule-based (each
+      feature takes the first rule it matches; "everything else" catches
+      the rest), and the look: color, size, point shape.
+    - Labels: a field or a text such as `{name} ({city})`, size, colors,
+      halo, placement, zoom range, overlap and a priority field.
+    - Rendering: opacity, outline, and the zoom range the layer shows in.
+    - Fields: aliases (used in legends, popups and tables), hidden fields,
+      and which fields a popup lists.
+    - Source: what the layer is, its CRS, extent, feature count and SQL.
+  - **Attribute table** (toolbar, Layer menu, or a layer's menu): one tab
+    per layer in the bottom dock.
+    - Click a header to sort; its filter button filters by range or text,
+      with missing values kept, dropped or alone, AND or OR, and shows a
+      histogram and statistics, or value counts.
+    - Search every field; show only the selected rows or those in view.
+    - Rows and the map's selection follow each other. Double-click (or
+      Enter) zooms to a feature; arrow keys, and ‹ › in Identify, step
+      through the rows and pan to each.
+    - Export the rows shown as CSV.
   - Point layers can also be drawn as hexagon bins (flat or as 3D columns,
     classed by count, with a popup listing each hexagon's points) or as a
     heatmap. **V** tilts the map, and 3D columns tilt it for you.
@@ -177,8 +203,9 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | Ctrl/⌘ K or `:` | Command palette: commands, layers, measures, themes, places, coordinates |
 | 1 2 3 4 | Layouts: Workstation, Compare, Data and SQL, Map only |
 | F10 | The menu bar (arrow keys move through it) |
-| L S A | Layers, map style, spatial analysis settings |
-| N, J / K | Add a layer from the library; focus the layer below / above |
+| L S A | Layers, layer properties, spatial analysis settings |
+| N, J / K | Add a layer from the library; the layer below / above becomes current |
+| Alt+↑ / ↓, F2 | In the Layers panel: move the layer, rename it |
 | R | Run Find clusters |
 | F or `/` | Find a feature |
 | C, B, D, X | Radius filter, buffer the selection, draw an area, clear the filter |
