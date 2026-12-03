@@ -1946,6 +1946,7 @@ await check("compare-districts", async () => {
 await check("compare-mobile", async () => {
   const p = page;
   await p.setViewportSize({ width: 390, height: 844 });
+  await p.locator('[data-pane="phone"]').waitFor();
   expect(await noOverflow(p), "page wider than a 390px phone");
   // One panel at a time: Compare, then the map it colors, still comparing.
   await p.click('[data-switch="compare"]');
