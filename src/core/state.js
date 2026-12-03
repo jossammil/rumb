@@ -5,6 +5,7 @@ import { normalizeBookmarks } from "./bookmarks.js";
 import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
 import { normalizeWeb } from "../web/layers.js";
 import { normalizeRaster } from "../raster/layers.js";
+import { normalizeLayouts } from "../print/layout.js";
 
 /** Settings each map layer remembers when you switch away from it and back. */
 export const LAYER_VIEW_KEYS = [
@@ -106,6 +107,8 @@ export function defaults(catalog) {
     bookmarks: [],
     // Toolbox runs, newest first (tools/run.js): { tool, values, at, label, layer }.
     toolRuns: [],
+    // Print layouts (print/layout.js): kept with the project, never in a share link.
+    layouts: [],
   };
 }
 
@@ -154,6 +157,7 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
   state.toolRuns = (Array.isArray(state.toolRuns) ? state.toolRuns : [])
     .filter((r) => r && typeof r.tool === "string" && r.values && typeof r.values === "object")
     .slice(0, 30);
+  state.layouts = normalizeLayouts(state.layouts);
   state.comparisons ||= {};
   // Projects saved before layers could stack drew only the active layer.
   const known = new Set([referenceLayer(catalog).id, ...state.layers.map((l) => l.id)]);

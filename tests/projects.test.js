@@ -82,6 +82,7 @@ test("changes are named", () => {
   assert.equal(describeChange(added, { ...added, stack: [base.stack[0], { id: "fire", visible: false }] }, nameOf), "hide Fire stations");
   assert.equal(describeChange(added, { ...added, stack: [base.stack[0], { id: "fire", visible: true, look: { opacity: 0.5 } }] }, nameOf), "change Fire stations");
   assert.equal(describeChange(base, { ...base, palette: "Ember" }), "change symbology");
+  assert.equal(describeChange(base, { ...base, layouts: [{ id: "layout-1" }] }), "change print layouts");
   assert.equal(describeChange(base, { ...base, filter: { kind: "radius" } }), "set the filter");
   assert.equal(describeChange(base, { ...base, view: "sql", rule: "rook" }), "change analysis settings");
 });
