@@ -38,6 +38,8 @@ export function createStyle(app) {
     wasTall = false;
   /** Each layer's features as last drawn (with __rumb_color and __rumb_class), for exports. */
   const lastDrawn = new Map();
+  /** Each stacked layer's legend as last drawn (rowLegend), by id. */
+  let rowLegends = new Map();
   /** Features of the active layer by ID, as last drawn. */
   const values = new Map();
 
@@ -473,11 +475,35 @@ export function createStyle(app) {
       });
     }
     renderOthers(legend, others);
+    rowLegends = legends;
     fillLegends(app, legends);
     // A scan's windows, or a point pattern's centers and ellipse, draw over the map while the result shows.
     app.atlas.setAnalysisShapes(clustered && state.result.circles ? state.result.circles : null);
     app.filter?.renderSummary();
     app.renderInspector();
+  }
+
+  /**
+   * The shown layers' legends as data, top of the stack first, for print:
+   * [{ id, name, kind, title, items: [{ color, text } | { src, text }],
+   * ramp (colors with no classes: hexagons, heatmaps), more, credit }].
+   * ids limits it to those layers.
+   */
+  function legendSpecs(ids = null) {
+    const { state } = app;
+    return [...state.stack]
+      .reverse()
+      .filter((e) => isShown(e, state.groups) && rowLegends.has(e.id) && (!ids || ids.includes(e.id)))
+      .map((e) => {
+        const l = app.layerById(e.id),
+          lg = rowLegends.get(e.id);
+        const kind = app.kindOf(l);
+        let items = lg.items || [],
+          ramp = null;
+        if (!items.length && lg.colors?.length > 1) ramp = lg.colors;
+        else if (!items.length && lg.colors?.length === 1) items = [{ color: lg.colors[0], text: l.name }];
+        return { id: e.id, name: l.name, kind, title: lg.title && lg.title !== l.name ? lg.title : null, items, ramp, more: lg.more || 0, credit: l.meta?.credit || null };
+      });
   }
 
   return {
@@ -488,6 +514,7 @@ export function createStyle(app) {
     legendItems: () => items,
     /** The other shown layers' legend entries, top first: { name, kind, colors, note, credit }. */
     legendOthers: () => others,
+    legendSpecs,
     drawn: (id) => lastDrawn.get(id) || [],
     /** What the focus layer's colors show when it is drawn as hexagons or a heatmap, else null. */
     lookTitle: () => lookTitle,
