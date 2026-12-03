@@ -2771,6 +2771,207 @@ await check("narrow", async () => {
 });
 
 // ---- offline -------------------------------------------------------------------
+// The toolbox (src/tools): a tool's form runs SQL in DuckDB, and the result
+// is imported as a new table and layer. Areas and counts are checked against
+// sf (scripts/reference-tools.R).
+const toolResult = async (p, name) => {
+  await p.waitForFunction((name) => window.rumb.state.layers.some((l) => l.name === name && l.collection?.features.length), name, { timeout: 60000 });
+  return p.evaluate((name) => {
+    const l = window.rumb.state.layers.find((x) => x.name === name);
+    return { id: l.id, rows: l.collection.features.map((f) => f.properties) };
+  }, name);
+};
+// Opens a tool's form filled with values (as History does) and runs it.
+const runTool = async (p, id, values) => {
+  await p.evaluate(({ id, values }) => window.rumb.app.toolbox.open(id, values), { id, values });
+  await p.locator("#toolbox-form h3").waitFor();
+  await p.click("#toolbox-run");
+};
+const near = (a, b, rel = 1e-3) => Math.abs(a - b) <= rel * Math.abs(b);
+const selectedCount = (p) => p.evaluate(() => window.rumb.app.selection().length);
+
+await check("toolbox-search", async () => {
+  const p = await openPage();
+  await p.click('.menubar-item[data-menu="analysis"]');
+  await p.locator('.menu-item[data-command="toolbox"]').click();
+  await p.locator("#toolbox-search").waitFor();
+  // Search ranks the tools; Enter opens the first one's form.
+  await p.fill("#toolbox-search", "buff");
+  await p.waitForFunction(() => document.querySelector("#toolbox-tools [data-tool]")?.dataset.tool === "buffer");
+  await p.press("#toolbox-search", "Enter");
+  await waitText("#toolbox-form h3", "Buffer", p);
+  expect((await p.inputValue("#tool-distance")) === "1", "the distance starts at 1");
+  // Back to the list; a search with no match says so.
+  await p.click('#toolbox-form [aria-label="Back to the tools"]');
+  await p.fill("#toolbox-search", "zzqx");
+  await waitText("#toolbox-tools", "No tool matches", p);
+  // rumb's own tools are in the toolbox too: Hot spots opens Spatial statistics.
+  await p.fill("#toolbox-search", "hot spots");
+  const first = await p.locator("#toolbox-tools [data-tool]").first().getAttribute("data-tool");
+  expect(/^method-/.test(first), "first match for hot spots: " + first);
+  // The Vector menu opens a tool's form.
+  await p.click('.menubar-item[data-menu="vector"]');
+  await p.locator('.menu-item[data-command="tool:dissolve"]').click();
+  await waitText("#toolbox-form h3", "Dissolve", p);
+  await shot("toolbox-search", p);
+  await p.context().close();
+});
+
+await check("buffer-dissolve", async () => {
+  const ref = JSON.parse(await readFile("tests/tools-reference.json", "utf8"));
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  // Buffer from the form: 1 mile around each station, dissolved into one area.
+  await p.evaluate(() => window.rumb.app.toolbox.open("buffer"));
+  await p.selectOption("#tool-layer", "fire_stations_2020");
+  await p.fill("#tool-distance", "1");
+  await p.check("#tool-dissolve");
+  await p.click("#toolbox-run");
+  const buffered = await toolResult(p, "Fire stations buffer 1 mi");
+  expect(buffered.rows.length === 1 && buffered.rows[0].features === 1043, "dissolved buffer " + JSON.stringify(buffered.rows));
+  // Its area, from the field calculator's helper, matches GEOS through sf.
+  await runTool(p, "field-calculator", { layer: { id: buffered.id }, field: "sqmi", expression: "$area_sqmi" });
+  const area = (await toolResult(p, "Fire stations buffer 1 mi with sqmi")).rows[0].sqmi;
+  expect(near(area, ref.buffer.dissolved), `buffer area ${area} vs sf ${ref.buffer.dissolved}`);
+  // Dissolve the tracts by county: one area for each of the 82 counties.
+  await runTool(p, "dissolve", { layer: { id: "tracts" }, field: "county" });
+  const counties = await toolResult(p, "Mississippi tracts dissolved by county");
+  expect(counties.rows.length === ref.dissolve.counties, "counties " + counties.rows.length);
+  const hinds = counties.rows.find((r) => r.county === "Hinds County");
+  expect(hinds?.features === 67, "Hinds tracts " + JSON.stringify(hinds));
+  // The log keeps the SQL that ran.
+  await openPanel(p, "log");
+  await waitText("#log-list", "ST_Union_Agg", p);
+  await shot("buffer-dissolve", p);
+  await p.context().close();
+});
+
+await check("spatial-join", async () => {
+  const ref = JSON.parse(await readFile("tests/tools-reference.json", "utf8")).join;
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  // Count the stations each tract contains.
+  await p.evaluate(() => window.rumb.app.toolbox.open("spatial-join"));
+  await p.selectOption("#tool-layer", "tracts");
+  await p.selectOption("#tool-join", "fire_stations_2020");
+  await p.selectOption("#tool-predicate", "contains");
+  await p.selectOption("#tool-how", "count");
+  await p.click("#toolbox-run");
+  const { rows } = await toolResult(p, "Mississippi tracts joined with Fire stations");
+  const counts = rows.map((r) => r.count);
+  expect(rows.length === ref.tracts, "tracts " + rows.length);
+  expect(counts.reduce((a, b) => a + b, 0) === ref.stations, "stations counted " + counts.reduce((a, b) => a + b, 0));
+  expect(counts.filter((n) => n > 0).length === ref.withStations, "tracts with stations " + counts.filter((n) => n > 0).length);
+  expect(rows.find((r) => r.GEOID === ref.most.GEOID)?.count === ref.most.count, "the tract with the most stations");
+  await p.context().close();
+});
+
+await check("select-by-expression", async () => {
+  const p = await openPage();
+  const expected = (test) => p.evaluate((src) => window.rumb.app.layerById("tracts").collection.features.filter((f) => new Function("r", "return " + src)(f.properties)).length, test);
+  // Select ▸ Select by expression: the field picker and its values build the condition.
+  await p.click('.menubar-item[data-menu="select"]');
+  await p.locator('.menu-item[data-command="select-expression"]').click();
+  await waitText("#toolbox-form h3", "Select by expression", p);
+  await p.locator('#toolbox-form .tool-fields:not(.tool-values) .tool-field', { hasText: /^county$/ }).click();
+  await p.locator("#toolbox-form .tool-values:not([hidden])").waitFor();
+  await p.locator("#tool-expression").pressSequentially(" = ");
+  await p.locator("#toolbox-form .tool-values .tool-field", { hasText: "'Adams County'" }).click();
+  expect((await p.inputValue("#tool-expression")) === `"county" = 'Adams County'`, "built " + (await p.inputValue("#tool-expression")));
+  await p.click("#toolbox-run");
+  const adams = await expected("r.county === 'Adams County'");
+  await p.waitForFunction((n) => window.rumb.app.selection().length === n, adams);
+  // A new condition replaces it; "within" keeps only what is selected and matches.
+  await runTool(p, "select-expression", { layer: { id: "tracts" }, expression: "poverty_pct > 30" });
+  const poor = await expected("r.poverty_pct > 30");
+  await p.waitForFunction((n) => window.rumb.app.selection().length === n, poor);
+  await runTool(p, "select-expression", { layer: { id: "tracts" }, expression: "county = 'Hinds County'", mode: "within" });
+  const both = await expected("r.poverty_pct > 30 && r.county === 'Hinds County'");
+  await p.waitForFunction((n) => window.rumb.app.selection().length === n, both);
+  expect(both > 0 && both < poor, "within " + both);
+  // Invert, then clear.
+  await p.evaluate(() => window.rumb.runCommand("invert-selection"));
+  await p.waitForFunction((n) => window.rumb.app.selection().length === n, 878 - both);
+  await p.evaluate(() => window.rumb.runCommand("clear-selection"));
+  await p.waitForFunction(() => window.rumb.app.selection().length === 0);
+  // The map's freehand and radius tools select what they cover.
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.2, 32.3], zoom: 9 }));
+  await p.click('[data-mode="lasso"]');
+  const box = await p.locator("#map").boundingBox();
+  const cx = box.x + box.width / 2,
+    cy = box.y + box.height / 2;
+  await p.mouse.move(cx + 80, cy);
+  await p.mouse.down();
+  for (let a = 0.2; a <= 2 * Math.PI + 0.2; a += 0.2) await p.mouse.move(cx + 80 * Math.cos(a), cy + 80 * Math.sin(a));
+  await p.mouse.up();
+  await p.waitForFunction(() => window.rumb.app.selection().length > 5);
+  const lasso = await selectedCount(p);
+  await p.click('[data-mode="select-radius"]');
+  await p.mouse.click(cx, cy);
+  await p.mouse.move(cx + 120, cy, { steps: 4 });
+  await waitText("#circle-radius", "mi", p);
+  await p.mouse.click(cx + 120, cy);
+  await p.waitForFunction((n) => window.rumb.app.selection().length > n, lasso);
+  await shot("select-by-expression", p);
+  await p.context().close();
+});
+
+await check("field-calculator", async () => {
+  const ref = JSON.parse(await readFile("tests/tools-reference.json", "utf8")).dissolve;
+  const p = await openPage();
+  await runTool(p, "dissolve", { layer: { id: "tracts" }, field: "county" });
+  const counties = await toolResult(p, "Mississippi tracts dissolved by county");
+  // Vector ▸ Field calculator: a new field from a geometry helper.
+  await p.click('.menubar-item[data-menu="vector"]');
+  await p.locator('.menu-item[data-command="tool:field-calculator"]').click();
+  await waitText("#toolbox-form h3", "Field calculator", p);
+  await p.selectOption("#tool-layer", counties.id);
+  await p.fill("#tool-field", "sqmi");
+  await p.locator("#toolbox-form .tool-helpers .tool-field", { hasText: /^\$area_sqmi$/ }).click();
+  await p.click("#toolbox-run");
+  const { rows } = await toolResult(p, "Mississippi tracts dissolved by county with sqmi");
+  const worst = Math.max(...rows.map((r) => Math.abs(r.sqmi - ref.area[r.county]) / ref.area[r.county]));
+  expect(rows.length === ref.counties && worst < 1e-3, "county areas differ from sf by up to " + worst);
+  // An existing field is replaced in place.
+  await runTool(p, "field-calculator", { layer: { id: "tracts" }, field: "county", expression: "upper(county)" });
+  const upper = await toolResult(p, "Mississippi tracts with county");
+  expect(upper.rows.length === 878 && upper.rows.every((r) => r.county === r.county.toUpperCase()) && !("county_1" in upper.rows[0]), "upper " + JSON.stringify(upper.rows[0]));
+  // A mistake says what went wrong, and adds no layer.
+  const layers = await p.evaluate(() => window.rumb.state.layers.length);
+  await runTool(p, "field-calculator", { layer: { id: "tracts" }, field: "x", expression: "no_such_field + 1" });
+  await waitText("#toast", "no_such_field", p);
+  expect((await p.evaluate(() => window.rumb.state.layers.length)) === layers, "an error added a layer");
+  await p.context().close();
+});
+
+await check("tool-history-rerun", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await runTool(p, "buffer", { layer: { id: "fire_stations_2020" }, distance: { value: 1, unit: "mi" } });
+  await toolResult(p, "Fire stations buffer 1 mi");
+  // Analysis ▸ Tool history lists the run; Open fills its form again.
+  await p.click('.menubar-item[data-menu="analysis"]');
+  await p.locator('.menu-item[data-command="tool-history"]').click();
+  await waitText("#toolbox-history", "Buffer", p);
+  await p.locator('#toolbox-history [data-run="0"] button').click();
+  await waitText("#toolbox-form h3", "Buffer", p);
+  expect((await p.inputValue("#tool-layer")) === "fire_stations_2020" && (await p.inputValue("#tool-distance")) === "1", "the form is not the run's");
+  await p.fill("#tool-distance", "2");
+  await p.click("#toolbox-run");
+  const two = await toolResult(p, "Fire stations buffer 2 mi");
+  expect(two.rows.length === 1043, "2 mi buffers " + two.rows.length);
+  await p.waitForFunction(() => window.rumb.state.toolRuns.length === 2);
+  // Undo takes back the second run (its layer and its history line).
+  await p.evaluate(() => window.rumb.runCommand("undo"));
+  await p.waitForFunction(() => !window.rumb.state.layers.some((l) => l.name === "Fire stations buffer 2 mi") && window.rumb.state.toolRuns.length === 1);
+  // The history is kept with the project.
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await p.waitForFunction(() => window.rumb.state.toolRuns?.length === 1 && window.rumb.state.layers.some((l) => l.name === "Fire stations buffer 1 mi"));
+  await p.context().close();
+});
+
 await check("offline", async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, serviceWorkers: "allow" });
   const p = await ctx.newPage();
