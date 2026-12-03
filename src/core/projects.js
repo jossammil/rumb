@@ -58,11 +58,15 @@ export function copyName(name, taken) {
 /** The layer ids a state draws or holds. */
 const layerIds = (s) => new Set([...(s.layers || []).map((l) => l.id), ...(s.stack || []).map((e) => e.id)]);
 
-/** Whether a change adds or removes a layer: worth a version of what came before. */
+/** An editable layer whose features were saved between two states (edit/session.js), or undefined. */
+const editedLayer = (before, after) =>
+  (after.layers || []).find((l) => l.editable && (before.layers || []).some((x) => x.id === l.id && x.collection !== l.collection));
+
+/** Whether a change adds or removes a layer, or saves edits: worth a version of what came before. */
 export function structural(before, after) {
   const a = layerIds(before),
     b = layerIds(after);
-  return a.size !== b.size || [...a].some((id) => !b.has(id));
+  return a.size !== b.size || [...a].some((id) => !b.has(id)) || !!editedLayer(before, after);
 }
 
 /** The keys whose values differ, ignoring PASSING_KEYS. */
@@ -93,6 +97,8 @@ export function describeChange(before, after, nameOf = (id) => id) {
   const keys = changedKeys(before, after);
   const renamed = (after.layers || []).find((l) => (before.layers || []).some((x) => x.id === l.id && x.name !== l.name));
   if (renamed) return "rename " + renamed.name;
+  const edited = editedLayer(before, after);
+  if (edited) return "save edits to " + edited.name;
   if (keys.includes("stack")) {
     const order = (s) => s.stack.map((e) => e.id).join();
     if (order(before) !== order(after)) return "move a layer";

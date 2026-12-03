@@ -7,7 +7,8 @@
 import { number } from "../catalog/format.js";
 import { featureId } from "../core/features.js";
 import { bboxOf, columnsOf, emptyFilter, fieldStats, filterRows, isActive, overlaps, sortRows, toCSV, valueCounts } from "../table/query.js";
-import { $, h, icon } from "../ui/dom.js";
+import { $, h, icon, toast } from "../ui/dom.js";
+import { toCollection } from "../edit/model.js";
 
 const ROW = 26;
 const OVERSCAN = 8;
@@ -46,12 +47,19 @@ export function createTable(app) {
 
   // ---- Building the rows ---------------------------------------------------------
 
+  /** The edit session, when it edits the layer shown. */
+  const session = () => (app.editing && layer && app.editing.layerId === layer.id ? app.editing : null);
+
   function compute() {
     layer = shownLayer();
-    features = layer?.collection.features || [];
+    // A layer being edited shows the session's features, edits and all.
+    features = session() ? toCollection(session().features()).features : layer?.collection.features || [];
     const v = view(layer.id);
     const hidden = v.showHidden ? [] : fieldConfig(layer.id).hidden || [];
-    columns = columnsOf(features, { hidden });
+    // An editable layer's columns are its fields (even with no features yet), fid first.
+    columns = layer.editable
+      ? [{ field: "fid", type: "number" }, ...layer.editable.fields.filter((f) => !hidden.includes(f.name)).map((f) => ({ field: f.name, type: f.type === "integer" || f.type === "decimal" ? "number" : "text", edit: f.type }))]
+      : columnsOf(features, { hidden });
     // The label field leads and stays in view.
     const lead = app.searchFields(layer).labelField;
     const at = columns.findIndex((c) => c.field === lead);
@@ -130,6 +138,7 @@ export function createTable(app) {
             h("div", {
               class: "grid-cell" + (c.type === "number" ? " num" : "") + (j === 0 ? " pin" : ""),
               role: "gridcell",
+              "data-col": String(j),
               text: format(f.properties?.[c.field], c.type),
             }),
           ),
@@ -202,6 +211,8 @@ export function createTable(app) {
 
   function render() {
     if (!app.docks?.isVisible("table")) return;
+    const before = layer?.id,
+      top = scroller?.scrollTop || 0;
     compute();
     const v = view(layer.id);
     const tabIds = tabs.length ? tabs : [layer.id];
@@ -355,12 +366,57 @@ export function createTable(app) {
     scroller.addEventListener("click", onRowClick);
     scroller.addEventListener("dblclick", (e) => {
       const row = e.target.closest(".grid-row");
-      if (row) zoomTo([rows[Number(row.dataset.k)]]);
+      if (!row) return;
+      // While the layer is edited, a double-click changes a cell; otherwise it zooms.
+      const cell = e.target.closest(".grid-cell");
+      const c = cell && columns[Number(cell.dataset.col)];
+      if (session() && c?.edit) return editCell(cell, row, c);
+      zoomTo([rows[Number(row.dataset.k)]]);
     });
     scroller.addEventListener("keydown", onKey);
     lastWindow = "";
     root.replaceChildren(bar, scroller);
+    if (before === layer.id) scroller.scrollTop = top;
     drawRows();
+  }
+
+  /** A cell as a text box: Enter (or leaving it) keeps the value, Esc puts it back. */
+  function editCell(cell, row, c) {
+    const f = features[rows[Number(row.dataset.k)]];
+    const fid = Number(f.properties.fid);
+    const value = f.properties[c.field];
+    const input = h("input", {
+      class: "grid-input",
+      type: "text",
+      value: value == null ? "" : String(value),
+      "aria-label": c.field + " of feature " + fid,
+    });
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      if (keep && input.value !== (value == null ? "" : String(value))) {
+        try {
+          session().setValue(fid, c.field, input.value);
+        } catch (err) {
+          toast(c.field + ": " + err.message, { error: true });
+          input.focus();
+          return;
+        }
+      }
+      done = true;
+      lastWindow = "";
+      drawRows();
+      scroller.focus({ preventScroll: true });
+    };
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") finish(true);
+      else if (e.key === "Escape") finish(false);
+    });
+    input.addEventListener("blur", () => finish(true));
+    cell.replaceChildren(input);
+    input.focus();
+    input.select();
   }
 
   /** Redraws after a change of filters or sort, keeping focus where it was. */

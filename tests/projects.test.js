@@ -71,6 +71,12 @@ test("changes are named", () => {
   const imported = { ...base, layers: [{ id: "wells", name: "Wells" }], stack: [...base.stack, { id: "wells", visible: true }] };
   assert.equal(describeChange(base, imported, nameOf), "add Wells");
   assert.equal(describeChange(imported, { ...imported, layers: [{ id: "wells", name: "Water wells" }] }, nameOf), "rename Water wells");
+  // Saved edits to an editable layer: a new collection, named and kept as a version.
+  const sketch = { ...base, layers: [{ id: "s", name: "Sketch", editable: { geometry: "point" }, collection: { features: [] } }], stack: [...base.stack, { id: "s", visible: true }] };
+  const saved = { ...sketch, layers: [{ ...sketch.layers[0], collection: { features: [{}] } }] };
+  assert.equal(describeChange(sketch, saved, nameOf), "save edits to Sketch");
+  assert.ok(structural(sketch, saved));
+  assert.ok(!structural(sketch, { ...sketch, layers: [{ ...sketch.layers[0] }] }));
   const two = { ...added, stack: [{ id: "fire", visible: true }, { id: "tracts", visible: true }] };
   assert.equal(describeChange(added, two, nameOf), "move a layer");
   assert.equal(describeChange(added, { ...added, stack: [base.stack[0], { id: "fire", visible: false }] }, nameOf), "hide Fire stations");
