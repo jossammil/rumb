@@ -1017,6 +1017,7 @@ await check("flows-od", async () => {
     mimeType: "text/csv",
     buffer: Buffer.from("origin,destination,trips\n" + rows.map((r) => r.join(",")).join("\n")),
   });
+  await waitText("#toast", "Imported 1 table", p);
   await waitText("#work-content", "Table preview", p);
   await toMap(p);
   await p.click("#flows-tool");
@@ -1155,6 +1156,278 @@ await check("points", async () => {
   await page.click("#map-query");
   await waitText("#map-title", "Query result");
   expect((await page.inputValue("#measure")) === "point_count", "point count measure");
+});
+
+// Import fixtures (scripts/make-fixtures.R): Mississippi counties and fire stations.
+const fixture = (name) => path.join(import.meta.dirname, "../fixtures", name);
+// Every coordinate of a layer, checked to lie in Mississippi.
+const inMississippi = (p, name) =>
+  p.evaluate((name) => {
+    const l = window.rumb.state.stack.map((e) => window.rumb.app.layerById(e.id)).find((x) => x.name === name);
+    const out = [];
+    const walk = (c) => (typeof c[0] === "number" ? out.push(c) : c.forEach(walk));
+    for (const f of l?.collection.features || []) walk(f.geometry.coordinates);
+    return out.length > 0 && out.every(([x, y]) => x > -92 && x < -88 && y > 30 && y < 35.1);
+  }, name);
+
+let importedProject = null;
+await check("import-formats", async () => {
+  const p = await openPage();
+  const layers = () =>
+    p.evaluate(() =>
+      window.rumb.state.stack.map((e) => {
+        const l = window.rumb.app.layerById(e.id);
+        return l.name + ":" + l.collection.features.length + ":" + (l.source || "");
+      }),
+    );
+  // A GeoPackage with two layers: both are offered, ticked, and imported.
+  await p.setInputFiles("#file-picker", fixture("ms.gpkg"));
+  await p.locator("#import-layers").waitFor();
+  expect((await p.locator("#import-layers input:checked").count()) === 2, "GeoPackage layers offered");
+  await p.click("#import-layers-go");
+  await waitText("#toast", "Imported 2 tables, 2 on the map", p);
+  // Five files at once: a zipped Shapefile, a KMZ, a GPX (its empty layers
+  // are not offered), an Excel workbook and FlatGeobuf.
+  await p.setInputFiles("#file-picker", ["counties_shp.zip", "stations.kmz", "route.gpx", "stations.xlsx", "counties.fgb"].map(fixture));
+  await p.locator("#import-layers").waitFor();
+  const offered = await p.locator("#import-layers li").allTextContents();
+  expect(offered.length === 3 && /^waypoints/.test(offered[0]) && /^track_points/.test(offered[2]), "GPX layers " + offered);
+  await p.uncheck("#import-layer-2");
+  await p.click("#import-layers-go");
+  await waitText("#toast", "Imported 6 tables, 6 on the map", p);
+  const got = await layers();
+  for (const want of ["counties:12:GeoPackage", "stations:25:GeoPackage", "counties:12:Shapefile", "stations:25:KML", "waypoints:25:GPX", "tracks:1:GPX", "stations:25:Excel workbook", "counties:12:FlatGeobuf"])
+    expect(got.includes(want), "missing " + want + " in " + got);
+  // Mississippi TM (the GeoPackage) and State Plane feet (the Shapefile) both land in Mississippi.
+  expect((await inMississippi(p, "counties")) && (await inMississippi(p, "stations")), "reprojected layers off the map");
+  // Points without a field worth coloring by start in one color.
+  await p.click('[data-layer]:has-text("waypoints")');
+  expect((await p.inputValue("#measure")) === "", "waypoints colored by " + (await p.inputValue("#measure")));
+  // Source says where a layer came from.
+  const shp = await p.evaluate(() => window.rumb.state.stack.find((e) => window.rumb.app.layerById(e.id).source === "Shapefile").id);
+  await p.click(`[data-layer="${shp}"]`);
+  await p.evaluate(() => window.rumb.reveal("#source-info"));
+  await waitText("#source-info", /counties\.shp and \d sidecar files/, p);
+  await waitText("#source-info", "Imported file (Shapefile)", p);
+  // Imports travel in a project with their sidecars and choices.
+  importedProject = await download("#save-project", p);
+  await p.context().close();
+});
+
+await check("import-restore", async () => {
+  if (!importedProject) return "skip";
+  const p = await openPage();
+  await restore(p, importedProject, "imports.rumb");
+  const n = await p.evaluate(() => window.rumb.state.stack.length);
+  expect(n === 9, n + " layers after restore");
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT (SELECT count(*) FROM ms_stations) + (SELECT count(*) FROM counties) * 100 + (SELECT count(*) FROM route_tracks) * 10000 AS n");
+  await p.click("#run-query");
+  await waitText("#query-grid", "11225", p);
+  await p.context().close();
+});
+
+await check("import-crs-prompt", async () => {
+  const p = await openPage();
+  // A Shapefile without its .prj: rumb asks, and checks the answer.
+  await p.setInputFiles("#file-picker", ["noprj.shp", "noprj.shx", "noprj.dbf"].map(fixture));
+  await p.locator("#crs-search").waitFor();
+  await p.fill("#crs-search", "4326");
+  await p.keyboard.press("Enter");
+  await waitText("#crs-error", "land off the map", p);
+  await p.fill("#crs-search", "mississippi east");
+  await p.click('[data-crs="EPSG:2254"]');
+  await waitText("#map-title", "noprj", p);
+  expect(await inMississippi(p, "noprj"), "noprj not in Mississippi");
+  // Projected x and y in a CSV.
+  await p.setInputFiles("#file-picker", fixture("stations_xy.csv"));
+  await waitText(".import-crs", "not longitude and latitude", p);
+  await p.fill("#crs-search", "3814");
+  await p.keyboard.press("Enter");
+  await waitText("#map-title", "stations_xy", p);
+  expect(await inMississippi(p, "stations_xy"), "stations_xy not in Mississippi");
+  await p.evaluate(() => window.rumb.reveal("#source-info"));
+  await waitText("#source-info", "EPSG:3814, reprojected on import", p);
+  // A Shapefile alone names the files it needs.
+  await p.setInputFiles("#file-picker", fixture("noprj.shp"));
+  await waitText("#toast", "noprj.shp needs noprj.shx and noprj.dbf", p);
+  await shot("import-crs", p);
+  await p.context().close();
+});
+
+await check("export-formats", async () => {
+  const p = await openPage();
+  // One file in, and the import finished (each toast reads the same).
+  const imported = async (file) => {
+    const n = await p.evaluate(() => window.rumb.state.stack.length);
+    await p.setInputFiles("#file-picker", file);
+    await p.waitForFunction((n) => window.rumb.state.stack.length === n + 1 && !window.rumb.app.busy(), n);
+  };
+  await imported(fixture("counties.fgb"));
+  // The current layer, its feature count and whether every coordinate is in Mississippi.
+  const current = () =>
+    p.evaluate(() => {
+      const l = window.rumb.app.layerById(window.rumb.state.active);
+      const out = [];
+      const walk = (c) => (typeof c[0] === "number" ? out.push(c) : c.forEach(walk));
+      for (const f of l.collection.features) walk(f.geometry.coordinates);
+      return { name: l.name, source: l.source, n: l.collection.features.length, ok: out.length > 0 && out.every(([x, y]) => x > -92 && x < -88 && y > 30 && y < 35.1) };
+    });
+  const exported = async (format, crs) => {
+    await p.keyboard.press("w");
+    await p.locator("#export-go").waitFor();
+    await p.selectOption("#export-format", format);
+    if (crs) await p.selectOption("#export-crs", crs);
+    return download("#export-go", p);
+  };
+  // Each file goes out in a projected system and comes back where it was;
+  // each export is of the layer the previous one brought back.
+  const runs = [
+    ["gpkg", "EPSG:3814", "rt_gpkg.gpkg", "GeoPackage"],
+    ["shp", "EPSG:2254", "rt_shp.zip", "Shapefile"],
+    ["fgb", "EPSG:5070", "rt_fgb.fgb", "FlatGeobuf"],
+    ["kml", null, "rt_kml.kml", "KML"],
+  ];
+  for (const [format, crs, name, source] of runs) {
+    const from = (await current()).name;
+    const bytes = await exported(format, crs);
+    expect(lastDownloadName.startsWith(from + "."), format + " named " + lastDownloadName);
+    await imported({ name, mimeType: "application/octet-stream", buffer: bytes });
+    const got = await current();
+    expect(got.n === 12 && got.source === source && got.ok, format + " round trip " + JSON.stringify(got));
+  }
+  // KML is always longitude and latitude.
+  await p.keyboard.press("w");
+  await p.selectOption("#export-format", "kml");
+  expect(await p.isDisabled("#export-crs"), "KML offers a coordinate system");
+  await p.click("#dialog .dialog-close");
+  // CSV of points in a projected system: x and y in feet.
+  await imported(fixture("stations.xlsx"));
+  const csv = csvRows(await exported("csv", "EPSG:2254"));
+  expect(csv.length === 25 && csv.every((r) => Math.abs(Number(r.x)) > 1000 && Number(r.y) > 1000 && !("lon" in r)), "CSV x and y " + JSON.stringify(csv[0]));
+  await p.context().close();
+});
+
+// Autosave (core/autosave.js): started after the first map; save() writes now.
+const autosaved = (p) => p.waitForFunction(() => window.rumb.app.autosave).then(() => p.evaluate(() => window.rumb.app.autosave.save()));
+const stackIds = (p) => p.evaluate(() => window.rumb.state.stack.map((e) => e.id));
+const addLibrary = async (p, id) => {
+  await p.keyboard.press("n");
+  await p.click(`[data-library="${id}"]`);
+  await p.waitForFunction((id) => window.rumb.state.stack.some((e) => e.id === id), id);
+};
+
+await check("autosave-reload", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await p.setInputFiles("#file-picker", fixture("stations.xlsx"));
+  await p.waitForFunction(() => window.rumb.state.stack.length === 3 && !window.rumb.app.busy());
+  await p.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await waitText("#toast", "Reopened Untitled", p);
+  const ids = await stackIds(p);
+  expect(ids.length === 3 && ids.includes("fire_stations_2020"), "stack after reload " + ids);
+  const back = await p.evaluate(() => ({
+    palette: window.rumb.state.palette,
+    inputs: window.rumb.app.ws.inputs.size,
+    stations: window.rumb.state.layers.find((l) => l.name === "stations")?.collection.features.length,
+  }));
+  expect(back.inputs === 1 && back.stations === 25, "imports after reload " + JSON.stringify(back));
+  // The imported file is back in the SQL engine, not only on the map.
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT count(*) * 7 AS n FROM stations");
+  await p.click("#run-query");
+  await waitText("#query-grid", "175", p);
+  // Project ▸ Projects on this device lists it as the open one.
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => window.rumb.app.runCommand("projects"));
+  await p.locator("#projects-list li.open").waitFor();
+  expect((await p.locator("#projects-list li").count()) === 1, "one project");
+  await shot("projects", p);
+  await p.context().close();
+});
+
+await check("undo-redo", async () => {
+  const p = await openPage();
+  await p.waitForFunction(() => window.rumb.app.autosave);
+  await addLibrary(p, "fire_stations_2020");
+  await p.locator("#map").click({ position: { x: 5, y: 5 } }).catch(() => {});
+  // Edit ▸ Undo names the step.
+  await p.waitForTimeout(600);
+  await p.click('.menubar-item[data-menu="edit"]');
+  await waitText('.menu-item[data-command="undo"]', "Undo add Fire stations", p);
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("ControlOrMeta+z");
+  await p.waitForFunction(() => !window.rumb.state.stack.some((e) => e.id === "fire_stations_2020"));
+  await waitText("#toast", "Undid add Fire stations", p);
+  await p.keyboard.press("ControlOrMeta+Shift+z");
+  await p.waitForFunction(() => window.rumb.state.stack.some((e) => e.id === "fire_stations_2020"));
+  // A style change, then undo it: the layer stays.
+  await p.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await p.waitForTimeout(600);
+  await p.keyboard.press("ControlOrMeta+z");
+  await p.waitForFunction(() => window.rumb.state.palette === "Lagoon");
+  expect((await stackIds(p)).includes("fire_stations_2020"), "undoing the palette removed the layer");
+  // In a text box, the keys stay the text box's.
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT 1");
+  await p.focus("#sql-input");
+  await p.keyboard.press("ControlOrMeta+z");
+  await p.waitForTimeout(300);
+  expect((await p.evaluate(() => window.rumb.state.palette)) === "Lagoon", "undo ran from a text box");
+  await p.context().close();
+});
+
+await check("version-restore", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await autosaved(p);
+  await p.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await autosaved(p);
+  // Adding a layer keeps a version of the project before it.
+  await addLibrary(p, "law_enforcement_2017");
+  await autosaved(p);
+  await p.evaluate(() => window.rumb.app.runCommand("versions"));
+  await p.locator("#versions-list").waitFor();
+  const labels = await p.locator("#versions-list li").allTextContents();
+  expect(labels.length === 2 && /Before: add Law enforcement/i.test(labels[0]), "versions " + labels);
+  await p.locator("#versions-list li").first().locator("[data-version-restore]").click();
+  await p.waitForFunction(() => !window.rumb.state.stack.some((e) => e.id === "law_enforcement_2017") && !window.rumb.app.busy());
+  expect((await stackIds(p)).includes("fire_stations_2020"), "restored version lost Fire stations");
+  expect((await p.evaluate(() => window.rumb.state.palette)) === "Ember", "restored version lost its palette");
+  // What was there before the restore is a version too.
+  await p.evaluate(() => window.rumb.app.runCommand("versions"));
+  await waitText("#versions-list", "Before restoring a version", p);
+  await p.context().close();
+});
+
+await check("two-windows", async () => {
+  const one = await openPage();
+  await addLibrary(one, "fire_stations_2020");
+  await autosaved(one);
+  // A second window on the same project reopens it.
+  const two = await one.context().newPage();
+  watchErrors(two);
+  await two.goto(base);
+  await ready(two);
+  await waitText("#toast", "Reopened", two);
+  // The first window changes it; the second, behind, keeps its work as a copy.
+  await addLibrary(one, "law_enforcement_2017");
+  await autosaved(one);
+  await two.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await autosaved(two);
+  await waitText("#toast", "saved as “Untitled", two);
+  const names = await two.evaluate(async () => (await window.rumb.app.autosave.store.list()).map((p) => p.name));
+  expect(names.length === 2 && names.some((n) => n.endsWith("(copy)")), "projects " + names);
+  // The first window's project still has its layers.
+  const first = await one.evaluate(async () => {
+    const a = window.rumb.app.autosave;
+    return (await a.store.get(a.project.id)).head.state.stack.map((e) => e.id);
+  });
+  expect(first.includes("law_enforcement_2017"), "first window's project overwritten " + first);
+  await one.context().close();
 });
 
 await check("mobile", async () => {
@@ -2039,6 +2312,7 @@ await check("exports", async () => {
   // CSV of what the filter keeps, with distances and the drawn color.
   await p.keyboard.press("w");
   expect((await p.inputValue("#export-scope")) === "filtered", "filtered by default");
+  await p.selectOption("#export-format", "csv");
   const csv = csvRows(await download("#export-go", p));
   expect(csv.length === ref.stations25.length, "CSV rows " + csv.length);
   expect(JSON.stringify(csv.map((r) => r.id).sort()) === JSON.stringify(ref.stations25), "CSV ids");
@@ -2164,7 +2438,7 @@ await check("compare-districts", async () => {
     mimeType: "application/geo+json",
     buffer: Buffer.from(JSON.stringify(districts)),
   });
-  await p.click("#map-source");
+  // A file with geometry goes on the map as it is imported.
   await waitText("#map-title", "districts", p);
   await openPanel(p, "compare");
   await chooseSettings(p, ["need", "reach", "capacity"], [40, 35, 25], ["higher", "lower", "higher"]);
@@ -2349,10 +2623,11 @@ await check("docks", async () => {
 await check("menubar", async () => {
   const p = await openPage();
   const menus = await p.locator(".menubar-item").allTextContents();
-  expect(menus.join() === "Project,View,Layer,Select,Vector,Analysis,Help", "menus " + menus);
+  expect(menus.join() === "Project,Edit,View,Layer,Select,Vector,Analysis,Help", "menus " + menus);
   // F10, then arrows along the bar and into a menu; Enter runs the item.
   await p.keyboard.press("F10");
   expect((await p.evaluate(() => document.activeElement.dataset.menu)) === "project", "F10 did not reach the menu bar");
+  await p.keyboard.press("ArrowRight");
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("Enter");

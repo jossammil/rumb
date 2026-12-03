@@ -511,6 +511,58 @@ dialog::backdrop {
 #find-results {
   margin-top: 10px;
 }
+/* Importing: the layers of a file, and the coordinate system prompt */
+.check-list {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.check-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.check-list label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  align-items: baseline;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.import-crs input[type="search"] {
+  width: 100%;
+}
+.crs-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 44vh;
+  overflow: auto;
+}
+.crs-item {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  padding: 6px 4px;
+  font-weight: 400;
+}
+.crs-item b {
+  font-family: var(--mono-font);
+  min-width: 8.5em;
+}
 .dialog-close {
   position: absolute;
   top: 10px;
@@ -685,4 +737,69 @@ dialog::backdrop {
   grid-template-columns: 1fr 1fr;
   gap: 2px 12px;
   margin: 6px 0 8px;
+}
+
+/* Project ▸ Projects on this device and Version history (panels/projects.js). */
+.dialog-actions.start {
+  justify-content: flex-start;
+  margin: 10px 0 4px;
+}
+.project-list {
+  list-style: none;
+  margin: 8px 0 14px;
+  padding: 0;
+  max-height: 46vh;
+  overflow: auto;
+}
+.project-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.project-list li.open {
+  box-shadow: inset 3px 0 0 var(--accent);
+  padding-left: 8px;
+}
+.project-main {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.project-main > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.project-name {
+  border: 0;
+  background: none;
+  padding: 0;
+  justify-content: flex-start;
+  justify-self: start;
+  max-width: 100%;
+  text-align: left;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+button.project-name:hover {
+  text-decoration: underline;
+}
+.project-actions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.project-actions button {
+  padding: 2px 8px;
+  font-size: 0.85em;
+}
+.project-actions button.danger {
+  color: var(--danger, #b42318);
+}
+.projects h3 {
+  margin: 4px 0 0;
+  font-size: 0.95em;
 }

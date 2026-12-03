@@ -52,8 +52,13 @@ export const COMMANDS = [
   { id: "hot-spots", label: "Find hot and cold spots (Getis–Ord Gi*)", group: "Analysis" },
   { id: "export-stats", label: "Export analysis statistics as CSV", group: "Analysis" },
   { id: "import", label: "Import data files", group: "File" },
-  { id: "open", label: "Open a project", group: "File" },
-  { id: "save", label: "Save the project", group: "File" },
+  { id: "new-project", label: "New project", group: "File" },
+  { id: "projects", label: "Projects on this device…", group: "File" },
+  { id: "versions", label: "Version history of this project…", short: "Version history…", group: "File" },
+  { id: "open", label: "Open a project file (.rumb)", short: "Open a project file…", group: "File" },
+  { id: "save", label: "Save a project file (.rumb)", short: "Save a project file", group: "File" },
+  { id: "undo", label: "Undo", group: "Edit" },
+  { id: "redo", label: "Redo", group: "Edit" },
   { id: "export", label: "Export the map as PNG", group: "File" },
   { id: "share", label: "Copy a share link", group: "File" },
   { id: "export-data", label: "Export layer data (CSV, GeoJSON, GeoParquet)…", group: "File" },
@@ -72,8 +77,12 @@ export const COMMANDS = [
  * checks, the layout presets, the project's bookmarks). A menu with no items is hidden until a later phase fills it.
  */
 export const MENUS = [
-  { id: "project", label: "Project", items: ["import", "open", "save", "-", "export", "export-data", "report", "share", "-", "regions", "offline"] },
-  { id: "edit", label: "Edit", items: [] },
+  {
+    id: "project",
+    label: "Project",
+    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "report", "share", "-", "regions", "offline"],
+  },
+  { id: "edit", label: "Edit", items: ["undo", "redo"] },
   {
     id: "view",
     label: "View",

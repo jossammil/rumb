@@ -1,5 +1,8 @@
 // Project files (.rumb): a stored ZIP with project.json (the state), the
 // imported files under imports/ and the reference files under base/.
+// Version 2 keeps each import's files together (imports/<n>/<file>) with
+// what was chosen at import (layer, CRS, coordinate columns); version 1
+// projects, one file per import, still open.
 import {
   BlobReader,
   BlobWriter,
@@ -8,28 +11,28 @@ import {
   ZipReader,
   ZipWriter,
 } from "@zip.js/zip.js/lib/zip-core-native.js";
+import { parseCRS, specOf } from "./formats.js";
 
 const options = { useWebWorkers: false, level: 0 };
 // "field-atlas" is the format name written before the app was renamed rumb.
 const FORMATS = ["rumb", "field-atlas"];
 export async function packProject(state, inputs, baseFiles) {
   const zip = new ZipWriter(new BlobWriter("application/zip"), options);
-  const files = [...inputs].map(([table, file], i) => ({
-    table,
-    name: file.name,
-    path: "imports/" + i,
-    size: file.size,
-  }));
-  await zip.add(
-    "project.json",
-    new TextReader(
-      JSON.stringify({ format: "rumb", version: 1, state, files }),
-    ),
-  );
-  for (const item of files)
-    await zip.add(item.path, new BlobReader(inputs.get(item.table)));
-  for (const [name, blob] of Object.entries(baseFiles))
-    await zip.add("base/" + name, new BlobReader(blob));
+  const items = [...inputs].map(([table, input], i) => {
+    const spec = specOf(input);
+    return {
+      table,
+      main: spec.main,
+      reader: spec.reader,
+      label: spec.label,
+      ...(spec.choices && { choices: spec.choices }),
+      files: spec.files.map((file, j) => ({ name: file.name, path: "imports/" + i + "/" + j, size: file.size, blob: file })),
+    };
+  });
+  const files = items.map(({ files, ...item }) => ({ ...item, files: files.map(({ blob, ...f }) => f) }));
+  await zip.add("project.json", new TextReader(JSON.stringify({ format: "rumb", version: 2, state, files })));
+  for (const item of items) for (const f of item.files) await zip.add(f.path, new BlobReader(f.blob));
+  for (const [name, blob] of Object.entries(baseFiles)) await zip.add("base/" + name, new BlobReader(blob));
   return zip.close();
 }
 /**
@@ -52,7 +55,7 @@ export async function unpackProject(file, reference) {
     const m = JSON.parse(await read("project.json", new TextWriter()));
     if (
       !FORMATS.includes(m.format) ||
-      m.version !== 1 ||
+      (m.version !== 1 && m.version !== 2) ||
       !m.state ||
       !Array.isArray(m.files)
     )
@@ -67,10 +70,23 @@ export async function unpackProject(file, reference) {
         inputs.has(f.table)
       )
         throw new Error("Project contains an invalid table name.");
-      const blob = await read(f.path, new BlobWriter());
-      if (blob.size !== f.size)
-        throw new Error("Imported file size mismatch for " + f.name);
-      inputs.set(f.table, new File([blob], f.name));
+      if (m.version === 1) {
+        const blob = await read(f.path, new BlobWriter());
+        if (blob.size !== f.size) throw new Error("Imported file size mismatch for " + f.name);
+        inputs.set(f.table, new File([blob], f.name));
+        continue;
+      }
+      if (!Array.isArray(f.files) || !f.files.length || !f.files.some((x) => x.name === f.main))
+        throw new Error("Project lists an import without its files.");
+      const files = [];
+      for (const x of f.files) {
+        if (typeof x.name !== "string" || /[\\/]/.test(x.name)) throw new Error("Project contains an invalid file name.");
+        const blob = await read(x.path, new BlobWriter());
+        if (blob.size !== x.size) throw new Error("Imported file size mismatch for " + x.name);
+        files.push(new File([blob], x.name));
+      }
+      const spec = specOf(files.find((x) => x.name === f.main));
+      inputs.set(f.table, { ...spec, files, main: f.main, ...(f.choices && { choices: normalizeChoices(f.choices) }) });
     }
     const base = {};
     for (const name of reference.required)
@@ -84,4 +100,16 @@ export async function unpackProject(file, reference) {
   } finally {
     await zip.close();
   }
+}
+
+// What was chosen at import, as a saved project may carry it.
+function normalizeChoices(raw) {
+  const text = (v) => (typeof v === "string" && v.length < 200 ? v : undefined);
+  const out = {};
+  if (text(raw.layer)) out.layer = raw.layer;
+  if (text(raw.crs) && (parseCRS(raw.crs) || raw.crs.startsWith("EPSG:"))) out.crs = raw.crs;
+  const c = raw.coords;
+  if (c && text(c.wkt)) out.coords = { wkt: c.wkt };
+  else if (c && text(c.x) && text(c.y)) out.coords = { x: c.x, y: c.y };
+  return out;
 }

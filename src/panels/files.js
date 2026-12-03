@@ -1,6 +1,5 @@
 // Files in and out: importing data, saving a .rumb project and opening one
 // (including Field Atlas .bgis projects from before the rename).
-import { plural } from "../catalog/format.js";
 import { normalizeState } from "../core/state.js";
 import { palettes } from "../map/classify.js";
 import { saveBlob } from "../ui/dom.js";
@@ -8,25 +7,8 @@ import { saveBlob } from "../ui/dom.js";
 export function createFiles(app) {
   async function importFiles(files) {
     if (!files?.length) return;
-    const engine = await app.ws.db();
-    let last,
-      errors = [];
-    for (const file of files) {
-      try {
-        app.status("Importing " + file.name + "…", "running");
-        const info = await engine.importFile(file);
-        app.ws.inputs.set(info.name, file);
-        last = info.name;
-      } catch (err) {
-        errors.push(file.name + " — " + err.message);
-      }
-    }
-    if (last) {
-      app.bench.select(last);
-      app.setView("data");
-    }
-    if (errors.length) throw new Error(errors.join("\n"));
-    app.notify("Imported " + plural(files.length, "file") + " on this device.");
+    const { importFiles: run } = await import("./imports.js");
+    return run(app, files);
   }
 
   async function saveProject() {
@@ -54,9 +36,8 @@ export function createFiles(app) {
     // Library layers in a saved stack need the library to find their files.
     await app.ws.library().catch(() => null);
     const next = await unpackProject(file, { table: app.ref.id, ...app.ws.projectFiles() });
-    const saved = next.state;
     // A project from another region reopens the app there and restores itself.
-    const region = app.projectRegion(saved);
+    const region = app.projectRegion(next.state);
     if (region !== app.catalog.region.id) {
       if (!app.hasRegion(region)) throw new Error("This project is for a region (" + region + ") this version of rumb does not have.");
       if (!(await stashPending(file))) throw new Error("This project is for another region. Open that region first, then the project.");
@@ -64,6 +45,21 @@ export function createFiles(app) {
       app.openRegion(region, { extra: { restore: "1" } });
       return;
     }
+    await openProject(next);
+    app.statusbar.saved();
+    // A project file opened here is kept on this device as a project of its own.
+    app.autosave?.opened(String(file.name || "project").replace(/\.(rumb|bgis)$/i, ""));
+    app.notify("Project restored.");
+  }
+
+  /**
+   * Replaces the open project with `next` ({ state, inputs, base }): from a
+   * project file, a project kept on this device or one of its versions.
+   * `base` may be left out; the reference files then come from the app.
+   */
+  async function openProject(next) {
+    const saved = next.state;
+    await app.ws.library().catch(() => null);
     if (
       !Array.isArray(saved.layers) ||
       saved.layers.some((l) => !Array.isArray(l.collection?.features)) ||
@@ -75,9 +71,12 @@ export function createFiles(app) {
       app.notify("The project's color palette is not available here; using Lagoon.");
       saved.palette = "Lagoon";
     }
+    // The reference geography and weights; the app reads its other files when it needs them.
+    const { display, neighbors } = app.ref.files;
+    const base = next.base || { [display]: await app.ws.asset(display), [neighbors]: await app.ws.asset(neighbors) };
     // Imported tables open in a fresh database first, so a bad archive leaves
     // the open workspace untouched.
-    const staged = await app.ws.stage(next);
+    const staged = await app.ws.stage({ ...next, base });
     app.analysis.cancel();
     staged.commit();
     app.store.replace(normalizeState(saved, app.catalog, (id) => !!app.ws.meta(id)));
@@ -89,8 +88,6 @@ export function createFiles(app) {
     app.renderAll();
     app.setView(app.state.view, true);
     if (saved.camera) app.atlas.map.jumpTo(saved.camera);
-    app.statusbar.saved();
-    app.notify("Project restored.");
   }
 
   // A project waiting for its region: kept in Cache Storage across the reload.
@@ -117,5 +114,5 @@ export function createFiles(app) {
     await app.perform(null, () => restoreProject(file));
   }
 
-  return { importFiles, saveProject, restoreProject, restorePending };
+  return { importFiles, saveProject, restoreProject, restorePending, openProject };
 }

@@ -1,7 +1,7 @@
 // A layer's data for export: its features (all, the ones a filter keeps, or
 // the selected ones) with their properties, how the map drew them
 // (style_color, style_class) and, for a radius or buffer filter, how far each
-// is (distance_mi). CSV rows add longitude and latitude for points. Pure.
+// is (distance_mi). CSV rows add the coordinates of points. Pure.
 import { csvText } from "./csv.js";
 
 const INTERNAL = /^__/;
@@ -29,8 +29,11 @@ export function exportFeatures(features, { ids = null, drawn = [], distances = n
   return out;
 }
 
-/** CSV text of export features: id first, then every property, then lon/lat for points. */
-export function featuresCSV(features) {
+/**
+ * CSV text of export features: id first, then every property, then the
+ * coordinates of points (lon and lat, or x and y in a projected CRS).
+ */
+export function featuresCSV(features, { x = "lon", y = "lat" } = {}) {
   const columns = [];
   const seen = new Set(["id"]);
   for (const f of features)
@@ -40,7 +43,7 @@ export function featuresCSV(features) {
         columns.push(k);
       }
   const points = features.length > 0 && features.every((f) => f.geometry?.type === "Point");
-  const header = ["id", ...columns, ...(points ? ["lon", "lat"] : [])];
+  const header = ["id", ...columns, ...(points ? [x, y] : [])];
   const rows = features.map((f) => [
     f.id,
     ...columns.map((k) => f.properties[k]),

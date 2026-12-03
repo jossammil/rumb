@@ -17,7 +17,7 @@ export function describeLayer(l, ref) {
   }
   if (l.id === ref.id) return number(n) + " " + (ref.nouns || "features");
   if (l.flows) return plural(n, "flow");
-  return number(n) + " features" + (l.sql ? " · query" : "");
+  return number(n) + " features" + (l.source ? " · " + l.source : l.sql ? " · query" : "");
 }
 
 /** What a layer row's checkbox, name and menu act on, as store changes plus a redraw. */

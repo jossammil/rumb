@@ -4,14 +4,15 @@
 // and the message count that opens the Log. Slots keep fixed widths so the
 // bar does not jitter as values change. The status text itself is set by
 // main.js (status()).
+import { PASSING_KEYS } from "../core/projects.js";
 import { formatPosition } from "../core/settings.js";
 import { formatScale, parseScale, scaleAt, zoomForScale } from "../geo/scale.js";
 import { $ } from "./dom.js";
 import { readout } from "./readouts.js";
 import { getSettings, update } from "./themes.js";
 
-/** Changes that are not part of the project: they leave it saved. */
-const PASSING = new Set(["inspector", "view"]);
+/** Changes that leave the project saved: looking around (the view, the selection, an SQL draft). */
+const PASSING = PASSING_KEYS;
 
 export function createStatusbar(app) {
   const value = (id) => $(id).querySelector("span");

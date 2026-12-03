@@ -126,6 +126,9 @@ the legend, popups and PNG export agree with what deck draws.
 | Compare scores and ranks | Main thread | `src/stats/compare-score.js` |
 | SQL, imports, joins, CSV export | DuckDB worker | `src/data/database.js` (DuckDB-Wasm) |
 | Project files | Main thread | `src/data/project.js` (zip.js) |
+| Autosave, versions, undo | Main thread; IndexedDB | `src/core/autosave.js`, `src/data/idb.js`, `src/core/projects.js` (loaded after the first map) |
+| Import formats, layer and CRS choices | DuckDB worker (GDAL `ST_Read`, the excel extension) | `src/data/formats.js`, `src/panels/imports.js` (loaded on first import) |
+| Vector exports (GeoPackage, Shapefile, KML, FlatGeobuf) | Main thread; reprojection in the DuckDB worker | `src/data/writers.js`, `src/data/geopackage.js` (sql.js), `src/data/write-vector.js` (loaded on first use) |
 | Offline caching | Service worker | `public/sw.js`, `src/data/offline.js` |
 | Building | Node.js | `scripts/build.mjs` (esbuild) |
 | Layer stack, looks, labels, popups | Main thread, WebGL | `src/map/layer-specs.js`, `src/map/map.js`, `src/panels/layers.js`, `src/catalog/popup.js` |
@@ -246,7 +249,13 @@ see [REPRODUCIBILITY.md](REPRODUCIBILITY.md)).
 ### Import a CSV, check the join and map it
 
 1. Dropping a file (`src/ui/drop.js`) or **I** calls
-   `app.files.importFiles()` (`src/panels/files.js`).
+   `app.files.importFiles()` (`src/panels/files.js`), which loads
+   `src/panels/imports.js`. It unzips zips and KMZ, groups files by base name
+   (`groupFiles()` in `src/data/formats.js`: a Shapefile and its sidecars are
+   one dataset), asks which layers of a many-layer file to import and, when a
+   file names no coordinate system, which one it is (`chooseCRS()`, checked
+   by a trial import). Each import is a spec `{ files, main, reader, label,
+   choices }` in `ws.inputs`.
 2. `ws.db()` opens DuckDB the first time (`openDatabase()` in
    `src/data/database.js`), registering the reference GeoParquet as the view
    `tracts`; then `importFile()` registers the CSV as a view. Key-like columns
@@ -263,11 +272,27 @@ see [REPRODUCIBILITY.md](REPRODUCIBILITY.md)).
 1. **Save** (Ctrl/⌘ S) runs `saveProject()` in `src/panels/files.js`:
    `packProject()` writes `project.json` (the state and the camera), the
    imported files under `imports/` and the reference files under `base/`.
-2. **Open** runs `restoreProject()`: `unpackProject()` checks the archive;
-   `ws.stage()` opens the imported tables in a **new** DuckDB first, so a bad
-   archive leaves the workspace untouched; only then does `commit()` swap the
-   data and `store.replace(normalizeState(...))` the state. `normalizeState()`
+2. **Open** runs `restoreProject()`: `unpackProject()` checks the archive,
+   then `openProject()` does what every open shares (a project file, a
+   project kept on this device, a version): `ws.stage()` opens the imported
+   tables in a **new** DuckDB first, so a bad archive leaves the workspace
+   untouched; only then does `commit()` swap the data and
+   `store.replace(normalizeState(...))` the state. `normalizeState()`
    (`src/core/state.js`) upgrades Field Atlas states.
+3. **Autosave** (`src/core/autosave.js`, started after the first map) hears
+   every store change. A second after changes stop, `capture()` turns the
+   state into a head: layer features and imported files become blobs named
+   by their SHA-256 (hashed once per object), and the rest stays JSON. The
+   head is written with the revision it was read at (`idb.save()`); a
+   mismatch means another window wrote first, and this window's work becomes
+   a copy. Before a change that adds or removes a layer, the head last saved
+   is kept as a version; otherwise at most one version every five minutes
+   (`shouldVersion()` in `src/core/projects.js`). On the next visit,
+   `current:<region>` in the store's `kv` names the project to reopen, unless
+   the address carries a shared map or a project file waiting for its region.
+4. **Undo** steps are state snapshots (features by reference), committed
+   400 ms after changes pause and named by `describeChange()`. Undo applies
+   the step's `before` the way a project opens, keeping the view and SQL.
 
 ### Add a library layer, filter it and share the map
 
@@ -309,6 +334,8 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `main.js` | no | Creates the store, workspace, map and panels; binds commands, keys and events; exposes `window.rumb` | — |
 | `core/store.js` | yes | One state object; `set(patch)` tells listeners which keys changed | `createStore` |
 | `core/state.js` | yes | Defaults, per-layer view keys, upgrading saved states | `defaults`, `normalizeState`, `LAYER_VIEW_KEYS` |
+| `core/projects.js` | yes | Version policy, trash, copy names, change labels, the undo stack | `shouldVersion`, `describeChange`, `UndoStack` |
+| `core/autosave.js` | no | Saves the open project to IndexedDB, versions, undo and redo, reopening (lazy) | `startAutosave` |
 | `core/workspace.js` | mostly | Catalog, reference files (cached as Blobs), imports, DuckDB, neighbor graphs, staging a restore | `createWorkspace` |
 | `core/features.js` | yes | Feature IDs, polygon test, numeric fields, groups | `featureId`, `numericFields`, `groups` |
 | `core/commands.js` | yes | The list of commands | `COMMANDS`, `bindCommands` |
@@ -343,8 +370,15 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `map/export-png.js` | no | PNG with title, legend and credits | `exportMapImage` |
 | `data/database.js` | no | DuckDB-Wasm: views, SELECT checks, map and CSV queries, joins | `openDatabase` |
 | `data/project.js` | no | `.rumb` ZIP reading and writing | `packProject`, `unpackProject` |
+| `data/idb.js` | no | IndexedDB stores for projects, versions and blobs by hash; revision guard; BroadcastChannel | `openProjects`, `digest` |
+| `data/formats.js` | yes | Import formats, grouping files by base name, x/y detection, CRS list and parsing | `groupFiles`, `FORMATS`, `COMMON_CRS`, `parseCRS` |
+| `data/writers.js` | yes | Shapefile, KML, FlatGeobuf, WKB and GeoPackage geometry blobs | `writeShapefile`, `writeKML`, `writeFlatGeobuf` |
+| `data/geopackage.js` | yes (given sql.js) | A GeoPackage 1.4 file with one feature table | `writeGeoPackage` |
+| `data/write-vector.js` | no | Reprojects (DuckDB) and writes a vector export (lazy) | `writeVector`, `inCRS` |
+| `panels/imports.js` | no | Unzipping, the layer and CRS choosers, mapping imports (lazy) | `importFiles` |
+| `panels/projects.js` | no | Projects on this device, Version history (lazy) | `openProjects`, `openVersions` |
 | `data/csv.js`, `data/sql.js` | yes | CSV cells; SQL quoting | `csvText`, `ident`, `sqlString` |
-| `data/export.js` | yes | A layer's features for CSV and GeoJSON export | `exportFeatures`, `featuresCSV` |
+| `data/export.js` | yes | A layer's features for CSV and GeoJSON export (x/y in a projected CRS) | `exportFeatures`, `featuresCSV` |
 | `data/offline.js` | no | Registers the service worker; Download for offline | `createOffline` |
 | `stats/stats.js` | yes | Moran's I and LISA on contiguity or distance weights; eligibility, permutations, FDR | `analyze`, `prepareUniverse`, `adjustFdr` |
 | `stats/methods.js` | yes | The analysis methods: how each result reads in the legend, inspector, CSV, PNG and report | `METHODS`, `methodOf`, `basisOf` |
@@ -635,11 +669,26 @@ does not need it.
   - `rumb.layout`: the dock layout, `{ tree, known }` (`normalizeLayout`
     adds panels a newer version brings, in their home docks).
   - `rumb.boot`: the app version the boot screen last showed for.
+- **IndexedDB `rumb-projects`** (`src/data/idb.js`):
+  - `projects`: `{ id, name, region, createdAt, updatedAt, deletedAt,
+    revision, fingerprint, head }`. A head is `{ state, camera, inputs }`,
+    with each layer's `collection` replaced by `{ blob: <sha256> }` and each
+    import's files by `{ name, size, type, key }`.
+  - `versions`: `{ id, projectId, createdAt, fingerprint, label, head }`,
+    at most 50 per project.
+  - `blobs`: `{ key, bytes, type, size }` (bytes, not Blobs, which WebKit cannot keep in a private window), shared by every head and version naming
+    them; `gc()` deletes the unnamed ones after a project is deleted.
+  - `kv`: `current:<region>`, the project to reopen there.
+  - Trashed projects (`deletedAt`) are deleted for good after 30 days, when
+    the app next starts.
 - **`.rumb` project** (a stored ZIP):
-  - `project.json`: `{ format: "rumb", version: 1, state, files }`; the state
+  - `project.json`: `{ format: "rumb", version: 2, state, files }`; the state
     includes query layers (GeoJSON), settings, comparisons, results,
-    bookmarks and the camera.
-  - `imports/<n>`: the original imported files.
+    bookmarks and the camera. Each entry of `files` is an import:
+    `{ table, main, reader, label, choices, files: [{ name, path, size }] }`.
+    Version 1 projects (one file per import) still open.
+  - `imports/<n>/<m>`: the original imported files, a Shapefile with its
+    sidecars.
   - `base/`: the reference files, plus the Compare reference when used.
   - `base/layers/`: the files of library layers in the stack, so a project
     opens offline and with the same data.
@@ -661,7 +710,9 @@ least two weeks old.
 | @duckdb/duckdb-wasm | 1.32.0 | MIT | SQL, spatial joins and Parquet in the browser |
 | @geoda/lisa | 0.0.25 | MIT | GeoDaLib observed Local Moran on binary weights (everything else is rumb's own code) |
 | jsts | 2.12.1 | EDL-1.0 / EPL-1.0 | DE-9IM contiguity for imported polygons |
-| @zip.js/zip.js | 2.8.11 | BSD-3-Clause | Project files |
+| @zip.js/zip.js | 2.8.11 | BSD-3-Clause | Project files, unzipping imports (zip, KMZ), zipping Shapefile exports |
+| sql.js | 1.16.0 | MIT | SQLite for GeoPackage exports (`data/geopackage.js`); its wasm is `vendor/sqljs-1.16.0/`, both loaded on first use |
+| flatgeobuf | 4.6.0 | BSD-3-Clause | FlatGeobuf exports, a lazy chunk; brings its own flatbuffers 25.9.23 (Apache-2.0), slice-source and @repeaterjs/repeater (MIT) |
 | hyparquet | 1.32.0 | MIT | Parquet tables and tile-layer values, a lazy chunk |
 | gsap (with ScrambleTextPlugin) | 3.15.1 | GSAP Standard "no charge" licence (not OSI open source; free for this use) | Animated readouts, a lazy chunk loaded only with motion allowed |
 | pmtiles (with fflate) | 4.5.0 | BSD-3-Clause (MIT) | Vector tiles from one file by range requests, a lazy chunk |
@@ -671,7 +722,7 @@ least two weeks old.
 | esbuild | 0.28.2 | MIT | Bundling (dev) |
 | playwright | 1.65.1 | Apache-2.0 | Browser tests (dev) |
 
-DuckDB's extensions (parquet, json, spatial for DuckDB 1.4.3) are fetched by
+DuckDB's extensions (parquet, json, spatial and excel for DuckDB 1.4.3) are fetched by
 `scripts/vendor-db.mjs` and checked against SHA-256 pins.
 
 The GPU statistics use the browser's WebGPU directly, with no library: the
@@ -815,8 +866,15 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       forced on and then off, every p-value identical (skips without a
       WebGPU adapter; Chromium gets one from `--enable-unsafe-webgpu`, on CI
       SwiftShader's; Playwright's WebKit has WebGPU);
-    - **data:** imports, joins and mapped queries;
+    - **data:** imports, joins and mapped queries; every import format
+      from `tests/fixtures/` (`import-formats`: a two-layer GeoPackage, a
+      zipped Shapefile in state plane feet, KMZ, GPX, Excel, FlatGeobuf),
+      their project round trip (`import-restore`) and the coordinate-system
+      prompt (`import-crs-prompt`);
     - **projects:** save and restore, including old Field Atlas projects;
+      autosave and reopening with imported files (`autosave-reload`); undo
+      and redo with labels (`undo-redo`); restoring a version
+      (`version-restore`); two windows on one project (`two-windows`);
     - **map:** layer identity on click; stacking library layers and
       restoring them from a project; looks, labels, categories and popups;
       class methods;
@@ -831,7 +889,10 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     - **tools:** measuring, my location and go-to; the radius, buffer and
       area filters against GEOS; pooled selections and point counts;
     - **sharing and output:** share links in a second browser; exports
-      (CSV, GeoJSON, GeoParquet read back); the printed report as PDF;
+      (CSV, GeoJSON, GeoParquet read back; `export-formats`: GeoPackage,
+      Shapefile, FlatGeobuf in projected systems and KML, each imported back
+      and landing in Mississippi, CSV in state plane feet); the printed
+      report as PDF;
     - **shell:** Compare; themes; the palette; keys; the status bar; 320px
       layouts; offline reload;
     - **privacy:** every request stays on the site's own origin;

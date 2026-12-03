@@ -24,6 +24,8 @@ const maplibrePkg = JSON.parse(
 //    staged in .cache/vendor/ (scripts/vendor-db.mjs).
 const { folder: duckdbFolder } = await import("./vendor-db.mjs");
 const lisaFolder = `geoda-lisa-${lisaPkg.version}`;
+const sqljsPkg = JSON.parse(await readFile("node_modules/sql.js/package.json", "utf8"));
+const sqljsFolder = `sqljs-${sqljsPkg.version}`;
 
 // 2. Static files as they are, then the versioned runtimes. The folder names
 //    carry the version, so a cached copy of another build is never reused.
@@ -82,6 +84,9 @@ await cp(
   "node_modules/@geoda/lisa/wasm/geoda-lisa.wasm",
   `dist/vendor/${lisaFolder}/geoda-lisa.wasm`,
 );
+// SQLite for GeoPackage exports, loaded only when one is written.
+await mkdir(`dist/vendor/${sqljsFolder}`, { recursive: true });
+await cp("node_modules/sql.js/dist/sql-wasm.wasm", `dist/vendor/${sqljsFolder}/sql-wasm.wasm`);
 
 const target = ["safari16", "chrome110", "firefox115"];
 // MapLibre's tile worker is built to the same targets as one file and imported
@@ -128,6 +133,7 @@ const options = {
     __RUMB_DEV__: JSON.stringify(watch),
     __DUCKDB_FOLDER__: JSON.stringify(`vendor/${duckdbFolder}`),
     __LISA_WASM__: JSON.stringify(`vendor/${lisaFolder}/geoda-lisa.wasm`),
+    __SQLJS_WASM__: JSON.stringify(`vendor/${sqljsFolder}/sql-wasm.wasm`),
   },
   // Fonts referenced from the CSS are copied under assets/ with a content hash.
   loader: { ".woff2": "file" },
@@ -254,7 +260,11 @@ if (watch) {
     ["flatbuffers", "DuckDB result tables"],
     ["@geoda/lisa", "GeoDaLib local Moran statistics"],
     ["jsts", "polygon contiguity"],
-    ["@zip.js/zip.js", ".rumb project files"],
+    ["@zip.js/zip.js", ".rumb project files, zipped imports and Shapefile exports"],
+    ["sql.js", "SQLite for GeoPackage exports (vendor/sqljs-*, loaded on first use)"],
+    ["flatgeobuf", "FlatGeobuf exports (with its own flatbuffers 25.9.23)"],
+    ["slice-source", "flatgeobuf's byte streams"],
+    ["@repeaterjs/repeater", "flatgeobuf's async iterators"],
     ["hyparquet", "reads attribute tables stored as Parquet"],
     ["pmtiles", "reads tract tiles from one file by range requests"],
     ["fflate", "decompresses PMTiles directories"],
@@ -282,7 +292,7 @@ if (watch) {
       fontLicences.push(`---- ${name} ----\n` + (await readFile(`node_modules/${name}/LICENSE`, "utf8")));
   }
   notices.push(
-    "DuckDB parquet, json and spatial extensions (MIT; spatial includes GEOS, PROJ and GDAL components)",
+    "DuckDB parquet, json, spatial and excel extensions (MIT; spatial includes GEOS, PROJ and GDAL components)",
     "",
     "Data: U.S. Census Bureau (TIGER/Line, ACS) and CDC PLACES are public; Natural Earth is public domain.",
     "",
@@ -373,7 +383,7 @@ if (watch) {
   );
   console.log(`  boot.js ${(bootBytes / 1024).toFixed(1)} KB of ${BOOT_LIMIT / 1024} KB`);
   console.log(
-    `  MapLibre ${maplibrePkg.version}; ${duckdbFolder}, ${lisaFolder} and ${deckFolder.slice(7)} (${(deckCode.length / 1024).toFixed(0)} KB) in dist/vendor/, loaded on first use`,
+    `  MapLibre ${maplibrePkg.version}; ${duckdbFolder}, ${lisaFolder}, ${sqljsFolder} and ${deckFolder.slice(7)} (${(deckCode.length / 1024).toFixed(0)} KB) in dist/vendor/, loaded on first use`,
   );
   console.log(
     `  service worker ${version}: ${shellFiles.length} shell files and ${predata.length} data files precached; offline.json lists ${vendorFiles.length} vendor files and ${dataFiles.length} data files in ${Object.keys(regions).length} regions`,

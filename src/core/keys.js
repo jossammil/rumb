@@ -30,8 +30,10 @@ export const SHORTCUTS = [
   ["zoom-in", "+", "Zoom in"],
   ["zoom-out", "−", "Zoom out"],
   ["import", "I", "Import data files"],
-  ["open", "O", "Open a project"],
-  ["save", "Ctrl/⌘ S", "Save the project"],
+  ["open", "O", "Open a project file"],
+  ["save", "Ctrl/⌘ S", "Save a project file"],
+  ["undo", "Ctrl/⌘ Z", "Undo"],
+  ["redo", "Shift Ctrl/⌘ Z", "Redo"],
   ["export", "E", "Export the map as PNG"],
   ["share", "U", "Copy a share link"],
   ["export-data", "W", "Export layer data"],
@@ -99,6 +101,9 @@ export function shortcutFor(e) {
   if (e.altKey || e.repeat) return null;
   const key = e.key || "";
   if (e.ctrlKey || e.metaKey) {
+    // Undo and redo: a text box keeps its own.
+    if (key.toLowerCase() === "z") return isTyping(e.target) ? null : e.shiftKey ? "redo" : "undo";
+    if (key.toLowerCase() === "y" && !e.shiftKey) return isTyping(e.target) ? null : "redo";
     if (e.shiftKey) return null;
     if (key.toLowerCase() === "k") return "palette";
     if (key.toLowerCase() === "s") return "save";
