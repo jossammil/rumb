@@ -442,7 +442,13 @@
   font-size: 0.76rem;
   white-space: nowrap;
 }
+/* The count changes with the selection: it shrinks (full text in its title)
+   rather than wrap the bar, so a click never moves the rows under the pointer. */
 .table-count {
+  flex: 1 1 0;
+  min-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text3);
   font: 0.74rem var(--mono-font);
   white-space: nowrap;

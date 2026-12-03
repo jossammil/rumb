@@ -57,4 +57,11 @@ export const icons = {
   layout: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M9 13h12"/>',
   print: '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 13h10v8H7z"/>',
   save: '<path d="M5 3h11l4 4v14H4V3zM8 3v6h8M8 21v-7h8v7"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
+  magnet: '<path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0zM5 8h4m6 0h4"/>',
+  undo: '<path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  redo: '<path d="m15 14 5-5-5-5m5 5H10a6 6 0 0 0 0 12h3"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="1"/><path d="M16 8V3H3v13h5"/>',
+  paste: '<path d="M9 4H5v17h14V4h-4M9 2h6v4H9z"/>',
 };

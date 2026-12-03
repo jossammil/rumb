@@ -192,6 +192,21 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     queried, exported and used by the next tool; the Log keeps the SQL that
     ran, and History reopens a run's form to change it and run it again.
     Buffer, Dissolve and Join by location are checked against R's sf.
+- **Editing.** Layer ▸ New layer makes an empty layer of points, lines or
+  areas with the fields you choose (text, whole number, decimal, date,
+  yes/no); Layer ▸ Make an editable copy copies a layer with features (a
+  library layer itself stays as it is).
+  - Turn editing on with the pencil on the toolbar (Edit ▸ Toggle editing).
+    Add features by clicking on the map, and a form asks for their
+    attributes. Click a feature to drag its corners, drag a midpoint to add
+    a corner, right-click a corner to delete it, or drag the whole feature
+    (all its parts) to move it. Delete, copy and paste work too.
+  - Snapping to the vertices and edges of the visible layers (12 pixels),
+    with undo and redo inside the session; double-click a cell in the
+    attribute table to change it.
+  - Save edits checks every shape with `ST_IsValid` first and names the ones
+    that are not valid. A save is a step of the project's undo and history,
+    and the layer's table in Data and SQL follows it.
 - **Spatial SQL.** DuckDB with its spatial extension, in your browser.
   - Import by picking or dropping files: CSV and text (with x/y or WKT
     columns found for you), Excel (.xlsx), Parquet and GeoParquet, GeoJSON,
@@ -282,6 +297,11 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 
 Shift-click adds features to the selection. While measuring or drawing,
 Enter finishes and Backspace removes the last point.
+
+While a layer is being edited, Ctrl/⌘ Z and Shift Ctrl/⌘ Z undo and redo
+inside the session, Delete or Backspace deletes the open features, Ctrl/⌘
+C and V copy and paste them, Shift-click opens another feature too, and Esc
+closes the open features.
 
 Single keys work when the cursor is not in a text box.
 
@@ -386,6 +406,13 @@ The spatial query returned one result per tract and counted 39,670 points inside
   overlay work in longitude and latitude, while buffers, distances and the
   field calculator's measures use the state's projection. Delaunay takes up
   to 20,000 points.
+- Editing works on one ring or part at a time: each hole and each part of
+  a multipart feature is its own shape, moved together with the rest. There
+  are no split, merge, reshape or trace tools, and no topological editing
+  (a border two areas share moves on one of them only). Edits are kept when
+  saved; unsaved edits are lost on reload. An editable layer's features are
+  kept in the project, so a copy of a very large layer makes autosave and
+  project files larger.
 - The scan is purely spatial (no space-time), and there is no geographically
   weighted regression or Bayesian disease mapping. Distances, access
   included, are straight lines in the state's projection, not travel times.
@@ -478,6 +505,7 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 | [zip.js](https://gildas-lormeau.github.io/zip.js/) | BSD-3-Clause | `.rumb` project files, zipped imports and Shapefile exports |
 | [sql.js](https://sql.js.org/) (SQLite compiled to WebAssembly) | MIT | Writing GeoPackage exports, loaded on first use |
 | [FlatGeobuf](https://flatgeobuf.org/) (`flatgeobuf`, with FlatBuffers, slice-source and @repeaterjs/repeater, MIT and Apache-2.0) | BSD-3-Clause | Writing FlatGeobuf exports, loaded on first use |
+| [Terra Draw](https://terradraw.io/) (`terra-draw` and `terra-draw-maplibre-gl-adapter`) | MIT | Drawing and editing features, loaded on first use |
 | [hyparquet](https://github.com/hyparam/hyparquet) | MIT | Reading attribute tables and tract values stored as Parquet |
 | [GSAP](https://gsap.com/) and its ScrambleTextPlugin | [GSAP Standard "no charge" licence](https://gsap.com/standard-license) (not an open-source licence) | Animated readouts, loaded only when motion is allowed |
 | [deck.gl](https://deck.gl/) (`@deck.gl/core`, `layers`, `aggregation-layers`, `maplibre`, with luma.gl, math.gl, loaders.gl, probe.gl and mjolnir.js) | MIT | Hexagon bins, 3D columns, heatmaps, arcs and links, loaded on first use |

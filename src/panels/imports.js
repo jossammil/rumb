@@ -51,7 +51,7 @@ async function expand(files) {
 }
 
 /** Shows a question in the dialog; resolves with what `build(done)` passes to done, or null if closed. */
-function ask(build) {
+export function ask(build) {
   const dialog = $("dialog");
   return new Promise((resolve) => {
     let settled = false;
