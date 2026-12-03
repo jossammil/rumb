@@ -22,8 +22,13 @@ export const SCOPED_COMMANDS = new Set([
   "select-all",
 ]);
 
-/** { viewOnly, reason } for a layer view (the focus layer). */
+/** The reason for a raster layer from a web service. */
+export const RASTER_REASON =
+  "This layer is pictures drawn by a web service: it has no features of its own to analyze, filter or search. Make a layer with features the current one.";
+
+/** { viewOnly, reason, raster } for a layer view (the focus layer). */
 export function layerScope(layer) {
+  if (layer?.web?.raster) return { viewOnly: true, reason: RASTER_REASON, raster: true };
   const viewOnly = !!layer?.meta?.tiled;
   return { viewOnly, reason: viewOnly ? TILE_REASON : null };
 }

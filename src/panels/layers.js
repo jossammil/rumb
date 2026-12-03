@@ -11,6 +11,7 @@ import { $, h, icon } from "../ui/dom.js";
 /** "1,043 points · 2020", "82 areas · 2025", "878 census tracts". */
 export function describeLayer(l, ref) {
   const n = l.collection.features.length;
+  if (l.web) return l.web.raster ? l.source : number(n) + " in view · " + l.source;
   if (l.meta) {
     const noun = l.meta.geometry === "point" ? "point" : l.meta.geometry === "line" ? "line" : "area";
     return [plural(n, noun), l.meta.vintage].filter(Boolean).join(" · ");
@@ -350,7 +351,14 @@ export function fillLegends(app, legends) {
     el.replaceChildren(
       ...[
         lg.title && h("div", { class: "row-legend-title", text: lg.title }),
-        ...lg.items.map((x) => h("div", { class: "row-legend-item" }, h("i", { style: { background: x.color } }), h("span", { text: x.text }))),
+        ...lg.items.map((x) =>
+          h(
+            "div",
+            { class: "row-legend-item" },
+            x.src ? h("img", { src: x.src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("i", { style: { background: x.color } }),
+            h("span", { text: x.text }),
+          ),
+        ),
         lg.more > 0 && h("div", { class: "row-legend-item more", text: "+ " + number(lg.more) + " more" }),
       ].filter(Boolean),
     );

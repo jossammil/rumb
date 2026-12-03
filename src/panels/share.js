@@ -1,7 +1,8 @@
 // Share links in the app: "Copy a share link" (U) packs the map into the
 // link (core/share.js); opening a link with #state= puts that map on screen.
 // The link carries only built-in data, never imported files or SQL.
-import { decodeShare, encodeShare, generatedOf, readShare, shareFromHash, shareState, shareUrl } from "../core/share.js";
+import { decodeShare, encodeShare, generatedOf, readShare, shareFromHash, shareState, shareUrl, webLayersOf } from "../core/share.js";
+import { hostOf } from "../web/layers.js";
 import { densityId } from "../core/derived.js";
 import { defaults, normalizeState } from "../core/state.js";
 import { palettes } from "../map/classify.js";
@@ -10,7 +11,7 @@ import { $, h } from "../ui/dom.js";
 export function createShare(app) {
   const { store, ws, catalog } = app;
   // The reference layer, library layers and generated layers (rebuilt from their specs) can travel.
-  const isShared = (id) => id === ws.ref.id || !!ws.meta(id) || store.state.layers.some((l) => l.id === id && l.generated);
+  const isShared = (id) => id === ws.ref.id || !!ws.meta(id) || store.state.layers.some((l) => l.id === id && (l.generated || l.web));
 
   /** Makes a link for the current map and shows it, copying it when the browser allows. */
   async function copyLink() {
@@ -22,7 +23,7 @@ export function createShare(app) {
     const me = app.tools.located?.lonlat;
     const fromMe =
       me && state.filter?.kind === "radius" && Math.abs(state.filter.center[0] - me[0]) < 1e-9 && Math.abs(state.filter.center[1] - me[1]) < 1e-9;
-    const local = state.layers.some((l) => !l.generated) || state.stack.some((e) => !isShared(e.id)) || !isShared(state.active);
+    const local = state.layers.some((l) => !l.generated && !l.web) || state.stack.some((e) => !isShared(e.id)) || !isShared(state.active);
     const input = h("input", { id: "share-link", type: "text", readonly: true, value: url, "aria-label": "Share link" });
     let copied = false;
     try {
@@ -81,8 +82,11 @@ export function createShare(app) {
     // Density surfaces in the link are rebuilt here from their specs.
     const specs = generatedOf(data),
       generatedIds = specs.map(densityId);
+    // Web service layers come back from their addresses.
+    const web = webLayersOf(data),
+      webIds = web.map((l) => l.id);
     const { state: patch, camera, dropped } = readShare(data, {
-      known: (id) => isShared(id) || generatedIds.includes(id),
+      known: (id) => isShared(id) || generatedIds.includes(id) || webIds.includes(id),
       palettes: Object.keys(palettes),
       region: catalog.region.id,
     });
@@ -93,7 +97,7 @@ export function createShare(app) {
     const next = normalizeState(
       {
         ...defaults(catalog),
-        layers: [...now.layers.filter((l) => !generatedIds.includes(l.id)), ...generated],
+        layers: [...now.layers.filter((l) => !generatedIds.includes(l.id) && !webIds.includes(l.id)), ...generated, ...web],
         sql: now.sql,
         comparisons: { ...now.comparisons, ...(shared && { [ws.ref.id]: shared.__reference }) },
         ...rest,
@@ -114,7 +118,12 @@ export function createShare(app) {
     app.setView(store.state.view, true);
     if (camera) app.atlas.map.jumpTo(camera);
     history.replaceState(null, "", location.pathname + location.search);
-    app.notify("Opened a shared map." + (dropped.length ? " Not available here: " + dropped.join(", ") + "." : ""));
+    const hosts = [...new Set(web.map((l) => hostOf(l.web)))];
+    app.notify(
+      "Opened a shared map." +
+        (hosts.length ? " It shows layers from " + hosts.join(", ") + ", which this browser asks for directly." : "") +
+        (dropped.length ? " Not available here: " + dropped.join(", ") + "." : ""),
+    );
   }
 
   /** Opens the map in the page's address, if there is one. */

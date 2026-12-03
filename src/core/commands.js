@@ -20,6 +20,8 @@ export const COMMANDS = [
   { id: "tool-select", label: "Select tool: click features or drag a box", short: "Select features", group: "Tools" },
   { id: "layers", label: "Show layers", short: "Layers panel", group: "Map" },
   { id: "add-layer", label: "Add a layer from the library…", group: "Map" },
+  { id: "browser", label: "Show the Browser (library and web services)", short: "Browser panel", group: "Web" },
+  { id: "add-service", label: "Add a web service (ArcGIS, WMS, WMTS, OGC API, XYZ)…", short: "Add a web service…", group: "Web" },
   { id: "layer-down", label: "Make the layer below current", group: "Map" },
   { id: "layer-up", label: "Make the layer above current", group: "Map" },
   { id: "roads-position", label: "Draw roads above or below areas", group: "Map" },
@@ -113,7 +115,7 @@ export const MENUS = [
       "theme-next",
     ],
   },
-  { id: "layer", label: "Layer", items: ["add-layer", "import", "-", "layers", "style", "attribute-table", "-", "layer-up", "layer-down", "roads-position"] },
+  { id: "layer", label: "Layer", items: ["add-layer", "add-service", "import", "-", "layers", "style", "attribute-table", "-", "layer-up", "layer-down", "roads-position"] },
   { id: "select", label: "Select", items: ["tool-select", "select-all", "clear-selection", "zoom-selection"] },
   { id: "vector", label: "Vector", items: ["filter-radius", "filter-buffer", "filter-draw", "filter-clear", "-", "count-points"] },
   { id: "raster", label: "Raster", items: [] },
@@ -122,7 +124,7 @@ export const MENUS = [
     label: "Analysis",
     items: ["analyze", "run-analysis", "hot-spots", "export-stats", "-", "smooth-rate", "density", "access", "flows", "-", "view-compare"],
   },
-  { id: "web", label: "Web", items: [] },
+  { id: "web", label: "Web", items: ["browser", "add-service"] },
   { id: "help", label: "Help", items: ["palette", "help"] },
 ];
 

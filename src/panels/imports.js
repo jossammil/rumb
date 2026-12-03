@@ -169,7 +169,8 @@ function chooseCRS(file, why, test) {
  * Imports files: opens archives, groups datasets, asks what it must, and adds
  * each spatial table to the map. Returns the table names imported.
  */
-export async function importFiles(app, files) {
+/** Imports files; `label` names where they came from (a web service) instead of their format. */
+export async function importFiles(app, files, { label } = {}) {
   const engine = await app.ws.db();
   app.status("Reading " + plural(files.length, "file") + "…", "running");
   const entries = await expand(files);
@@ -195,6 +196,7 @@ export async function importFiles(app, files) {
       const info = await engine.probe(spec);
       // A .json file is GeoJSON, Esri JSON or TopoJSON: GDAL says which.
       if (info.driver && DRIVERS[info.driver]) spec.label = DRIVERS[info.driver];
+      if (label) spec.label = label;
       const jobs = [];
       if (info.layers) {
         let layers = info.layers;

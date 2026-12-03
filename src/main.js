@@ -75,6 +75,7 @@ const VERSION = __RUMB_VERSION__;
 const PANEL_BODIES = {
   map: "canvas-area",
   layers: "sec-layers",
+  browser: "browser-panel",
   data: "data-panel",
   style: "sec-style",
   analysis: "sec-analyze",
@@ -298,7 +299,8 @@ async function start() {
     /** The current layer: the one Properties, the inspector and analysis act on. */
     layer: () => app.layerById(store.state.active),
     /** A layer's geometry kind: "polygon", "point", "line" or "mixed". */
-    kindOf: (l) => l.meta?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
+    kindOf: (l) =>
+      l.web?.raster ? "raster" : l.meta?.geometry || l.web?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
     /** Changes the focus layer's stack entry (its look or label) and redraws. */
     setLook(patch) {
       const { stack, active } = store.state;
@@ -320,7 +322,7 @@ async function start() {
         const l = app.layerById(e.id);
         if (!l) continue;
         const kind = app.kindOf(l),
-          style = { ...entryStyle(e, kind), faded: !!store.state.filter && store.state.filterMode !== "hide" };
+          style = { ...entryStyle(e, kind), faded: !!store.state.filter && store.state.filterMode !== "hide", ...(l.web?.basemap && { basemap: true }) };
         if (!app.atlas.has(e.id)) app.atlas.addLayer(e.id, kind, style, tileSource(l));
         else if (JSON.stringify(app.atlas.styleOf(e.id)) !== JSON.stringify(style)) app.atlas.setStyle(e.id, style);
         app.atlas.setVisible(e.id, isShown(e, store.state.groups));
@@ -328,6 +330,9 @@ async function start() {
       }
       app.atlas.syncStack(drawnIds(stack, store.state.groups));
       app.atlas.setRoads(store.state.roads);
+      // Layers whose features follow the view (web/live.js) fetch for the new view.
+      if (store.state.layers.some((l) => l.web?.mode === "view"))
+        (app.live ||= import("./web/live.js").then((m) => m.startLive(app))).then((live) => live.refresh()).catch(report);
     },
     mapped: new Set(),
     /** Reads the library layers a stack needs (after a restore); drops any that are gone. */
@@ -479,6 +484,8 @@ async function start() {
     app.setTitles(
       l.id === ref.id
         ? { title: ref.title, subtitle: ref.subtitle, credit: ref.credit, context: ref.context || ref.subtitle }
+        : l.web
+          ? { title: l.name, subtitle: describeLayer(l, ref), credit: shortCredit(l.web.raster?.attribution) || l.source, context: l.source }
         : l.meta
           ? {
               title: l.name,
@@ -568,6 +575,7 @@ async function start() {
       leaveCompare();
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
     if (added.includes("table")) loadTable().then((t) => t.render(), report);
+    if (added.includes("browser")) loadBrowser().catch(report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -589,7 +597,8 @@ async function start() {
     delete layerViews[id];
     store.set({ active: id, compareLayer: id, stack: withLayer(state.stack, id), ...saved, layerViews });
     setView("map");
-    if (fit) app.atlas.fit(l.collection);
+    if (fit && l.web?.bbox && !l.collection.features.length) app.atlas.fitBounds(l.web.bbox);
+    else if (fit) app.atlas.fit(l.collection);
   }
   const libraryViews = new Map();
   /** A layer with its point counts, without derived rates. */
@@ -743,8 +752,14 @@ async function start() {
       (graph[featureId(f)] || []).filter((id) => index.has(id)).map((id) => index.get(id)),
     );
   }
+  /** A service's attribution cut to its first clause for the map's corner (Properties ▸ Source has all of it). */
+  const shortCredit = (text) => {
+    const t = (text || "").split(/[:;]/)[0].trim();
+    return t.length > 90 ? t.slice(0, 88) + "…" : t;
+  };
   /** Where a tile layer's tiles are, for the map; null for other layers. */
   function tileSource(l) {
+    if (l?.web?.raster) return l.web.raster;
     const meta = l?.meta;
     if (!meta?.tiled) return null;
     return {
@@ -952,6 +967,10 @@ async function start() {
   // The attribute table loads the first time it shows (panels/table.js).
   let table = null;
   const loadTable = async () => (table ||= (await import("./panels/table.js")).createTable(app));
+  // The Browser (library and web services) loads the first time it shows.
+  let browser = null;
+  const loadBrowser = async () => (browser ||= (await import("./panels/browser.js")).createBrowser(app));
+  app.browser = { load: loadBrowser };
   app.table = {
     open: (id) => loadTable().then((t) => t.open(id), report),
     render: () => table?.render(),
@@ -1303,6 +1322,11 @@ function wire(app) {
     help: () => openHelp(app.version),
     graticule: () => store.set({ graticule: !app.state.graticule }),
     "add-layer": () => openLibrary(app),
+    browser: () => app.docks.show("browser"),
+    "add-service": () => {
+      app.docks.show("browser");
+      return loadBrowser().then((b) => b.focus(), report);
+    },
     "roads-position": () => {
       store.set({ roads: app.state.roads === "below" ? "above" : "below" });
       app.renderAll();

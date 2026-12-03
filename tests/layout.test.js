@@ -88,7 +88,7 @@ test("activating a panel unfolds its pane and brings a closed one home", () => {
 test("closing the map does nothing; closing a dock's last panel removes the dock", () => {
   let tree = preset("workstation");
   assert.equal(closePanel(tree, "map"), tree);
-  tree = closePanel(closePanel(tree, "layers"), "data");
+  tree = closePanel(closePanel(closePanel(tree, "layers"), "browser"), "data");
   assert.equal(findPane(tree, "left"), null);
   // Showing Layers again makes a left dock.
   tree = restorePanel(tree, "layers");
@@ -112,10 +112,10 @@ test("bottom panels come back below the map, right panels to the right", () => {
 test("moving and splitting panels", () => {
   let tree = preset("workstation");
   tree = movePanel(tree, "sql", "left");
-  assert.deepEqual(paneOf(tree, "sql").panels, ["layers", "data", "sql"]);
+  assert.deepEqual(paneOf(tree, "sql").panels, ["layers", "browser", "data", "sql"]);
   assert.equal(paneOf(tree, "sql").active, "sql");
   tree = movePanel(tree, "sql", "left", 0);
-  assert.deepEqual(paneOf(tree, "sql").panels, ["sql", "layers", "data"]);
+  assert.deepEqual(paneOf(tree, "sql").panels, ["sql", "layers", "browser", "data"]);
   tree = splitPane(tree, "right", "col", "filter");
   const host = paneOf(tree, "filter");
   assert.deepEqual(host.panels, ["filter"]);

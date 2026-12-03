@@ -1002,3 +1002,130 @@
   padding: 0;
   font-size: 1rem;
 }
+
+/* ---- Browser: the library and web services (panels/browser.js) ---- */
+#browser-panel {
+  overflow: auto;
+  padding: 10px 12px 16px;
+}
+.browser h3 {
+  margin: 14px 0 4px;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+.browser h3:first-child {
+  margin-top: 0;
+}
+.browser > p.subtle {
+  margin: 4px 0 8px;
+  font-size: 0.8rem;
+}
+.web-connect {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 4px;
+}
+.web-connect input {
+  flex: 1;
+  min-width: 0;
+}
+.web-connect .primary {
+  flex: none;
+  min-height: 0;
+  padding: 4px 12px;
+}
+.web-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.web-tree .web-tree {
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+  margin-left: 11px;
+}
+.web-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.web-toggle,
+.web-toggle-space {
+  width: 22px;
+  height: 22px;
+}
+.web-toggle svg {
+  transition: transform 0.12s;
+  transform: rotate(-90deg);
+}
+.web-node.open > .web-row .web-toggle svg {
+  transform: none;
+}
+.web-kind {
+  font-family: var(--mono-font);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  color: var(--text3);
+  border: 1px solid var(--line);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+.web-kind:empty {
+  display: none;
+}
+.web-label {
+  display: grid;
+  flex: 1 1 110px;
+  min-width: 0;
+}
+.web-label strong,
+.web-label small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.web-label strong {
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+.web-label small {
+  color: var(--text2);
+  font-size: 0.74rem;
+}
+.web-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.web-actions .small-btn {
+  white-space: nowrap;
+}
+.web-actions .small-btn {
+  min-height: 22px;
+  padding: 1px 7px;
+  font-size: 0.76rem;
+}
+.web-tree > li.subtle,
+.web-error {
+  padding: 4px 2px;
+  font-size: 0.8rem;
+}
+.web-group {
+  margin: 2px 0;
+}
+.web-group > summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-weight: 600;
+  font-size: 0.84rem;
+}
+.row-legend-item img {
+  max-width: 20px;
+  max-height: 20px;
+  flex: none;
+}

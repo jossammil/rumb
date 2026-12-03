@@ -288,6 +288,11 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
     map,
     ready,
     fit,
+    /** Fits the view to [west, south, east, north] in degrees. */
+    fitBounds(bbox, duration = 400) {
+      const [w, s, e, n] = bbox.map((v, i) => Math.max(i % 2 ? -85 : -180, Math.min(i % 2 ? 85 : 180, v)));
+      map.fitBounds([[w, s], [e, n]], { padding: 40, maxZoom: 13, duration: moveDuration(duration) });
+    },
     /** Registers a URL scheme MapLibre can load sources from (map/tiles.js). */
     addProtocol: (name, load) => maplibregl.addProtocol(name, load),
     /** Hands clicks and moves to a tool ({ click(lonlat), move(lonlat) }), or back with null. */

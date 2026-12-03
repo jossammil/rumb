@@ -2623,7 +2623,7 @@ await check("docks", async () => {
 await check("menubar", async () => {
   const p = await openPage();
   const menus = await p.locator(".menubar-item").allTextContents();
-  expect(menus.join() === "Project,Edit,View,Layer,Select,Vector,Analysis,Help", "menus " + menus);
+  expect(menus.join() === "Project,Edit,View,Layer,Select,Vector,Analysis,Web,Help", "menus " + menus);
   // F10, then arrows along the bar and into a menu; Enter runs the item.
   await p.keyboard.press("F10");
   expect((await p.evaluate(() => document.activeElement.dataset.menu)) === "project", "F10 did not reach the menu bar");

@@ -216,3 +216,44 @@ test("raster layers: one raster layer, in the areas band or as a basemap", async
   const specs = { w1: overlay, w2: base, p: layerSpecs("p", "point", { pointStroke: "#fff" }) };
   assert.deepEqual(orderMapLayers(["w1", "w2", "p"], (id) => specs[id]), ["lyr-w2-raster", "lyr-w1-raster", "lyr-p-point"]);
 });
+
+test("web layers: checked specs, stable ids, ids for fetched features", async () => {
+  const { normalizeWeb, webLayer, withIds, hostOf } = await import("../src/web/layers.js");
+  const raster = { service: "arcgis-map", url: "https://x.org/rest/services/a/MapServer", raster: { tiles: ["https://x.org/rest/services/a/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, maxzoom: 16 }, legend: [{ label: "A", src: "data:image/png;base64,AAAA" }, { label: "B", src: "javascript:alert(1)" }] };
+  const spec = normalizeWeb(raster);
+  assert.deepEqual(spec.legend.map((x) => x.label), ["A"], "only image data and http legends");
+  assert.equal(normalizeWeb({ ...raster, url: "javascript:alert(1)" }), null);
+  assert.equal(normalizeWeb({ ...raster, raster: { tiles: ["file:///etc/passwd"] } }), null);
+  assert.equal(normalizeWeb({ service: "nope", url: "https://x.org" }), null);
+  assert.equal(normalizeWeb({ service: "arcgis-feature", url: "https://x.org/a/0", mode: "view", query: { kind: "arcgis", url: "data:text/plain,x" } }), null);
+  const a = webLayer("Topo", raster),
+    b = webLayer("Topo again", raster);
+  assert.equal(a.id, b.id, "the same service is the same layer");
+  assert.match(a.source, /ArcGIS MapServer · x\.org/);
+  assert.equal(hostOf(spec), "x.org");
+  const live = webLayer("Wells", { service: "arcgis-feature", url: "https://x.org/a/0", mode: "view", geometry: "point", query: { kind: "arcgis", url: "https://x.org/a/0", maxRecords: 2000, paging: true, geojson: true } });
+  assert.equal(live.web.query.where, "1=1");
+  assert.deepEqual(withIds([{ properties: { OBJECTID: 7 } }, { id: 3, properties: {} }, { properties: {} }]).map((f) => f.id), ["7", "3", "f2"]);
+});
+
+test("web layers travel in share links by address, without legends", async () => {
+  const { shareState, webLayersOf, readShare } = await import("../src/core/share.js");
+  const { webLayer } = await import("../src/web/layers.js");
+  const layer = webLayer("Topo", { service: "xyz", url: "https://t.org/0/0/0.png", raster: { tiles: ["https://t.org/{z}/{x}/{y}.png"] }, legend: [{ label: "x", src: "data:image/png;base64,AAAA" }] });
+  const state = { region: "ms", active: "tracts", stack: [{ id: "tracts", visible: true }, { id: layer.id, visible: true, style: { opacity: 0.5 } }], layers: [layer], groups: [] };
+  const data = shareState(state, { camera: null, isShared: (id) => id === "tracts" || id === layer.id, reference: "tracts" });
+  assert.equal(data.web.length, 1);
+  assert.equal(data.web[0].w.legend, undefined);
+  const back = webLayersOf(JSON.parse(JSON.stringify(data)));
+  assert.equal(back[0].id, layer.id);
+  const { state: patch } = readShare(data, { known: (id) => id === "tracts" || id === layer.id, palettes: [], region: "ms" });
+  assert.deepEqual(patch.stack.map((e) => e.id), ["tracts", layer.id]);
+  assert.deepEqual(webLayersOf({ web: [{ n: "bad", w: { service: "xyz", url: "javascript:x", raster: { tiles: ["javascript:x"] } } }] }), []);
+});
+
+test("arcgis: view queries ask for shapes simplified to a pixel", () => {
+  const q = new URL(arcgis.queryURL("https://x.org/rest/services/a/MapServer/1", { bbox: [-92, 30, -88, 35], simplify: 0.0031234 }));
+  assert.equal(q.searchParams.get("maxAllowableOffset"), "0.0031");
+  assert.equal(q.searchParams.get("geometryPrecision"), "4");
+  assert.equal(new URL(arcgis.queryURL("https://x.org/a/1", {})).searchParams.get("maxAllowableOffset"), null);
+});

@@ -117,6 +117,8 @@ export function describe(json, href) {
     group: !!l.subLayerIds?.length,
     geometry: geometryKind(l.geometryType),
     visible: l.defaultVisibility !== false,
+    minScale: l.minScale || 0,
+    maxScale: l.maxScale || 0,
     url: parts.service + "/" + l.id,
   }));
   return {
@@ -207,7 +209,7 @@ export function legendItems(json, layerIds = []) {
  * A feature query URL. `bbox` [west, south, east, north] in degrees limits it
  * to a view; `offset`/`count` page; `ids` asks for some object ids.
  */
-export function queryURL(layerUrl, { where = "1=1", bbox = null, offset = null, count = null, ids = null, idsOnly = false, format = "geojson", outFields = "*" } = {}) {
+export function queryURL(layerUrl, { where = "1=1", bbox = null, offset = null, count = null, ids = null, idsOnly = false, format = "geojson", outFields = "*", simplify = null } = {}) {
   return withParams(layerUrl + "/query", {
     where: ids ? null : where,
     objectIds: ids ? ids.join(",") : null,
@@ -221,6 +223,9 @@ export function queryURL(layerUrl, { where = "1=1", bbox = null, offset = null, 
       inSR: 4326,
       spatialRel: "esriSpatialRelIntersects",
     }),
+    // Shapes simplified to a pixel of the view (degrees), and coordinates to match.
+    maxAllowableOffset: simplify && !idsOnly ? +simplify.toPrecision(2) : null,
+    geometryPrecision: simplify && !idsOnly ? Math.min(8, Math.max(3, Math.ceil(-Math.log10(simplify)) + 1)) : null,
     resultOffset: offset,
     resultRecordCount: count,
     f: idsOnly ? "json" : format,
@@ -277,7 +282,7 @@ export const esriFeatures = (json) =>
  * `limit` stops early (the result says so); `onPage(count)` reports progress.
  * Resolves to { features, truncated }.
  */
-export async function queryAll(get, info, { where = "1=1", bbox = null, limit = 50000, onPage = () => {}, signal } = {}) {
+export async function queryAll(get, info, { where = "1=1", bbox = null, limit = 50000, simplify = null, onPage = () => {}, signal } = {}) {
   const count = Math.max(1, Math.min(info.maxRecords || 1000, 2000));
   const format = info.geojson ? "geojson" : "json";
   const read = (json) => (format === "geojson" ? json.features || [] : esriFeatures(json));
@@ -285,7 +290,7 @@ export async function queryAll(get, info, { where = "1=1", bbox = null, limit = 
   const stopped = () => signal?.aborted;
   if (info.paging) {
     for (let offset = 0; ; offset += count) {
-      const json = checkError(await get(queryURL(info.url, { where, bbox, offset, count, format })));
+      const json = checkError(await get(queryURL(info.url, { where, bbox, offset, count, format, simplify })));
       if (stopped()) break;
       const page = read(json);
       features.push(...page);
@@ -296,13 +301,13 @@ export async function queryAll(get, info, { where = "1=1", bbox = null, limit = 
     return { features, truncated: false };
   }
   // No paging: ask for the ids, then the features a batch at a time.
-  const first = checkError(await get(queryURL(info.url, { where, bbox, count, format })));
+  const first = checkError(await get(queryURL(info.url, { where, bbox, count, format, simplify })));
   if (!moreToCome(first)) return { features: read(first), truncated: false };
   const idsJson = checkError(await get(queryURL(info.url, { where, bbox, idsOnly: true })));
   const ids = (idsJson.objectIds || []).sort((a, b) => a - b);
   const truncated = ids.length > limit;
   for (let i = 0; i < Math.min(ids.length, limit) && !stopped(); i += count) {
-    const json = checkError(await get(queryURL(info.url, { ids: ids.slice(i, Math.min(i + count, limit)), format })));
+    const json = checkError(await get(queryURL(info.url, { ids: ids.slice(i, Math.min(i + count, limit)), format, simplify })));
     features.push(...read(json));
     onPage(features.length);
   }
