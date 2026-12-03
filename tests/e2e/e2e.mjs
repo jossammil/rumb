@@ -1924,7 +1924,7 @@ await check("compare-districts", async () => {
     buffer: Buffer.from(JSON.stringify(districts)),
   });
   await p.click("#map-source");
-  await p.locator("#map").waitFor();
+  await waitText("#map-title", "districts", p);
   await openPanel(p, "compare");
   await chooseSettings(p, ["need", "reach", "capacity"], [40, 35, 25], ["higher", "lower", "higher"]);
   await waitText("#cmp-count", "3 of 4", p);
@@ -2051,9 +2051,10 @@ await check("keys", async () => {
   await p.locator("#dialog:not([open])").waitFor({ state: "attached" });
   await p.keyboard.press("r");
   await waitText("#inspect-panel", "0.2768", p);
-  const before = await p.evaluate(() => document.documentElement.dataset.theme);
+  const theme = () => p.evaluate(() => JSON.parse(localStorage.getItem("rumb.settings")).theme);
+  const before = await theme();
   await p.keyboard.press("t");
-  const after = await p.evaluate(() => document.documentElement.dataset.theme);
+  const after = await theme();
   expect(before !== after, "T did not change the theme");
   // Keys typed into a text box stay there.
   await openPanel(p, "sql");
@@ -2222,6 +2223,7 @@ await check("statusbar", async () => {
   expect((await p.textContent("#sb-db span")) === "idle", "database idle before use");
   await p.click("#analyze");
   await waitText("#sb-time", "lisa", p);
+  await openPanel(p, "sql");
   await p.click("#run-query");
   await waitText("#sb-db", "ready", p);
   await waitText("#sb-state", "READY", p);
@@ -2265,11 +2267,10 @@ await check("offline", async () => {
   await waitText("#foot-status", "878 features", p);
   await waitText("#sb-net", "OFFLINE", p);
   // DuckDB, its extensions and the GeoParquet come from the cache.
-  await p.keyboard.press("4");
+  await openPanel(p, "sql");
   await p.click("#run-query");
   await waitText("#query-grid", "Census Tract", p);
   // So do the statistics worker and GeoDaLib.
-  await p.keyboard.press("1");
   await p.click("#analyze");
   await waitText("#inspect-panel", "0.2768", p);
   // Tract tables, hot spots on distance weights from the centers, and smoothing.

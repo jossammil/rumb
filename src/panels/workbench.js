@@ -332,10 +332,12 @@ export function createWorkbench(app) {
 
   return {
     render(view) {
-      const token = ++epoch;
       if (!tables().includes(selected)) selected = ref.id;
       if (view === "sql") return sqlView();
       if (view !== "data") return;
+      // Only a newer Data render makes an older one stale: the SQL panel
+      // can show beside it.
+      const token = ++epoch;
       showTables();
       dataView(token);
     },

@@ -511,7 +511,10 @@ async function start() {
       return;
     }
     if (app.docks.isVisible("compare")) app.docks.hide("compare");
+    // Back on the plain map, everything redraws for the focus layer (leaving
+    // Compare does that itself).
     if (store.state.view === "compare") leaveCompare(restoring);
+    else renderAll();
     app.docks.show("map");
   }
 
