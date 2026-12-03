@@ -307,9 +307,12 @@ async function start() {
     },
     /** The current layer: the one Properties, the inspector and analysis act on. */
     layer: () => app.layerById(store.state.active),
-    /** A layer's geometry kind: "polygon", "point", "line" or "mixed". */
+    /**
+     * A layer's kind: "polygon", "point", "line", "mixed" or "raster"; null for
+     * a layer not loaded yet (a link's stack can name one before it arrives).
+     */
     kindOf: (l) =>
-      l.web?.raster || l.raster ? "raster" : l.editable?.geometry || l.meta?.geometry || l.web?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
+      !l ? null : l.web?.raster || l.raster ? "raster" : l.editable?.geometry || l.meta?.geometry || l.web?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
     /** Changes the focus layer's stack entry (its look or label) and redraws. */
     setLook(patch) {
       const { stack, active } = store.state;

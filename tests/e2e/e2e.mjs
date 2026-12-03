@@ -3436,9 +3436,11 @@ await check("raster-style", async () => {
   await p.evaluate(() => window.rumb.app.runCommand("undo"));
   await p.waitForFunction((id) => window.rumb.app.layerById(id).raster.style.stretch !== "custom" || window.rumb.app.layerById(id).raster.style.min !== 90, dem.id);
   // Hillshade: grey, lit from the north-west, and still clear at nodata.
+  const coloured = await tile();
   await p.selectOption("#raster-mode", "hillshade");
   await p.locator("#raster-azimuth").waitFor();
   await waitText("#legend", "Hillshade of band 1", p);
+  await p.waitForFunction(([id, t]) => window.rumb.app.atlas.rasterOf(id).tiles[0] !== t, [dem.id, coloured]);
   const [shade, corner] = await mapColors(p, [DEM_INSIDE, DEM_NODATA]);
   expect(Math.abs(shade[0] - shade[1]) < 6 && Math.abs(shade[1] - shade[2]) < 6, "hillshade is not grey: " + shade);
   await p.evaluate((id) => window.rumb.app.toggleLayer(id), dem.id);
