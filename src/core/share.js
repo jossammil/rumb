@@ -64,6 +64,7 @@ export function shareState(state, { camera, isShared, reference }) {
       const look = pick(e.style, LOOK_KEYS);
       if (Object.keys(look).length) out.st = look;
       if (e.label) out.l = e.label;
+      if (e.name) out.nm = e.name;
       if (e.group && groups.some((g) => g.id === e.group)) out.g = groups.findIndex((g) => g.id === e.group);
       if (e.counts?.length) out.n = e.counts.filter(isShared);
       if (e.derived?.length)
@@ -223,6 +224,7 @@ export function readShare(data, { known, palettes, region }) {
       visible: e.h !== 1,
       ...(Object.keys(style).length && { style }),
       ...(str(e.l) && { label: e.l }),
+      ...(str(e.nm, 80) && { name: e.nm }),
       ...(Number.isInteger(e.g) && groups[e.g] && { group: groups[e.g].id }),
       ...(Array.isArray(e.n) && { counts: e.n.filter((x) => typeof x === "string" && known(x)) }),
       ...(Array.isArray(e.dv) && {

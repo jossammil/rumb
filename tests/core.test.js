@@ -212,7 +212,7 @@ test("the layer stack keeps order, visibility and its focus layer", async () => 
 });
 
 test("layer groups keep their layers together and hide them", async () => {
-  const { dropLayer, groupLayers, isShown, moveGroup, moveLayer, normalizeGroups, normalizeStack, drawnIds, treeRows, ungroup, updateGroup, stackEntry } =
+  const { dropGroup, dropLayer, groupLayers, isShown, moveGroup, moveLayer, normalizeGroups, normalizeStack, drawnIds, treeRows, ungroup, updateGroup, stackEntry } =
     await import("../src/core/stack.js");
   const ids = (stack) => stack.map((e) => e.id + (e.group ? "@" + e.group : "")).join(" ");
   // Bottom to top: a b c d.
@@ -242,6 +242,9 @@ test("layer groups keep their layers together and hide them", async () => {
   stack = dropLayer(stack, "a", { group: "g1" });
   assert.equal(ids(stack), "c b@g1 d@g1 a@g1");
   assert.equal(dropLayer(stack, "a", { id: "a" }), stack);
+  // Beside a group: next to the whole group, outside it.
+  assert.equal(ids(dropLayer(stack, "a", { beside: "g1" }, "above")), "c b@g1 d@g1 a");
+  assert.equal(ids(dropLayer(stack, "a", { beside: "g1" }, "below")), "c a b@g1 d@g1");
   // Moving: within the group it swaps; at the edge it steps out; outside it steps over the group.
   stack = moveLayer(stack, "d", 1);
   assert.equal(ids(stack), "c b@g1 a@g1 d@g1");
@@ -258,6 +261,14 @@ test("layer groups keep their layers together and hide them", async () => {
   stack = moveGroup(stack, "g1", -1);
   assert.equal(ids(stack), "b@g1 a@g1 c d");
   assert.equal(moveGroup(stack, "g1", -1), stack);
+  // Dragging a group: above a layer, or below another group's layer (the whole group).
+  assert.equal(ids(dropGroup(stack, "g1", { id: "d" }, "above")), "c d b@g1 a@g1");
+  assert.equal(ids(dropGroup(stack, "g1", { id: "c" }, "above")), "c b@g1 a@g1 d");
+  const two = groupLayers(stack, groups, ["c", "d"], "Other");
+  assert.equal(ids(two.stack), "b@g1 a@g1 c@g2 d@g2");
+  assert.equal(ids(dropGroup(two.stack, "g1", { id: "c" }, "above")), "c@g2 d@g2 b@g1 a@g1");
+  assert.equal(ids(dropGroup(two.stack, "g2", { group: "g1" }, "below")), "c@g2 d@g2 b@g1 a@g1");
+  assert.equal(dropGroup(two.stack, "g1", { id: "a" }, "above"), two.stack);
   // Removing a group keeps its layers, ungrouped.
   const out = ungroup(stack, groups, "g1");
   assert.equal(ids(out.stack), "b a c d");

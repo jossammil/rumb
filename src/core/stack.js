@@ -162,14 +162,19 @@ export function treeRows(stack, groups = []) {
 /**
  * Moves a layer next to another in the tree (a drag): `where` is "above" or
  * "below" the target layer, and the layer joins the target's group. With a
- * group as the target ({ group }), it goes to the top of that group.
+ * group as the target ({ group }), it goes to the top of that group; beside
+ * one ({ beside }), above or below the whole group, outside it.
  */
 export function dropLayer(stack, id, target, where = "above") {
   const moving = stack.find((e) => e.id === id);
   if (!moving || target.id === id) return stack;
   const rest = stack.filter((e) => e.id !== id);
   let i, group;
-  if (target.group) {
+  if (target.beside) {
+    const span = rest.map((e, k) => (e.group === target.beside ? k : -1)).filter((k) => k >= 0);
+    if (!span.length) return stack;
+    i = where === "above" ? span.at(-1) + 1 : span[0];
+  } else if (target.group) {
     group = target.group;
     const members = rest.map((e, k) => (e.group === group ? k : -1)).filter((k) => k >= 0);
     i = members.length ? members.at(-1) + 1 : rest.length;
@@ -183,6 +188,22 @@ export function dropLayer(stack, id, target, where = "above") {
   const { group: _, ...plain } = moving;
   const entry = group ? { ...plain, group } : plain;
   return together([...rest.slice(0, i), entry, ...rest.slice(i)]);
+}
+
+/**
+ * Moves a group's layers next to a layer or group in the tree (a drag):
+ * `where` is "above" or "below". A target inside another group stands for
+ * that whole group.
+ */
+export function dropGroup(stack, id, target, where = "above") {
+  const block = stack.filter((e) => e.group === id);
+  if (!block.length) return stack;
+  const rest = stack.filter((e) => e.group !== id);
+  const into = target.group || rest.find((e) => e.id === target.id)?.group;
+  if (into === id || (!into && !rest.some((e) => e.id === target.id))) return stack;
+  const span = rest.map((e, k) => ((into ? e.group === into : e.id === target.id) ? k : -1)).filter((k) => k >= 0);
+  const i = where === "above" ? span.at(-1) + 1 : span[0];
+  return [...rest.slice(0, i), ...block, ...rest.slice(i)];
 }
 
 /**

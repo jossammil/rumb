@@ -21,6 +21,7 @@ import {
 import { mapColors } from "../map/basemap-style.js";
 import { classItems, renderLegend, renderOthers } from "../map/legend.js";
 import { HEX_MILES } from "../map/hexbin.js";
+import { fillLegends } from "./layers.js";
 import { COLUMN_HEIGHT, HEAT_RADIUS, isExtruded, lineLook, pointLook, renderOf } from "../map/point-looks.js";
 import { methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
@@ -242,6 +243,7 @@ export function createStyle(app) {
     });
     return {
       annotated,
+      category,
       data,
       cuts,
       colors,
@@ -269,6 +271,31 @@ export function createStyle(app) {
     return { name: l.name, kind, colors: [drawn.uniform] };
   }
 
+  /**
+   * A layer's legend for its row in the Layers panel: { title, items, colors, more }.
+   * One color has no items: the row's swatch shows it.
+   */
+  function rowLegend(l, drawn, look) {
+    const CAP = 12;
+    if (look && look.render !== "arcs") {
+      const lg = look.legend;
+      return { colors: lg.colors, title: look.render === "hexbin" ? "Points per hexagon" : "Point density", items: [] };
+    }
+    if (drawn.clustered) {
+      const items = Object.entries(drawn.classes).map(([key, [text]]) => ({ text, color: drawn.clusterColor(key) }));
+      return { colors: items.map((x) => x.color), title: drawn.method.short, items };
+    }
+    if (drawn.cats) {
+      const items = drawn.cats.items.map((x) => ({ color: x.color, text: String(x.value) }));
+      return { colors: items.map((x) => x.color), title: app.label(drawn.category, l), items: items.slice(0, CAP), more: Math.max(0, items.length - CAP) };
+    }
+    if (drawn.measure) {
+      const items = classItems(drawn.colors, drawn.cuts, drawn.na).filter((x) => !x.missing);
+      return { colors: drawn.colors, title: app.label(drawn.measure, l), items };
+    }
+    return { colors: [drawn.uniform], items: [] };
+  }
+
   /** Colors every stacked layer, redraws the map and the legend, then the inspector. */
   function draw() {
     const { state } = app;
@@ -276,6 +303,7 @@ export function createStyle(app) {
     let focus = null,
       focusLook = null;
     others = [];
+    const legends = new Map();
     const hide = state.filterMode === "hide";
     for (const e of state.stack) {
       const l = app.layerById(e.id);
@@ -299,6 +327,7 @@ export function createStyle(app) {
       app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
       // Access links an access spec asks for (main.js accessDecks).
       app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
+      legends.set(e.id, rowLegend(l, drawn, look));
       if (e.id === state.active) {
         focus = drawn;
         focusLook = look;
@@ -390,6 +419,7 @@ export function createStyle(app) {
       });
     }
     renderOthers(legend, others);
+    fillLegends(app, legends);
     // A scan's windows, or a point pattern's centers and ellipse, draw over the map while the result shows.
     app.atlas.setAnalysisShapes(clustered && state.result.circles ? state.result.circles : null);
     app.filter?.renderSummary();

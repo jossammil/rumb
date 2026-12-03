@@ -1,7 +1,10 @@
-// The layer list: the layers on the map, top first, each with show/hide, move
-// and remove controls; query layers that are not on the map; and the library
-// dialog for adding catalog layers (facilities, districts, health rankings).
+// The layer tree: the layers on the map, top first, in groups, each with a
+// visibility box, its legend, a menu (also on right-click) and drag to
+// reorder; query layers that are not on the map; and the library dialog for
+// adding catalog layers (facilities, districts, health rankings).
 import { number, plural } from "../catalog/format.js";
+import { dropGroup, dropLayer, groupLayers, moveGroup, treeRows, ungroup, updateEntry, updateGroup } from "../core/stack.js";
+import { openMenu } from "../ui/menu.js";
 import { rankItems } from "../ui/palette.js";
 import { $, h, icon } from "../ui/dom.js";
 
@@ -17,58 +20,293 @@ export function describeLayer(l, ref) {
   return number(n) + " features" + (l.sql ? " · query" : "");
 }
 
+/** What a layer row's checkbox, name and menu act on, as store changes plus a redraw. */
+function treeActions(app) {
+  const { store } = app;
+  const set = (patch) => {
+    store.set(patch);
+    app.renderAll();
+  };
+  const st = () => store.state;
+  return {
+    drop: (id, target, where) => set({ stack: dropLayer(st().stack, id, target, where) }),
+    dropGroup: (id, target, where) => set({ stack: dropGroup(st().stack, id, target, where) }),
+    moveGroup: (id, delta) => set({ stack: moveGroup(st().stack, id, delta) }),
+    toggleGroup: (id) => {
+      const g = st().groups.find((x) => x.id === id);
+      set({ groups: updateGroup(st().groups, id, { visible: !g.visible }) });
+    },
+    openGroup: (id) => {
+      const g = st().groups.find((x) => x.id === id);
+      set({ groups: updateGroup(st().groups, id, { open: !g.open }) });
+    },
+    renameGroup: (id, name) => set({ groups: updateGroup(st().groups, id, { name }) }),
+    newGroup(ids, name = "New group") {
+      const out = groupLayers(st().stack, st().groups, ids, name);
+      set({ stack: out.stack, groups: out.groups });
+      return out.id;
+    },
+    ungroup(id) {
+      const out = ungroup(st().stack, st().groups, id);
+      set({ stack: out.stack, groups: out.groups });
+    },
+    leaveGroup(id) {
+      const e = st().stack.find((x) => x.id === id);
+      if (e?.group) set({ stack: dropLayer(st().stack, id, { beside: e.group }, "above") });
+    },
+    rename(id, name) {
+      // Query layers own their name; catalog layers keep a name on their stack entry.
+      if (st().layers.some((x) => x.id === id)) set({ layers: st().layers.map((x) => (x.id === id ? { ...x, name } : x)) });
+      else set({ stack: updateEntry(st().stack, id, { name }) });
+    },
+    flag: (id, key) => set({ stack: updateEntry(st().stack, id, { [key]: !st().stack.find((e) => e.id === id)?.[key] || undefined }) }),
+    duplicate(id) {
+      const l = st().layers.find((x) => x.id === id);
+      if (!l) return;
+      let n = 2;
+      while (st().layers.some((x) => x.id === id + "_" + n)) n++;
+      const copy = { ...l, id: id + "_" + n, name: l.name + " copy" };
+      store.set({ layers: [...st().layers, copy] });
+      app.focusLayer(copy.id);
+    },
+  };
+}
+
+/** Turns a name into a text box until Enter or blur; Esc keeps the old name. */
+function renameInline(el, value, done) {
+  const input = h("input", { class: "tree-rename", type: "text", value, "aria-label": "New name", maxlength: 80 });
+  let over = false;
+  const finish = (keep) => {
+    if (over) return;
+    over = true;
+    const next = input.value.trim();
+    if (!keep && next && next !== value) done(next);
+    else input.replaceWith(el);
+  };
+  input.onkeydown = (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") finish(false);
+    else if (e.key === "Escape") finish(true);
+  };
+  input.onblur = () => finish(false);
+  el.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+/** Where a drag over a row would drop: above or below its middle. */
+const halfOf = (event, row) => (event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? "above" : "below");
+
 export function renderLayers(app) {
   const { state } = app;
-  const rows = [...state.stack].reverse().map((entry, i, top) => {
+  const act = treeActions(app);
+  const groups = state.groups || [];
+  const kinds = new Set();
+
+  function layerMenu(entry, l, anchor) {
+    const grouped = !!entry.group;
+    const query = state.layers.some((x) => x.id === entry.id);
+    openMenu(
+      anchor,
+      [
+        { label: "Zoom to layer", icon: "fit", action: () => app.atlas.fit(l.collection) },
+        { label: "Properties", icon: "sliders", action: () => app.showProperties(entry.id) },
+        { separator: true },
+        { label: "Rename", action: () => renameInline(document.querySelector(`[data-row="${CSS.escape(entry.id)}"] .layer strong`), l.name, (n) => act.rename(entry.id, n)) },
+        { label: "Duplicate", disabled: !query, hint: query ? null : "query layers only", action: () => act.duplicate(entry.id) },
+        { label: "Export data…", icon: "download", action: () => import("./exports.js").then((m) => m.openExport(app, entry.id)) },
+        { label: "Show feature count", checked: !!entry.count, action: () => act.flag(entry.id, "count") },
+        { separator: true },
+        { label: "Move up", icon: "up", action: () => app.moveInStack(entry.id, 1) },
+        { label: "Move down", icon: "down", action: () => app.moveInStack(entry.id, -1) },
+        grouped
+          ? { label: "Move out of the group", action: () => act.leaveGroup(entry.id) }
+          : { label: "Put in a new group", icon: "folder", action: () => act.newGroup([entry.id]) },
+        { separator: true },
+        { label: "Remove from map", icon: "close", disabled: state.stack.length < 2, action: () => app.removeFromStack(entry.id) },
+      ],
+      { label: l.name, align: "start" },
+    );
+  }
+
+  function groupMenu(g, members, anchor) {
+    openMenu(
+      anchor,
+      [
+        { label: "Rename", action: () => renameInline(document.querySelector(`[data-group="${CSS.escape(g.id)}"] .group-name`), g.name, (n) => act.renameGroup(g.id, n)) },
+        { label: "Move up", icon: "up", action: () => act.moveGroup(g.id, 1) },
+        { label: "Move down", icon: "down", action: () => act.moveGroup(g.id, -1) },
+        { separator: true },
+        { label: "Ungroup", hint: members.length ? "the layers stay" : null, action: () => act.ungroup(g.id) },
+      ],
+      { label: g.name, align: "start" },
+    );
+  }
+
+  /** Drag handlers for a row: what it carries, and where a drop lands. */
+  function draggable(row, payload, onDrop) {
+    row.draggable = true;
+    row.addEventListener("dragstart", (e) => {
+      e.stopPropagation();
+      e.dataTransfer.setData("text/x-rumb-" + payload.type, payload.id);
+      e.dataTransfer.effectAllowed = "move";
+      row.classList.add("dragging");
+    });
+    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragover", (e) => {
+      const types = e.dataTransfer.types;
+      if (!types.includes("text/x-rumb-layer") && !types.includes("text/x-rumb-group")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const where = halfOf(e, row);
+      row.classList.toggle("drop-above", where === "above");
+      row.classList.toggle("drop-below", where === "below");
+    });
+    row.addEventListener("dragleave", () => row.classList.remove("drop-above", "drop-below"));
+    row.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      row.classList.remove("drop-above", "drop-below");
+      const layer = e.dataTransfer.getData("text/x-rumb-layer"),
+        group = e.dataTransfer.getData("text/x-rumb-group");
+      onDrop(layer ? { layer } : { group }, halfOf(e, row));
+    });
+  }
+
+  function layerRow(entry) {
     const l = app.layerById(entry.id);
     if (!l) return null;
+    const kind = app.kindOf(l);
+    kinds.add(kind === "point" ? "point" : "area");
     const focus = entry.id === state.active;
-    const tool = (name, label, onclick, disabled = false) =>
-      h("button", { class: "iconbtn", "aria-label": label + " " + l.name, title: label, disabled, onclick }, icon(name, 14));
-    return h(
+    const hiddenByGroup = !!entry.group && groups.find((g) => g.id === entry.group)?.visible === false;
+    const more = h(
+      "button",
+      { class: "iconbtn row-more", type: "button", "aria-label": "Layer options for " + l.name, title: "Layer options", "aria-haspopup": "menu" },
+      icon("more", 14),
+    );
+    more.onclick = () => layerMenu(entry, l, more);
+    const row = h(
       "div",
-      { class: "stack-row" + (focus ? " active" : "") + (entry.visible ? "" : " hidden-layer"), "data-row": entry.id },
-      h(
-        "button",
-        {
-          class: "iconbtn eye",
-          "aria-label": (entry.visible ? "Hide " : "Show ") + l.name,
-          "aria-pressed": String(entry.visible),
-          title: entry.visible ? "Hide" : "Show",
-          onclick: () => app.toggleLayer(entry.id),
-        },
-        icon(entry.visible ? "eye" : "eye-off", 15),
-      ),
+      {
+        class: "stack-row tree-row" + (focus ? " active" : "") + (entry.visible ? "" : " hidden-layer") + (hiddenByGroup ? " group-hidden" : ""),
+        "data-row": entry.id,
+        role: "treeitem",
+        "aria-selected": String(focus),
+        "aria-level": entry.group ? "2" : "1",
+      },
+      h("input", {
+        type: "checkbox",
+        class: "eye",
+        checked: entry.visible,
+        "aria-label": (entry.visible ? "Hide " : "Show ") + l.name,
+        title: hiddenByGroup ? "Its group is hidden" : entry.visible ? "Hide" : "Show",
+        onchange: () => app.toggleLayer(entry.id),
+      }),
       h(
         "button",
         {
           class: "layer" + (focus ? " active" : ""),
           "data-layer": entry.id,
-          title: focus ? "Focus layer: the style, inspector and analysis act on it" : "Make this the focus layer",
+          title: focus ? "Current layer: properties, the inspector and analysis act on it" : "Make this the current layer",
           onclick: () => {
             if (!focus) app.focusLayer(entry.id);
           },
+          ondblclick: () => app.showProperties(entry.id),
         },
         h("span", {
-          class: "layer-swatch " + (l.meta?.geometry || (l.id === app.ref.id ? "polygon" : "mixed")),
-          style: { "--swatch": l.meta?.style?.color || "var(--accent)" },
+          class: "layer-swatch " + (l.meta?.geometry || (l.id === app.ref.id ? "polygon" : kind)),
+          "data-swatch": entry.id,
+          style: { "--swatch": entry.style?.color || l.meta?.style?.color || "var(--accent)" },
         }),
-        h("span", { class: "layer-text" }, h("strong", { text: l.name }), h("small", { text: describeLayer(l, app.ref) })),
-        focus && h("span", { class: "tick" }, icon("check")),
+        h(
+          "span",
+          { class: "layer-text" },
+          h("strong", { text: l.name + (entry.count ? " [" + number(l.collection.features.length) + "]" : "") }),
+          h("small", { text: describeLayer(l, app.ref) }),
+        ),
       ),
+      more,
+      h("div", { class: "row-legend", "data-legend-for": entry.id, hidden: !!entry.fold }),
+    );
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      layerMenu(entry, l, { x: e.clientX, y: e.clientY });
+    });
+    row.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT") return;
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        app.moveInStack(entry.id, e.key === "ArrowUp" ? 1 : -1);
+        document.querySelector(`[data-layer="${CSS.escape(entry.id)}"]`)?.focus();
+      } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+        e.preventDefault();
+        layerMenu(entry, l, more);
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        renameInline(row.querySelector(".layer strong"), l.name, (n) => act.rename(entry.id, n));
+      }
+    });
+    draggable(row, { type: "layer", id: entry.id }, (what, where) =>
+      what.layer ? act.drop(what.layer, { id: entry.id }, where) : act.dropGroup(what.group, { id: entry.id }, where),
+    );
+    return row;
+  }
+
+  function groupRow({ group: g, layers }) {
+    const more = h(
+      "button",
+      { class: "iconbtn row-more", type: "button", "aria-label": "Group options for " + g.name, title: "Group options", "aria-haspopup": "menu" },
+      icon("more", 14),
+    );
+    more.onclick = () => groupMenu(g, layers, more);
+    const head = h(
+      "div",
+      { class: "tree-row group-row" + (g.visible ? "" : " hidden-layer") },
+      h(
+        "button",
+        { class: "iconbtn group-caret", type: "button", "aria-label": (g.open ? "Collapse " : "Expand ") + g.name, onclick: () => act.openGroup(g.id) },
+        icon(g.open ? "chevron-down" : "chevron-right", 14),
+      ),
+      h("input", {
+        type: "checkbox",
+        class: "eye",
+        checked: g.visible,
+        "aria-label": (g.visible ? "Hide group " : "Show group ") + g.name,
+        onchange: () => act.toggleGroup(g.id),
+      }),
       h(
         "span",
-        { class: "stack-tools" },
-        tool("up", "Move up", () => app.moveInStack(entry.id, 1), i === 0),
-        tool("down", "Move down", () => app.moveInStack(entry.id, -1), i === top.length - 1),
-        tool("close", "Remove from map", () => app.removeFromStack(entry.id), state.stack.length < 2),
+        { class: "group-label", ondblclick: (e) => renameInline(e.currentTarget.querySelector(".group-name"), g.name, (n) => act.renameGroup(g.id, n)) },
+        icon("folder", 15),
+        h("strong", { class: "group-name", text: g.name }),
+        h("small", { text: String(layers.length) }),
       ),
+      more,
     );
-  });
+    head.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      groupMenu(g, layers, { x: e.clientX, y: e.clientY });
+    });
+    draggable(head, { type: "group", id: g.id }, (what, where) =>
+      what.layer
+        ? act.drop(what.layer, where === "below" || !layers.length ? { group: g.id } : { beside: g.id }, where)
+        : act.dropGroup(what.group, { group: g.id }, where),
+    );
+    return h(
+      "div",
+      { class: "tree-group", "data-group": g.id, role: "treeitem", "aria-expanded": String(g.open), "aria-level": "1" },
+      head,
+      g.open && h("div", { class: "tree-children", role: "group" }, layers.map(layerRow)),
+    );
+  }
+
+  const rows = treeRows(state.stack, groups).map((r) => (r.kind === "group" ? groupRow(r) : layerRow(r.entry)));
   const offMap = state.layers.filter((l) => !state.stack.some((e) => e.id === l.id));
   const l = app.layer();
   const list = [
-    ...rows,
+    h("div", { class: "layer-tree", role: "tree", "aria-label": "Layers on the map, top first" }, rows),
+    kinds.size > 1 && h("p", { class: "tree-note", text: "Points draw above areas whatever the order; the order decides which areas cover which." }),
     offMap.length > 0 && h("p", { class: "stack-note", text: "Query layers not on the map" }),
     ...offMap.map((x) =>
       h(
@@ -90,6 +328,32 @@ export function renderLayers(app) {
   ];
   $("layer-list").replaceChildren(...list.filter(Boolean));
   $("roads-above").checked = state.roads !== "below";
+  if (lastLegends) fillLegends(app, lastLegends);
+}
+
+let lastLegends = null;
+/**
+ * Each layer's legend under its row, as last drawn (panels/style.js):
+ * legends is a Map of id → { items: [{ color, text }], colors, note }.
+ */
+export function fillLegends(app, legends) {
+  lastLegends = legends;
+  for (const el of document.querySelectorAll("#layer-list [data-legend-for]")) {
+    const lg = legends.get(el.dataset.legendFor);
+    const swatch = document.querySelector(`#layer-list [data-swatch="${CSS.escape(el.dataset.legendFor)}"]`);
+    if (swatch && lg?.colors?.length) swatch.style.setProperty("--swatch", lg.colors.length > 1 ? `linear-gradient(90deg, ${lg.colors.join(", ")})` : lg.colors[0]);
+    if (!lg?.items?.length) {
+      el.replaceChildren();
+      continue;
+    }
+    el.replaceChildren(
+      ...[
+        lg.title && h("div", { class: "row-legend-title", text: lg.title }),
+        ...lg.items.map((x) => h("div", { class: "row-legend-item" }, h("i", { style: { background: x.color } }), h("span", { text: x.text }))),
+        lg.more > 0 && h("div", { class: "row-legend-item more", text: "+ " + number(lg.more) + " more" }),
+      ].filter(Boolean),
+    );
+  }
 }
 
 /** The library dialog: catalog layers by group, searchable; choosing one adds it to the map. */

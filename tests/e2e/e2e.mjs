@@ -1193,8 +1193,10 @@ await check("layers", async () => {
     );
   });
   expect(bands.every((v, i) => v >= 0 && (i === 0 || v > bands[i - 1])), "layer bands " + bands);
-  await p.click('[data-row="chr_counties_2025"] [aria-label^="Move down"]');
-  await p.click('[data-row="chr_counties_2025"] [aria-label^="Move down"]');
+  await p.focus('[data-layer="chr_counties_2025"]');
+  await p.keyboard.press("Alt+ArrowDown");
+  await p.focus('[data-layer="chr_counties_2025"]');
+  await p.keyboard.press("Alt+ArrowDown");
   await p.click('[data-row="fire_stations_2020"] .eye');
   expect((await ids()) === "chr_counties_2025,tracts,fire_stations_2020:hidden", "moved and hidden " + (await ids()));
   expect(

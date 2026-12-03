@@ -14,7 +14,7 @@ import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
 import { bindCommands, COMMANDS, MENUS } from "./core/commands.js";
 import { featureId } from "./core/features.js";
-import { drawnIds, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
+import { drawnIds, groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
 import { THEMES } from "./core/settings.js";
 import { defaults, LAYER_VIEW_KEYS, layerViewDefaults, stateFields } from "./core/state.js";
@@ -408,6 +408,11 @@ async function start() {
     setView,
     focusLayer,
     showLayer: (id) => focusLayer(id, { fit: true }),
+    /** Makes a layer current and shows its properties. */
+    showProperties(id) {
+      if (id !== store.state.active) focusLayer(id);
+      app.docks.show("style");
+    },
     selectFeature(id) {
       if (!app.values.has(String(id))) return;
       store.set({ selected: String(id), picks: [], inspector: true });
@@ -743,7 +748,19 @@ async function start() {
     };
   }
   /** A layer without point counts. */
+  /** A layer with the name its stack entry gives it (a renamed catalog layer). */
+  const renamed = new Map();
   function baseLayer(id) {
+    const view = sourceLayer(id),
+      name = store.state.stack.find((e) => e.id === id)?.name;
+    if (!view || !name || name === view.name) return view;
+    const hit = renamed.get(id);
+    if (hit?.view === view && hit.name === name) return hit.out;
+    const out = { ...view, name };
+    renamed.set(id, { view, name, out });
+    return out;
+  }
+  function sourceLayer(id) {
     if (id === ws.ref.id) return ws.referenceView();
     const query = store.state.layers.find((l) => l.id === id);
     if (query) return query;
@@ -1497,6 +1514,11 @@ function wire(app) {
     const land = ev.target.checked;
     app.analysis.clearResults();
     store.set({ land });
+    app.renderAll();
+  });
+  on("add-group", "click", () => {
+    const { stack, groups } = groupLayers(app.state.stack, app.state.groups, [], "New group");
+    app.store.set({ stack, groups });
     app.renderAll();
   });
   on("zoom-in", "click", () => app.atlas.map.zoomIn());
