@@ -3218,6 +3218,28 @@ await check("attribute-edit", async () => {
   }, first.fid);
   const col = await p.evaluate(() => [...document.querySelectorAll(".grid-head-cell")].findIndex((c) => c.dataset.col === "name"));
   expect(col >= 0, "no name column");
+  // Selecting a row never moves the rows (at any width of the bar), so the
+  // second click of a double-click lands where the first did.
+  const shifted = await p.evaluate(async (fid) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const style = document.head.appendChild(document.createElement("style"));
+    const top = () => document.querySelector(".grid").getBoundingClientRect().top;
+    const out = [];
+    for (let w = 360; w <= 1100; w += 20) {
+      style.textContent = `.table-bar { width: ${w}px; box-sizing: border-box; }`;
+      window.rumb.runCommand("clear-selection");
+      await frame();
+      const before = top();
+      window.rumb.app.selectFeature(String(fid));
+      await frame();
+      if (top() !== before) out.push(w);
+    }
+    style.remove();
+    window.rumb.runCommand("clear-selection");
+    await frame();
+    return out;
+  }, first.fid);
+  expect(!shifted.length, "selecting a row moved the table at bar widths " + shifted.join(", "));
   await p.locator(`.grid-row[data-fid="${first.fid}"] .grid-cell[data-col="${col}"]`).dblclick();
   await p.locator(".grid-input").fill("Station");
   // The edit session redraws the table as it changes: an open cell keeps its box and what was typed.

@@ -292,7 +292,7 @@ export function createTable(app) {
       search,
       toggle("table-selected", "Selected", "selectedOnly", "Only the selected features"),
       toggle("table-in-view", "In view", "inView", "Only features in the map view"),
-      h("span", { class: "table-count", id: "table-count", text: countText() }),
+      h("span", { class: "table-count", id: "table-count", text: countText(), title: countText() }),
       h(
         "span",
         { class: "table-tools" },
@@ -754,7 +754,7 @@ export function createTable(app) {
       }
       drawRows();
       const count = document.getElementById("table-count");
-      if (count) count.textContent = countText();
+      if (count) count.textContent = count.title = countText();
     }
   });
   app.atlas.map.on("moveend", () => {
