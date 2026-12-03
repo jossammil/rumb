@@ -244,3 +244,101 @@ test("text wraps to a width", () => {
   assert.deepEqual(wrapText("xy abcdefghijkl", 5, measure), ["xy", "abcde", "fghij", "kl"]);
   assert.deepEqual(wrapText("", 5, measure), [""]);
 });
+
+import { readFileSync } from "node:fs";
+import { compose, fitText, MM_PER_PT } from "../src/print/compose.js";
+import { PAPER_COLORS, PAPER_TOKENS } from "../src/print/paper.js";
+
+test("paper colours are Workstation light's map colours", () => {
+  const css = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
+  const block = css.slice(css.indexOf(':root[data-theme="workstation-light"]'));
+  const body = block.slice(0, block.indexOf("}"));
+  for (const [key, token] of Object.entries(PAPER_TOKENS)) {
+    const m = body.match(new RegExp(token + ":\\s*([^;]+);"));
+    assert.ok(m, token);
+    assert.equal(PAPER_COLORS[key], m[1].trim().toLowerCase(), token);
+  }
+});
+
+// Half a millimetre a character at 10 pt.
+const env = (extra = {}) => ({
+  measure: (t, s) => [...t].length * 0.05 * s.size,
+  encode: (t) => printable(t).text,
+  legends: [
+    { id: "tracts", name: "Mississippi tracts", kind: "polygon", title: "Population below poverty", items: [{ color: "#fee", text: "< 8.72" }, { color: "#f00", text: "≥ 30.6" }], ramp: null, more: 0 },
+    { id: "fire", name: "Fire stations", kind: "point", title: null, items: [{ color: "#00f", text: "Fire stations" }], ramp: null, more: 0 },
+  ],
+  frames: { map: { scale: 2.5e6, bearing: 0 }, inset: null },
+  credits: "U.S. Census Bureau",
+  date: "December 3, 2026",
+  ...extra,
+});
+
+test("a layout composes to drawing operations", () => {
+  const l = createLayout("portrait", []);
+  const { ops, warnings } = compose(l, env());
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(ops[0], { op: "rect", x: 0, y: 0, w: 215.9, h: 279.4, fill: "#ffffff" });
+  const map = l.items.find((i) => i.id === "map");
+  assert.ok(ops.some((o) => o.op === "frame" && o.id === "map" && o.w === map.w));
+  const texts = ops.filter((o) => o.op === "text").map((o) => o.text);
+  for (const t of ["Map title", "Subtitle", "Legend", "Mississippi tracts", "Population below poverty", ">= 30.6", "Fire stations", "U.S. Census Bureau", "December 3, 2026", "N", "1:2,500,000"])
+    assert.ok(texts.includes(t), t);
+  // The title sits inside its box, its baseline under the top.
+  const title = l.items.find((i) => i.id === "title");
+  const t = ops.find((o) => o.op === "text" && o.text === "Map title");
+  assert.ok(t.x === title.x && t.y > title.y && t.y < title.y + title.h);
+  near(t.y - title.y, 20 * MM_PER_PT * 0.86);
+  // A point layer's entry is a dot.
+  assert.ok(ops.some((o) => o.op === "circle" && o.fill === "#00f"));
+});
+
+test("the scale bar on the page measures what its labels say", () => {
+  const l = createLayout("portrait", []);
+  const item = l.items.find((i) => i.id === "scalebar");
+  const { ops } = compose(l, env({ frames: { map: { scale: 250000, bearing: 0 } } }));
+  const segs = ops.filter((o) => o.op === "rect" && o.y > item.y && o.y < item.y + item.h && o.x >= item.x && o.x < item.x + item.w);
+  assert.equal(segs.length, 4);
+  const lengthMm = segs.at(-1).x + segs.at(-1).w - segs[0].x;
+  const label = ops.filter((o) => o.op === "text" && o.y < item.y + item.h && o.y > item.y && o.x >= item.x - 1 && o.x <= item.x + item.w);
+  const miles = Math.max(...label.map((o) => +o.text).filter(Number.isFinite));
+  // On the ground: mm on paper × 1:N, in miles; within 1%.
+  const ground = (lengthMm / 1000) * 250000 / 1609.344;
+  assert.ok(Math.abs(ground - miles) / miles < 0.01, `${ground} vs ${miles}`);
+  assert.ok(label.some((o) => o.text === " mi"));
+  // Everything stays inside the item.
+  assert.ok(label.every((o) => o.x + o.text.length * 0.05 * o.size <= item.x + item.w + 0.01));
+});
+
+test("compose warns about what will not print well", () => {
+  let l = createLayout("portrait", []);
+  l = updateItem(l, "legend", { h: 6 });
+  l = updateItem(l, "title", { text: "A title much too long to fit on one line of its little box, which is far too small for it", w: 40, h: 5 });
+  l = moveItem(l, "date", 0, 50);
+  l = addItem(l, "image");
+  const { warnings } = compose(l, env({ frames: { map: null } }));
+  const text = warnings.map((w) => w.item + ": " + w.text);
+  assert.ok(text.some((t) => t.startsWith("legend: The legend does not fit")), text.join("\n"));
+  assert.ok(text.some((t) => t.startsWith("title: The text in the title does not fit")), text.join("\n"));
+  assert.ok(text.some((t) => t.startsWith("date: The date reaches past")), text.join("\n"));
+  assert.ok(text.some((t) => t.startsWith("image-1: An image item has no picture")), text.join("\n"));
+  assert.ok(text.some((t) => t.startsWith("scalebar: The scale bar has no map frame")), text.join("\n"));
+  assert.ok(compose(l, env({ legends: [] })).warnings.some((w) => w.text === "The legend has no layers to show."));
+  // Two columns hold what one could not.
+  let tall = updateItem(createLayout("portrait", []), "legend", { h: 14 });
+  assert.ok(compose(tall, env()).warnings.some((w) => w.item === "legend"));
+  tall = updateItem(tall, "legend", { columns: 3 });
+  assert.deepEqual(compose(tall, env()).warnings, []);
+});
+
+test("the north arrow turns against the bearing", () => {
+  const l = createLayout("portrait", []);
+  const n = l.items.find((i) => i.id === "north");
+  const tipX = (bearing) => compose(l, env({ frames: { map: { scale: 1e6, bearing } } })).ops.find((o) => o.op === "poly").points[0][0];
+  near(tipX(0), n.x + n.w / 2, 1e-9);
+  // The map turned 90° clockwise: north points left.
+  assert.ok(tipX(90) < n.x + n.w / 2 - 1);
+  assert.ok(tipX(-90) > n.x + n.w / 2 + 1);
+  assert.equal(fitText("abcdef", 4, (t) => t.length), "abc…");
+  assert.equal(fitText("ab", 4, (t) => t.length), "ab");
+});

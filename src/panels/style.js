@@ -372,7 +372,10 @@ export function createStyle(app) {
       app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
       // Access links an access spec asks for (main.js accessDecks).
       app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
-      legends.set(e.id, rowLegend(l, drawn, look));
+      const row = rowLegend(l, drawn, look);
+      // Print lists a hexagon look's classes (the Layers panel shows its ramp).
+      if (look?.render === "hexbin") row.classes = classItems(look.legend.colors, look.legend.cuts, null).filter((x) => !x.missing);
+      legends.set(e.id, row);
       if (e.id === state.active) {
         focus = drawn;
         focusLook = look;
@@ -498,7 +501,7 @@ export function createStyle(app) {
         const l = app.layerById(e.id),
           lg = rowLegends.get(e.id);
         const kind = app.kindOf(l);
-        let items = lg.items || [],
+        let items = lg.classes || lg.items || [],
           ramp = null;
         if (!items.length && lg.colors?.length > 1) ramp = lg.colors;
         else if (!items.length && lg.colors?.length === 1) items = [{ color: lg.colors[0], text: l.name }];

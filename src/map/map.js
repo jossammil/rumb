@@ -627,6 +627,37 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
       }
       map.setLayoutProperty("graticule", "visibility", on ? "visible" : "none");
     },
+    /**
+     * The style as drawn now, for a second map (print/render.js): in other
+     * map colors when given (print on paper), and without the selection,
+     * sketches, the location dot or an edit session's handles.
+     */
+    printStyle(colors = null) {
+      const style = map.getStyle();
+      const themed = colors ? themedPaint(colors) : {};
+      const specs = new Map();
+      if (colors) for (const [id, l] of layers) for (const s of layerSpecs(id, l.kind, colors, l.style, l.tiled)) specs.set(s.id, s.spec);
+      style.layers = style.layers
+        .filter((layer) => !/^(sel-|sketch-|locate-|td-)/.test(layer.id))
+        .map((layer) => {
+          const spec = specs.get(layer.id);
+          if (spec) return { ...layer, paint: { ...spec.paint }, layout: { ...spec.layout, visibility: layer.layout?.visibility ?? "visible" } };
+          return themed[layer.id] ? { ...layer, paint: { ...layer.paint, ...themed[layer.id] } } : layer;
+        });
+      return style;
+    },
+    /** What deck.gl draws now, in stack order (descriptions as map/deck.js takes them). */
+    deckList() {
+      const list = [];
+      for (const id of order) {
+        const l = layers.get(id);
+        if (!l?.visible || comparing) continue;
+        for (const entry of decked.values()) if (entry.layer === id) list.push(...entry.descriptions);
+      }
+      return list;
+    },
+    /** map/deck.js, loaded on first use: { createDeck(map) }. */
+    deckModule: () => import(new URL(__DECK_URL__, document.baseURI).href),
     /** Re-reads the theme's map tokens and repaints the backdrop and every stacked layer. */
     retheme() {
       for (const [layer, paint] of Object.entries(themedPaint(mapColors())))
