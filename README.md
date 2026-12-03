@@ -163,13 +163,28 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   a linked map, scatterplot and table, and each area's percentiles,
   contributions and uncertainty.
 - **Spatial SQL.** DuckDB with its spatial extension, in your browser.
-  - Import CSV, Parquet, GeoParquet or GeoJSON by picking or dropping files.
+  - Import by picking or dropping files: CSV and text (with x/y or WKT
+    columns found for you), Excel (.xlsx), Parquet and GeoParquet, GeoJSON,
+    TopoJSON and Esri JSON, Shapefile (loose or zipped), GeoPackage, KML and
+    KMZ, GPX, FlatGeobuf, GML and DXF. A file with several layers asks which
+    to import; one without a coordinate system asks for it, from a short
+    searchable list, and checks the answer lands on the map.
   - Check a join to the tract GEOIDs before mapping it, and count points by
     tract.
   - Map any query that returns geometry or a GEOID, or export it to CSV.
-- **Projects.** **Save** writes a `.rumb` file (a ZIP) with your imported
-  files, reference data, settings, SQL and results; **Open** restores it.
-  Field Atlas `.bgis` projects still open.
+- **Export layers** as GeoPackage, Shapefile (zipped), KML, FlatGeobuf,
+  GeoJSON, CSV or GeoParquet: all features, the ones a filter keeps, or the
+  selection. GeoPackage, Shapefile, FlatGeobuf and CSV can be in another
+  coordinate system (state plane, UTM, Albers and others).
+- **Projects.** Your work is kept in this browser as you go, and reopens
+  next time. **Project ▸ Projects on this device** lists them (open, rename,
+  duplicate, delete to a 30-day trash) and can ask the browser to keep
+  them. **Version history** keeps a version before a layer is added or
+  removed and every few minutes while you work (the latest 50); restore any
+  of them. **Edit ▸ Undo** (Ctrl/⌘ Z) names what it undoes. **Save a
+  project file** writes a `.rumb` file (a ZIP) with your imported files,
+  reference data, settings, SQL and results, to move or share; **Open a
+  project file** restores it. Field Atlas `.bgis` projects still open.
 - **Offline.** Install it as an app, or choose **Download for offline** in the
   palette. The map, SQL and statistics then work with no network.
 - **Themes for the conditions you work in.**
@@ -213,7 +228,8 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | M, G | Measure distance and area; show my location |
 | V | Tilt the map, or lay it flat |
 | 0, +, − | Fit the layer, zoom in, zoom out |
-| I, O, Ctrl/⌘ S | Import data, open a project, save the project |
+| I, O, Ctrl/⌘ S | Import data, open a project file, save a project file |
+| Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo (not in a text box, which keeps its own) |
 | E, W, P, U | Export a PNG, export layer data, print a report, copy a share link |
 | T | Next theme |
 | ? | About rumb and the shortcuts |
@@ -315,8 +331,10 @@ The spatial query returned one result per tract and counted 39,670 points inside
   social-needs measures for nine states; those measures are not offered there.
   Connecticut's County Health Rankings layer uses its eight former counties,
   which carry the 2025 health measures, not its planning regions.
-- Map layers from SQL hold at most 10,000 features and 32 MiB of geometry; the
-  SQL preview shows 100 rows. Filter or aggregate large inputs first.
+- Map layers from SQL and imports hold at most 50,000 features and 32 MiB of
+  geometry; past that, shapes are simplified for display (about 50 m, then
+  250 m, then 1 km), while SQL and exports keep the full shapes. The SQL
+  preview shows 100 rows. Filter or aggregate large inputs first.
 - The scan is purely spatial (no space-time), and there is no geographically
   weighted regression or Bayesian disease mapping. Distances, access
   included, are straight lines in the state's projection, not travel times.
@@ -358,10 +376,16 @@ The spatial query returned one result per tract and counted 39,670 points inside
   density surfaces and models stay on the CPU, as do areas with more than
   48 neighbors in a local test. Software WebGPU adapters are skipped, being
   slower than the CPU.
-- Imports are CSV, Parquet, GeoParquet and GeoJSON. Shapefile, GeoPackage and
-  KML are not read yet.
-- Everything stays on your device. That also means a project file is the only
-  way to move work to another browser.
+- MapInfo (.tab), File Geodatabase (.gdb) and OpenDocument (.ods) files are
+  not read: the browser's GDAL cannot open them from dropped files. A
+  Shapefile needs its .shx and .dbf. KML exports carry names and fields, not
+  styles beyond each feature's color, and are always longitude and latitude,
+  as are GeoJSON and GeoParquet.
+- Everything stays on your device. Projects live in this browser's storage,
+  which the browser may clear when space runs low unless you let it keep
+  them (Projects on this device). A project file is the only way to move
+  work to another browser. Undo covers the project's layers, styles,
+  filters and settings, not SQL drafts or imported tables themselves.
 - The service worker needs one online visit before offline use, and the
   browser may clear its cache when storage runs low unless it grants
   persistent storage.
