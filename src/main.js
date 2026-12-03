@@ -14,7 +14,7 @@ import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
 import { bindCommands, COMMANDS, MENUS } from "./core/commands.js";
 import { featureId } from "./core/features.js";
-import { drawnIds, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
+import { drawnIds, groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
 import { THEMES } from "./core/settings.js";
 import { defaults, LAYER_VIEW_KEYS, layerViewDefaults, stateFields } from "./core/state.js";
@@ -49,6 +49,7 @@ import { createInspector } from "./panels/inspector.js";
 import { createLog } from "./panels/log.js";
 import { bookmarkView, goToBookmark, openBookmarks } from "./panels/bookmarks.js";
 import { describeLayer, openLibrary, renderLayers } from "./panels/layers.js";
+import { createProperties } from "./panels/properties.js";
 import { createStyle } from "./panels/style.js";
 import { createTools } from "./panels/tools.js";
 import { createFilter } from "./panels/filter.js";
@@ -80,6 +81,7 @@ const PANEL_BODIES = {
   filter: "sec-filter",
   identify: "inspect-panel",
   compare: "cmp-panel",
+  table: "table-panel",
   sql: "sql-content",
   log: "log-panel",
 };
@@ -146,6 +148,7 @@ async function start() {
     status,
     /** A field's label on the focus layer (or another layer). */
     label: (field, l = app.layer()) =>
+      (l?.id && store.state.stack.find((e) => e.id === l.id)?.fields?.alias?.[field]) ||
       l?.extraFields?.[field]?.label ||
       (l?.referenceFields && ws.tableField(field)?.label) ||
       fieldLabel(catalog, field, l?.meta),
@@ -292,7 +295,7 @@ async function start() {
         }
       if (changed && ready) renderAll();
     },
-    /** The focus layer: the one the style panel, inspector and analysis act on. */
+    /** The current layer: the one Properties, the inspector and analysis act on. */
     layer: () => app.layerById(store.state.active),
     /** A layer's geometry kind: "polygon", "point", "line" or "mixed". */
     kindOf: (l) => l.meta?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
@@ -320,10 +323,10 @@ async function start() {
           style = { ...entryStyle(e, kind), faded: !!store.state.filter && store.state.filterMode !== "hide" };
         if (!app.atlas.has(e.id)) app.atlas.addLayer(e.id, kind, style, tileSource(l));
         else if (JSON.stringify(app.atlas.styleOf(e.id)) !== JSON.stringify(style)) app.atlas.setStyle(e.id, style);
-        app.atlas.setVisible(e.id, e.visible);
+        app.atlas.setVisible(e.id, isShown(e, store.state.groups));
         app.mapped.add(e.id);
       }
-      app.atlas.syncStack(drawnIds(stack));
+      app.atlas.syncStack(drawnIds(stack, store.state.groups));
       app.atlas.setRoads(store.state.roads);
     },
     mapped: new Set(),
@@ -367,7 +370,7 @@ async function start() {
     },
     toggleLayer(id) {
       const e = store.state.stack.find((x) => x.id === id);
-      if (!e || id === store.state.active) return;
+      if (!e) return;
       store.set({ stack: setVisible(store.state.stack, id, !e.visible) });
       renderAll();
     },
@@ -408,6 +411,11 @@ async function start() {
     setView,
     focusLayer,
     showLayer: (id) => focusLayer(id, { fit: true }),
+    /** Makes a layer current and shows its properties. */
+    showProperties(id) {
+      if (id !== store.state.active) focusLayer(id);
+      app.docks.show("style");
+    },
     selectFeature(id) {
       if (!app.values.has(String(id))) return;
       store.set({ selected: String(id), picks: [], inspector: true });
@@ -459,6 +467,8 @@ async function start() {
       app.ensureDerived().catch(report);
     renderLayers(app);
     app.style.renderControls(fields);
+    app.properties?.render();
+    app.table?.render();
     app.filter.render();
     app.analysis.renderControls(fields);
     renderScope(app);
@@ -555,6 +565,7 @@ async function start() {
       // map, while its panel is in the layout.
       leaveCompare();
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
+    if (added.includes("table")) loadTable().then((t) => t.render(), report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -743,7 +754,19 @@ async function start() {
     };
   }
   /** A layer without point counts. */
+  /** A layer with the name its stack entry gives it (a renamed catalog layer). */
+  const renamed = new Map();
   function baseLayer(id) {
+    const view = sourceLayer(id),
+      name = store.state.stack.find((e) => e.id === id)?.name;
+    if (!view || !name || name === view.name) return view;
+    const hit = renamed.get(id);
+    if (hit?.view === view && hit.name === name) return hit.out;
+    const out = { ...view, name };
+    renamed.set(id, { view, name, out });
+    return out;
+  }
+  function sourceLayer(id) {
     if (id === ws.ref.id) return ws.referenceView();
     const query = store.state.layers.find((l) => l.id === id);
     if (query) return query;
@@ -814,7 +837,7 @@ async function start() {
     const fields = app.searchFields(l),
       props = f.properties || {};
     const meta = l.meta || (l.id === ws.ref.id || l.referenceFields ? ws.ref : null);
-    const rows = popupRows(meta, props, { skip: [fields.labelField] });
+    const rows = popupRows(meta, props, { skip: [fields.labelField], config: store.state.stack.find((e) => e.id === layerId)?.fields });
     app.atlas.popup(
       lngLat,
       h(
@@ -923,6 +946,17 @@ async function start() {
     ws.loadDisplay().then((d) => bootLog("display", number(d.features.length, 0) + " " + ws.ref.name)),
   ]);
   app.style = createStyle(app);
+  app.properties = createProperties(app);
+  // The attribute table loads the first time it shows (panels/table.js).
+  let table = null;
+  const loadTable = async () => (table ||= (await import("./panels/table.js")).createTable(app));
+  app.table = {
+    open: (id) => loadTable().then((t) => t.open(id), report),
+    render: () => table?.render(),
+    step: (delta) => loadTable().then((t) => t.step(delta), report),
+    /** The feature's place in the table's rows, once the table has loaded: { k, of } or null. */
+    placeOf: (id) => table?.placeOf(id) ?? null,
+  };
   app.values = app.style.values;
   app.inspector = createInspector(app);
   app.analysis = createAnalysis(app);
@@ -1016,6 +1050,9 @@ async function start() {
       const body = el?.closest("#panel-store > *, .pane-body > *");
       const id = body ? Object.keys(PANEL_BODIES).find((k) => PANEL_BODIES[k] === body.id) || null : null;
       if (id && !app.docks.isVisible(id)) app.docks.show(id);
+      // A control on a hidden Properties tab: show that tab.
+      const tab = el?.closest("[data-prop-tab]");
+      if (tab?.hidden) app.properties.select(tab.dataset.propTab);
       return id;
     },
     /** Appearance settings: rumb.appearance({ theme: "hud" }). */
@@ -1041,7 +1078,7 @@ function toggleCounts(app) {
     if (/^(count|rate)_/.test(state.measure)) app.store.set({ measure: app.fieldList(app.layer())[0] || "" });
     return app.renderAll();
   }
-  const points = state.stack.filter((e) => e.visible && e.id !== state.active && app.kindOf(app.layerById(e.id)) === "point");
+  const points = state.stack.filter((e) => isShown(e, state.groups) && e.id !== state.active && app.kindOf(app.layerById(e.id)) === "point");
   if (!points.length) throw new Error("Add a point layer to the map first (N), then count its points here.");
   app.store.set({ stack: state.stack.map((e) => (e.id === state.active ? { ...e, counts: points.map((p) => p.id) } : e)) });
   app.setMeasure("count_" + points.at(-1).id);
@@ -1050,7 +1087,7 @@ function toggleCounts(app) {
 
 /** Moves the focus to the next shown layer below (-1) or above (+1) in the stack. */
 function stepFocus(app, delta) {
-  const shown = app.state.stack.filter((e) => e.visible);
+  const shown = app.state.stack.filter((e) => isShown(e, app.state.groups));
   const i = shown.findIndex((e) => e.id === app.state.active);
   const next = shown[i + delta];
   if (next) app.focusLayer(next.id);
@@ -1175,6 +1212,7 @@ function wire(app) {
     layers: () => focusSection(app, "layers"),
     style: () => focusSection(app, "style"),
     analyze: () => focusSection(app, "analyze"),
+    "attribute-table": () => app.table.open(),
     find: () => {
       if (app.state.view !== "map") app.setView("map");
       openFind(app);
@@ -1406,6 +1444,8 @@ function wire(app) {
   on("analyze", "click", () => app.analysis.run());
   on("measure", "change", (ev) => {
     const value = ev.target.value;
+    if (value === "rules") return app.properties.useRules();
+    store.set({ symbolRules: null });
     if (value.startsWith("category:")) {
       app.analysis.clearResults();
       store.set({ category: value.slice("category:".length) });
@@ -1497,6 +1537,11 @@ function wire(app) {
     const land = ev.target.checked;
     app.analysis.clearResults();
     store.set({ land });
+    app.renderAll();
+  });
+  on("add-group", "click", () => {
+    const { stack, groups } = groupLayers(app.state.stack, app.state.groups, [], "New group");
+    app.store.set({ stack, groups });
     app.renderAll();
   });
   on("zoom-in", "click", () => app.atlas.map.zoomIn());

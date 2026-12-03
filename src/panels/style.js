@@ -5,6 +5,7 @@ import { number } from "../catalog/format.js";
 import { gapNotes } from "../catalog/gaps.js";
 import { featureId } from "../core/features.js";
 import { layerViewDefaults } from "../core/state.js";
+import { isShown } from "../core/stack.js";
 import { neutralColors } from "../map/basemap-style.js";
 import {
   categories,
@@ -20,6 +21,8 @@ import {
 import { mapColors } from "../map/basemap-style.js";
 import { classItems, renderLegend, renderOthers } from "../map/legend.js";
 import { HEX_MILES } from "../map/hexbin.js";
+import { describeRule, ruleOf } from "../map/rules.js";
+import { fillLegends } from "./layers.js";
 import { COLUMN_HEIGHT, HEAT_RADIUS, isExtruded, lineLook, pointLook, renderOf } from "../map/point-looks.js";
 import { methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
@@ -61,18 +64,20 @@ export function createStyle(app) {
       ...(cats.length
         ? [h("optgroup", { label: "Category" }, options(cats.map((f) => ["category:" + f, app.label(f)])))]
         : []),
-      ...options([["", fields.length ? "Single color" : "Uniform style"]]),
+      ...options([
+        ["", fields.length ? "Single color" : "Uniform style"],
+        ["rules", "Rule-based…"],
+      ]),
     );
-    measure.value = state.category ? "category:" + state.category : state.measure || "";
-    measure.disabled = !fields.length && !cats.length;
+    measure.value = state.symbolRules ? "rules" : state.category ? "category:" + state.category : state.measure || "";
     // Polygon layers can count the map's point layers in each area.
     const entry = state.stack.find((e) => e.id === l.id);
-    const pointsShown = state.stack.some((e) => e.visible && e.id !== l.id && app.kindOf(app.layerById(e.id)) === "point");
+    const pointsShown = state.stack.some((e) => isShown(e, state.groups) && e.id !== l.id && app.kindOf(app.layerById(e.id)) === "point");
     $("count-points").hidden = kind === "point" || (!pointsShown && !entry?.counts?.length);
     $("count-points").textContent = entry?.counts?.length
       ? "Stop counting " + (l.countedFrom || []).join(", ")
       : "Count points in each area";
-    const classed = !!state.measure && !state.category;
+    const classed = !!state.measure && !state.category && !state.symbolRules;
     $("classes-row").hidden = $("palette-row").hidden = !classed;
     // Rates with counts can be smoothed; polygons can hatch unreliable estimates.
     $("smooth-rate").hidden = !app.fieldList(l).some((f) => poolOf(app.fieldMeta(l, f))?.denominator);
@@ -114,7 +119,7 @@ export function createStyle(app) {
     const { state } = app;
     const entry = state.stack.find((e) => e.id === l.id) || {},
       look = entry.style || {};
-    const single = !state.measure && !state.category;
+    const single = !state.measure && !state.category && !state.symbolRules;
     const render = renderOf(look, kind);
     // "dots": drawn as points (a point layer's own look, or a mixed layer's points).
     const binned = render === "hexbin" || render === "heatmap";
@@ -130,7 +135,7 @@ export function createStyle(app) {
               : w === "columns"
                 ? render === "hexbin" && !!look.extrude
                 : w === kind || (kind === "mixed" && w !== "point");
-    for (const el of document.querySelectorAll("#look [data-look]")) el.hidden = !el.dataset.look.split(" ").some(shows);
+    for (const el of document.querySelectorAll("#sec-style [data-look]")) el.hidden = !el.dataset.look.split(" ").some(shows);
     // Points can be hexagons or a heatmap; lines (flows) can be arcs.
     $("look-render").replaceChildren(
       ...options(
@@ -194,8 +199,9 @@ export function createStyle(app) {
   /** One layer's features with __rumb_id and __rumb_color, and how they were classed. */
   function colorize(l, view) {
     const features = l.collection.features,
-      category = view.category,
-      measure = category ? "" : view.measure;
+      rules = view.symbolRules?.length ? view.symbolRules : null,
+      category = rules ? null : view.category,
+      measure = category || rules ? "" : view.measure;
     // Values a source suppressed (flag 2) read as unavailable, and the legend says so.
     const flag = measure ? poolOf(app.fieldMeta(l, measure))?.flag : null;
     const isSuppressed = (f) => !!flag && f.properties?.[flag] === 2;
@@ -217,14 +223,21 @@ export function createStyle(app) {
     const annotated = features.map((f, i) => {
       const id = featureId(f),
         v = data[i];
+      const hit = rules ? ruleOf(rules, f.properties) : -1;
       const cls = clustered
         ? method.classOf(view.result.byId[id])
-        : cats
+        : rules
+          ? (hit < 0 ? null : hit)
+          : cats
           ? f.properties?.[category] ?? null
           : measure && Number.isFinite(v)
             ? classOf(v, cuts) + 1
             : null;
-      let color = cats
+      let color = rules
+        ? hit < 0
+          ? na
+          : rules[hit].color
+        : cats
         ? cats.colorOf(f.properties?.[category]) || na
         : !measure
           ? uniform
@@ -241,6 +254,9 @@ export function createStyle(app) {
     });
     return {
       annotated,
+      rules,
+      unmatched: rules ? annotated.filter((f) => f.properties.__rumb_class == null).length : 0,
+      category,
       data,
       cuts,
       colors,
@@ -258,14 +274,50 @@ export function createStyle(app) {
     };
   }
 
+  /** Legend entries for rule-based colors, with "No rule" when some features match none. */
+  const ruleItems = (l, drawn) =>
+    drawn.rules
+      .map((r) => ({ color: r.color, text: describeRule(r, (f) => app.label(f, l)) }))
+      .concat(drawn.unmatched ? [{ color: drawn.na, text: "No rule (" + number(drawn.unmatched) + ")" }] : []);
+
   /** A compact legend entry for a shown layer that is not the focus. */
   function otherSection(l, drawn) {
     const kind = app.kindOf(l);
     if (drawn.clustered)
       return { name: l.name, kind, colors: drawn.method.swatches.map(drawn.clusterColor), note: drawn.method.short };
+    if (drawn.rules) return { name: l.name, kind, colors: drawn.rules.map((r) => r.color), note: "by rules" };
     if (drawn.cats) return { name: l.name, kind, colors: drawn.cats.items.map((x) => x.color), note: "by category" };
     if (drawn.measure) return { name: l.name, kind, colors: drawn.colors, note: app.label(drawn.measure, l) };
     return { name: l.name, kind, colors: [drawn.uniform] };
+  }
+
+  /**
+   * A layer's legend for its row in the Layers panel: { title, items, colors, more }.
+   * One color has no items: the row's swatch shows it.
+   */
+  function rowLegend(l, drawn, look) {
+    const CAP = 12;
+    if (look && look.render !== "arcs") {
+      const lg = look.legend;
+      return { colors: lg.colors, title: look.render === "hexbin" ? "Points per hexagon" : "Point density", items: [] };
+    }
+    if (drawn.clustered) {
+      const items = Object.entries(drawn.classes).map(([key, [text]]) => ({ text, color: drawn.clusterColor(key) }));
+      return { colors: items.map((x) => x.color), title: drawn.method.short, items };
+    }
+    if (drawn.rules) {
+      const items = ruleItems(l, drawn);
+      return { colors: items.map((x) => x.color), title: "Rules", items };
+    }
+    if (drawn.cats) {
+      const items = drawn.cats.items.map((x) => ({ color: x.color, text: String(x.value) }));
+      return { colors: items.map((x) => x.color), title: app.label(drawn.category, l), items: items.slice(0, CAP), more: Math.max(0, items.length - CAP) };
+    }
+    if (drawn.measure) {
+      const items = classItems(drawn.colors, drawn.cuts, drawn.na).filter((x) => !x.missing);
+      return { colors: drawn.colors, title: app.label(drawn.measure, l), items };
+    }
+    return { colors: [drawn.uniform], items: [] };
   }
 
   /** Colors every stacked layer, redraws the map and the legend, then the inspector. */
@@ -275,6 +327,7 @@ export function createStyle(app) {
     let focus = null,
       focusLook = null;
     others = [];
+    const legends = new Map();
     const hide = state.filterMode === "hide";
     for (const e of state.stack) {
       const l = app.layerById(e.id);
@@ -298,10 +351,11 @@ export function createStyle(app) {
       app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
       // Access links an access spec asks for (main.js accessDecks).
       app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
+      legends.set(e.id, rowLegend(l, drawn, look));
       if (e.id === state.active) {
         focus = drawn;
         focusLook = look;
-      } else if (e.visible)
+      } else if (isShown(e, state.groups))
         others.unshift({
           ...(look && look.render !== "arcs"
             ? { name: l.name, kind: "polygon", colors: look.legend.colors, note: look.render === "hexbin" ? "points per hexagon" : "point density" }
@@ -312,7 +366,7 @@ export function createStyle(app) {
     // 3D columns offer the tilt button; without any, the map lies flat again.
     const tall = state.stack.some((e) => {
       const x = app.layerById(e.id);
-      return e.visible && x && isExtruded(e.style, app.kindOf(x));
+      return isShown(e, state.groups) && x && isExtruded(e.style, app.kindOf(x));
     });
     // It tilts once when columns appear (from the panel, a project or a link); V flattens it after.
     $("tilt").hidden = !tall;
@@ -321,8 +375,9 @@ export function createStyle(app) {
     const l = app.layer();
     values.clear();
     for (const f of l.collection.features) values.set(featureId(f), f);
+    const drawnFocus = focus || colorize(l, state);
     const { data, cuts, colors, cats, clustered, clusterColor, method, classes, uniform, na, suppressed, gaps, hatched } =
-      focus || colorize(l, state);
+      drawnFocus;
     lastCuts = cuts;
 
     const legend = $("legend");
@@ -363,6 +418,9 @@ export function createStyle(app) {
     } else if (clustered) {
       items = Object.entries(classes).map(([key, [text]]) => ({ text, color: clusterColor(key) }));
       renderLegend(legend, { kind: "categories", title: method.legendTitle, items, action });
+    } else if (drawnFocus.rules) {
+      items = ruleItems(l, drawnFocus);
+      renderLegend(legend, { kind: "categories", title: l.name, items, action });
     } else if (cats) {
       items = cats.items.map((x) => ({ color: x.color, text: x.value }));
       renderLegend(legend, { kind: "categories", title: app.label(state.category), items, action });
@@ -389,6 +447,7 @@ export function createStyle(app) {
       });
     }
     renderOthers(legend, others);
+    fillLegends(app, legends);
     // A scan's windows, or a point pattern's centers and ellipse, draw over the map while the result shows.
     app.atlas.setAnalysisShapes(clustered && state.result.circles ? state.result.circles : null);
     app.filter?.renderSummary();

@@ -63,6 +63,7 @@
         ><button id="fit" title="Zoom to the layer (0)" aria-label="Zoom to the layer"><i data-icon="fit"></i></button
         ><button data-command="zoom-selection" title="Zoom to the selection" aria-label="Zoom to the selection"><i data-icon="expand"></i></button
         ><button id="find-feature" title="Find a feature (F)" aria-label="Find a feature"><i data-icon="inspect"></i></button
+        ><button data-command="attribute-table" title="Attribute table" aria-label="Open the attribute table"><i data-icon="table"></i></button
         ><button data-command="locate" title="Show my location (G)" aria-label="Show my location"><i data-icon="locate"></i></button
         ><button id="bookmark-menu" title="Bookmarks" aria-label="Bookmarks" aria-haspopup="menu" aria-expanded="false"><i data-icon="bookmark"></i></button>
       </div>
@@ -105,85 +106,117 @@
         <div class="layer-actions">
           <button class="small-btn" id="add-layer"><i data-icon="layers"></i>Add layer</button>
           <button class="small-btn" id="add-data"><i data-icon="plus"></i>Add data</button>
+          <button class="small-btn" id="add-group" title="A group to drag layers into"><i data-icon="folder"></i>Group</button>
         </div>
         <label class="checkbox"><input type="checkbox" id="roads-above" checked />Roads above areas</label>
       </section>
       <section class="panel-body side-section" id="sec-style">
-        <label for="measure">Color by</label><select id="measure"></select>
-        <button class="plain-btn" id="count-points" hidden>Count points in each area</button>
-        <button class="plain-btn" id="smooth-rate" hidden>Smooth a rate…</button>
-        <button class="plain-btn" id="access-tool" hidden>Access to facilities…</button>
-        <button class="plain-btn" id="density-tool" hidden>Density surface…</button>
-        <button class="plain-btn" id="flows-tool" hidden>Flows from a table…</button>
-        <label class="checkbox" id="hatch-row" hidden
-          ><input type="checkbox" id="look-hatch" />Hatch unreliable estimates</label
-        >
-        <div class="two-fields" id="classes-row">
-          <div>
-            <label for="classification">Classification</label
-            ><select id="classification">
-              <option value="quantile">Quantile</option>
-              <option value="equal">Equal interval</option>
-              <option value="jenks">Natural breaks (Jenks)</option>
-              <option value="sd">Standard deviation</option>
-              <option value="manual">Manual breaks</option>
-            </select>
-          </div>
-          <div>
-            <label for="class-count">Classes</label
-            ><select id="class-count">
-              <option>3</option>
-              <option>4</option>
-              <option selected>5</option>
-              <option>6</option>
-              <option>7</option>
-              <option>8</option>
-              <option>9</option>
-            </select>
+        <div class="prop-head">
+          <span class="prop-layer" id="prop-layer"></span>
+          <div class="prop-tabs" role="tablist" aria-label="Layer properties">
+            <button role="tab" id="ptab-symbology" data-ptab="symbology" aria-selected="true">Symbology</button
+            ><button role="tab" id="ptab-labels" data-ptab="labels" aria-selected="false">Labels</button
+            ><button role="tab" id="ptab-rendering" data-ptab="rendering" aria-selected="false">Rendering</button
+            ><button role="tab" id="ptab-fields" data-ptab="fields" aria-selected="false">Fields</button
+            ><button role="tab" id="ptab-source" data-ptab="source" aria-selected="false">Source</button>
           </div>
         </div>
-        <div id="manual-row" hidden>
-          <label for="manual-breaks">Breaks</label
-          ><input id="manual-breaks" type="text" inputmode="decimal" autocomplete="off" placeholder="10, 20, 30" />
+        <div class="prop-tab" data-prop-tab="symbology" role="tabpanel" aria-labelledby="ptab-symbology">
+          <label for="measure">Color by</label><select id="measure"></select>
+          <div id="rules-editor" hidden></div>
+          <button class="plain-btn" id="count-points" hidden>Count points in each area</button>
+          <button class="plain-btn" id="smooth-rate" hidden>Smooth a rate…</button>
+          <button class="plain-btn" id="access-tool" hidden>Access to facilities…</button>
+          <button class="plain-btn" id="density-tool" hidden>Density surface…</button>
+          <button class="plain-btn" id="flows-tool" hidden>Flows from a table…</button>
+          <div class="two-fields" id="classes-row">
+            <div>
+              <label for="classification">Classification</label
+              ><select id="classification">
+                <option value="quantile">Quantile</option>
+                <option value="equal">Equal interval</option>
+                <option value="jenks">Natural breaks (Jenks)</option>
+                <option value="sd">Standard deviation</option>
+                <option value="manual">Manual breaks</option>
+              </select>
+            </div>
+            <div>
+              <label for="class-count">Classes</label
+              ><select id="class-count">
+                <option>3</option>
+                <option>4</option>
+                <option selected>5</option>
+                <option>6</option>
+                <option>7</option>
+                <option>8</option>
+                <option>9</option>
+              </select>
+            </div>
+          </div>
+          <div id="manual-row" hidden>
+            <label for="manual-breaks">Breaks</label
+            ><input id="manual-breaks" type="text" inputmode="decimal" autocomplete="off" placeholder="10, 20, 30" />
+          </div>
+          <div id="palette-row">
+            <label>Color palette</label>
+            <div id="palettes" role="group" aria-label="Color palette"></div>
+          </div>
+          <details class="look" id="look">
+            <summary>Layer look</summary>
+            <div class="look-grid">
+              <label for="look-color" data-look="single">Color</label
+              ><input type="color" id="look-color" data-look="single" />
+              <label for="look-render" data-look="render">Draw as</label
+              ><select id="look-render" data-look="render"></select>
+              <label for="look-hex" data-look="hexbin">Hexagon size</label
+              ><input type="range" id="look-hex" min="0.5" max="50" step="0.5" data-look="hexbin" />
+              <label for="look-extrude" data-look="hexbin">3D columns</label
+              ><input type="checkbox" id="look-extrude" data-look="hexbin" />
+              <label for="look-height" data-look="columns">Column height</label
+              ><input type="range" id="look-height" min="1" max="10" step="1" data-look="columns" />
+              <label for="look-heat" data-look="heatmap">Heat radius</label
+              ><input type="range" id="look-heat" min="5" max="100" step="5" data-look="heatmap" />
+              <label for="look-size" data-look="dots line">Size</label
+              ><input type="range" id="look-size" min="1" max="15" step="1" data-look="dots line" />
+              <label for="look-shape" data-look="dots">Shape</label
+              ><select id="look-shape" data-look="dots">
+                <option value="circle">Circle</option>
+                <option value="square">Square</option>
+                <option value="triangle">Triangle</option>
+                <option value="diamond">Diamond</option>
+              </select>
+            </div>
+            <button class="plain-btn" id="look-reset">Reset look</button>
+          </details>
         </div>
-        <div id="palette-row">
-          <label>Color palette</label>
-          <div id="palettes" role="group" aria-label="Color palette"></div>
+        <div class="prop-tab" data-prop-tab="labels" role="tabpanel" aria-labelledby="ptab-labels" hidden>
+          <label for="look-label">Label with</label><select id="look-label"></select>
+          <div id="label-options"></div>
         </div>
-        <details class="look" id="look">
-          <summary>Layer look</summary>
+        <div class="prop-tab" data-prop-tab="rendering" role="tabpanel" aria-labelledby="ptab-rendering" hidden>
           <div class="look-grid">
-            <label for="look-color" data-look="single">Color</label
-            ><input type="color" id="look-color" data-look="single" />
-            <label for="look-render" data-look="render">Draw as</label
-            ><select id="look-render" data-look="render"></select>
-            <label for="look-hex" data-look="hexbin">Hexagon size</label
-            ><input type="range" id="look-hex" min="0.5" max="50" step="0.5" data-look="hexbin" />
-            <label for="look-extrude" data-look="hexbin">3D columns</label
-            ><input type="checkbox" id="look-extrude" data-look="hexbin" />
-            <label for="look-height" data-look="columns">Column height</label
-            ><input type="range" id="look-height" min="1" max="10" step="1" data-look="columns" />
-            <label for="look-heat" data-look="heatmap">Heat radius</label
-            ><input type="range" id="look-heat" min="5" max="100" step="5" data-look="heatmap" />
             <label for="look-opacity">Opacity</label
             ><input type="range" id="look-opacity" min="0.1" max="1" step="0.05" />
-            <label for="look-size" data-look="dots line">Size</label
-            ><input type="range" id="look-size" min="1" max="15" step="1" data-look="dots line" />
-            <label for="look-shape" data-look="dots">Shape</label
-            ><select id="look-shape" data-look="dots">
-              <option value="circle">Circle</option>
-              <option value="square">Square</option>
-              <option value="triangle">Triangle</option>
-              <option value="diamond">Diamond</option>
-            </select>
             <label for="look-outline" data-look="polygon">Outline</label
             ><input type="range" id="look-outline" min="0" max="5" step="0.25" data-look="polygon" />
             <label for="look-outline-color" data-look="polygon">Outline color</label
             ><input type="color" id="look-outline-color" data-look="polygon" />
-            <label for="look-label">Labels</label><select id="look-label"></select>
+            <label for="look-minzoom">Show from zoom</label
+            ><input type="number" id="look-minzoom" min="0" max="22" step="1" placeholder="any" />
+            <label for="look-maxzoom">Hide past zoom</label
+            ><input type="number" id="look-maxzoom" min="0" max="22" step="1" placeholder="any" />
           </div>
-          <button class="plain-btn" id="look-reset">Reset look</button>
-        </details>
+          <p class="subtle" id="zoom-note"></p>
+          <label class="checkbox" id="hatch-row" hidden
+            ><input type="checkbox" id="look-hatch" />Hatch unreliable estimates</label
+          >
+        </div>
+        <div class="prop-tab" data-prop-tab="fields" role="tabpanel" aria-labelledby="ptab-fields" hidden>
+          <div id="fields-table"></div>
+        </div>
+        <div class="prop-tab" data-prop-tab="source" role="tabpanel" aria-labelledby="ptab-source" hidden>
+          <div id="source-info"></div>
+        </div>
       </section>
       <section class="panel-body side-section" id="sec-filter">
         <div class="segmented" id="filter-kind" role="group" aria-label="Filter by"></div>
@@ -321,6 +354,7 @@
         </div>
         <section id="work-content"></section>
       </div>
+      <section id="table-panel" class="panel-body" aria-label="Attribute table"></section>
       <section id="sql-content" class="panel-body"></section>
       <div id="log-panel" class="panel-body">
         <ol id="log-list" aria-live="polite"></ol>

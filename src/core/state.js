@@ -2,12 +2,13 @@
 // state from an older project (Field Atlas, before the rename) is brought up to date.
 import { referenceLayer, starterSQL } from "../catalog/catalog.js";
 import { normalizeBookmarks } from "./bookmarks.js";
-import { normalizeStack, stackEntry } from "./stack.js";
+import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
 
 /** Settings each map layer remembers when you switch away from it and back. */
 export const LAYER_VIEW_KEYS = [
   "measure",
   "category",
+  "symbolRules",
   "palette",
   "classification",
   "count",
@@ -44,6 +45,8 @@ export function defaults(catalog) {
     measure: ref.measures[0],
     // A text field to color by instead of a measure (null: color by the measure).
     category: null,
+    // Rule-based colors (map/rules.js): when set, they color the layer instead of a measure or category.
+    symbolRules: null,
     palette: "Lagoon",
     classification: "quantile",
     count: 5,
@@ -88,8 +91,10 @@ export function defaults(catalog) {
     comparisons: {},
     compareLayer: null,
     graticule: false,
-    // Layers drawn on the map, bottom to top (core/stack.js); `active` is the focus.
+    // Layers drawn on the map, bottom to top (core/stack.js); `active` is the current layer.
     stack: [stackEntry(ref.id)],
+    // Layer groups in the Layers panel: { id, name, open, visible }.
+    groups: [],
     // Census roads draw above area fills, or below them.
     roads: "above",
     // The spatial filter (geo/filter.js) and whether features outside it are dimmed or hidden.
@@ -140,10 +145,12 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
   state.comparisons ||= {};
   // Projects saved before layers could stack drew only the active layer.
   const known = new Set([referenceLayer(catalog).id, ...state.layers.map((l) => l.id)]);
+  state.groups = normalizeGroups(state.groups);
   state.stack = normalizeStack(
     saved.stack ?? [stackEntry(state.active)],
     state.active,
     (id) => known.has(id) || isLibraryLayer(id),
+    state.groups,
   );
   return state;
 }

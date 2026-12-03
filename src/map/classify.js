@@ -23,7 +23,7 @@ export const PALETTE_NAMES = { RdBu: "Red–blue", PiYG: "Pink–green", BrBG: "
 export const DIVERGING = new Set(["RdBu", "PiYG", "BrBG"]);
 export const paletteKind = (name) => (DIVERGING.has(name) ? "diverging" : "sequential");
 
-/** Classification methods offered in the style panel. */
+/** Classification methods offered in Properties ▸ Symbology. */
 export const METHODS = {
   quantile: "Quantile",
   equal: "Equal interval",

@@ -5,10 +5,10 @@ import { featureId } from "../core/features.js";
 import { exportFeatures, exportName, featuresCSV, featuresGeoJSON } from "../data/export.js";
 import { $, h, options, saveBlob } from "../ui/dom.js";
 
-export function openExport(app) {
+export function openExport(app, id = app.state.active) {
   const { state } = app;
   const layers = [...state.stack].reverse().map((e) => app.layerById(e.id)).filter(Boolean);
-  const layerSelect = h("select", { id: "export-layer" }, options(layers.map((l) => [l.id, l.name]), state.active));
+  const layerSelect = h("select", { id: "export-layer" }, options(layers.map((l) => [l.id, l.name]), id));
   const scope = h("select", { id: "export-scope" });
   const format = h(
     "select",

@@ -1193,8 +1193,10 @@ await check("layers", async () => {
     );
   });
   expect(bands.every((v, i) => v >= 0 && (i === 0 || v > bands[i - 1])), "layer bands " + bands);
-  await p.click('[data-row="chr_counties_2025"] [aria-label^="Move down"]');
-  await p.click('[data-row="chr_counties_2025"] [aria-label^="Move down"]');
+  await p.focus('[data-layer="chr_counties_2025"]');
+  await p.keyboard.press("Alt+ArrowDown");
+  await p.focus('[data-layer="chr_counties_2025"]');
+  await p.keyboard.press("Alt+ArrowDown");
   await p.click('[data-row="fire_stations_2020"] .eye');
   expect((await ids()) === "chr_counties_2025,tracts,fire_stations_2020:hidden", "moved and hidden " + (await ids()));
   expect(
@@ -1274,6 +1276,245 @@ await check("symbology", async () => {
   const png = await download("#export-map", p);
   expect(png.length > 10000, "map image");
   await shot("symbology", p);
+  await p.context().close();
+});
+
+await check("layer-tree", async () => {
+  const p = await openPage();
+  const add = async (id, name) => {
+    await p.keyboard.press("n");
+    await p.click(`[data-library="${id}"]`);
+    await waitText("#toast", "Added " + name, p);
+  };
+  await add("fire_stations_2020", "Fire stations");
+  await add("chr_counties_2025", "County Health Rankings");
+  const tree = () =>
+    p.evaluate(() => window.rumb.state.stack.map((e) => e.id + (e.group ? "@" + e.group : "") + (e.visible ? "" : ":hidden")).join(" "));
+  // Each row shows its legend; the classed layer lists its classes.
+  await waitText('[data-legend-for="chr_counties_2025"]', "Uninsured", p);
+  expect((await p.locator('[data-legend-for="tracts"] .row-legend-item').count()) === 5, "tract legend classes");
+  // A new group; drag the fire stations into it (HTML drag and drop, as a mouse does).
+  await p.click("#add-group");
+  const drag = (from, to, where) =>
+    p.evaluate(
+      ([from, to, where]) => {
+        const src = document.querySelector(from),
+          dst = document.querySelector(to);
+        const dt = new DataTransfer();
+        src.dispatchEvent(new DragEvent("dragstart", { dataTransfer: dt, bubbles: true }));
+        const r = dst.getBoundingClientRect();
+        const y = where === "above" ? r.top + 2 : r.bottom - 2;
+        dst.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
+        dst.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true, clientY: y }));
+        src.dispatchEvent(new DragEvent("dragend", { dataTransfer: dt, bubbles: true }));
+      },
+      [from, to, where],
+    );
+  await drag('[data-row="fire_stations_2020"]', "[data-group] .group-row", "below");
+  await p.waitForFunction(() => window.rumb.state.stack.some((e) => e.group));
+  expect((await tree()) === "tracts chr_counties_2025 fire_stations_2020@g1", "dragged into the group: " + (await tree()));
+  // Then the tracts above the counties, out of any group.
+  await drag('[data-row="tracts"]', '[data-row="chr_counties_2025"]', "above");
+  expect((await tree()) === "chr_counties_2025 tracts fire_stations_2020@g1", "dragged above: " + (await tree()));
+  // Hiding the group hides its layers on the map; the layer's own box stays on.
+  await p.click("[data-group] .group-row .eye");
+  const shown = () => p.evaluate(() => window.rumb.map.getLayoutProperty("lyr-fire_stations_2020-point", "visibility"));
+  expect((await shown()) === "none", "group hides its layer");
+  expect(await p.isChecked('[data-row="fire_stations_2020"] .eye'), "the layer's own box stays checked");
+  await p.click("[data-group] .group-row .eye");
+  expect((await shown()) === "visible", "group shows its layer again");
+  // The current layer can be hidden too.
+  await p.click('[data-layer="tracts"]');
+  await p.click('[data-row="tracts"] .eye');
+  expect((await tree()).includes("tracts:hidden"), "current layer hidden: " + (await tree()));
+  await p.click('[data-row="tracts"] .eye');
+  // Rename from the context menu, and the feature count.
+  await p.click('[data-row="chr_counties_2025"] .layer', { button: "right" });
+  await p.click('.menu .menu-item:has-text("Rename")');
+  await p.fill(".tree-rename", "Counties");
+  await p.keyboard.press("Enter");
+  await waitText('[data-row="chr_counties_2025"] .layer strong', "Counties", p);
+  await p.click('[data-row="chr_counties_2025"] .row-more');
+  await p.click('.menu .menu-item:has-text("Show feature count")');
+  await waitText('[data-row="chr_counties_2025"] .layer strong', "Counties [82]", p);
+  // F2 renames the group; Alt+arrows move a layer.
+  await p.dblclick("[data-group] .group-label");
+  await p.fill(".tree-rename", "Services");
+  await p.keyboard.press("Enter");
+  await waitText("[data-group] .group-name", "Services", p);
+  await p.focus('[data-layer="tracts"]');
+  await p.keyboard.press("Alt+ArrowDown");
+  expect((await tree()) === "tracts chr_counties_2025 fire_stations_2020@g1", "Alt+Down: " + (await tree()));
+  // A share link carries the group, its name and the renamed layer.
+  await p.evaluate(() => window.rumb.runCommand("share"));
+  const link = await p.inputValue("#share-link");
+  const q = await openPage();
+  await q.goto(link);
+  await q.waitForFunction(() => window.rumb?.state?.groups?.length === 1, null, { timeout: 30000 });
+  const back = await q.evaluate(() => [window.rumb.state.groups[0].name, window.rumb.state.stack.find((e) => e.id === "chr_counties_2025")?.name].join());
+  expect(back === "Services,Counties", "link round trip: " + back);
+  await q.context().close();
+  await shot("layer-tree", p);
+  await p.context().close();
+});
+
+await check("categorized", async () => {
+  const p = await openPage();
+  await p.keyboard.press("n");
+  await p.click('[data-library="law_enforcement_2017"]');
+  await waitText("#toast", "Added Law enforcement sites", p);
+  // Categorized: Okabe–Ito colors by type.
+  await p.selectOption("#measure", "category:type");
+  await waitText("#legend", "Police station", p);
+  const okabe = await p.evaluate(() => window.rumb.app.style.drawn("law_enforcement_2017").some((f) => f.properties.__rumb_color === "#e69f00"));
+  expect(okabe, "Okabe–Ito category colors");
+  // Rule-based: a starter rule and everything else, then edit the rule.
+  await p.selectOption("#measure", "rules");
+  await p.waitForSelector("#rules-editor .rule-row");
+  await p.selectOption('[aria-label="Field for rule 1"]', "type");
+  await p.selectOption('[aria-label="Test for rule 1"]', "contains");
+  await p.fill('[aria-label="Value for rule 1"]', "sheriff");
+  await p.press('[aria-label="Value for rule 1"]', "Tab");
+  await waitText("#legend", "type contains sheriff", p);
+  const counts = await p.evaluate(() => {
+    const drawn = window.rumb.app.style.drawn("law_enforcement_2017");
+    const sheriff = drawn.filter((f) => /sheriff/i.test(f.properties.type || ""));
+    return [sheriff.length, sheriff.every((f) => f.properties.__rumb_class === 0), drawn.filter((f) => f.properties.__rumb_class === 1).length, drawn.length];
+  });
+  expect(counts[0] > 0 && counts[1] && counts[0] + counts[2] === counts[3], "rule classes " + counts);
+  // The row's legend in the Layers panel says the same.
+  await waitText('[data-legend-for="law_enforcement_2017"]', "type contains sheriff", p);
+  // Fields: an alias renames the field in the rule's legend.
+  await p.click("#ptab-fields");
+  await p.fill('[data-field="type"] input[type="text"]', "Agency kind");
+  await p.press('[data-field="type"] input[type="text"]', "Tab");
+  await waitText("#legend", "Agency kind contains sheriff", p);
+  // Rendering: a zoom range on every MapLibre layer of the layer.
+  await p.click("#ptab-rendering");
+  await p.fill("#look-minzoom", "9");
+  await p.press("#look-minzoom", "Tab");
+  const range = await p.evaluate(() => window.rumb.map.getLayer("lyr-law_enforcement_2017-point")?.minzoom);
+  expect(range === 9, "zoom range " + range);
+  // Source says what the layer is.
+  await p.click("#ptab-source");
+  await waitText("#source-info", "Catalog layer", p);
+  await shot("categorized", p);
+  await p.context().close();
+});
+
+await check("labels", async () => {
+  const p = await openPage();
+  await p.keyboard.press("n");
+  await p.click('[data-library="fire_stations_2020"]');
+  await waitText("#toast", "Added Fire stations", p);
+  await openPanel(p, "style");
+  await p.click("#ptab-labels");
+  await p.fill("#label-text", "{name} · {city}");
+  await p.press("#label-text", "Tab");
+  await waitText("#label-preview", " · ", p);
+  await p.fill("#label-size", "14");
+  await p.press("#label-size", "Tab");
+  await p.selectOption("#label-placement", "point");
+  await p.fill("#label-minzoom", "6");
+  await p.press("#label-minzoom", "Tab");
+  const spec = await p.evaluate(() => {
+    const m = window.rumb.map,
+      id = "lyr-fire_stations_2020-label";
+    return [JSON.stringify(m.getLayoutProperty(id, "text-field")), m.getLayoutProperty(id, "text-size"), m.getLayoutProperty(id, "text-anchor") ?? "none", m.getLayer(id).minzoom];
+  });
+  expect(spec[0].includes('"concat"') && spec[0].includes('"city"'), "template label " + spec[0]);
+  expect(spec[1] === 14 && spec[2] === "none" && spec[3] === 6, "label size, placement, zoom " + spec.slice(1));
+  // Labels are drawn: zoom to a station and find its label on screen.
+  await p.evaluate(() => {
+    const f = window.rumb.app.layerById("fire_stations_2020").collection.features[0];
+    window.rumb.map.jumpTo({ center: f.geometry.coordinates, zoom: 12 });
+  });
+  await p.waitForFunction(() => window.rumb.map.queryRenderedFeatures({ layers: ["lyr-fire_stations_2020-label"] }).length > 0, null, { timeout: 15000 });
+  // An unknown field warns.
+  await p.fill("#label-text", "{nope}");
+  await p.press("#label-text", "Tab");
+  await waitText("#label-options .field-error", "nope", p);
+  await p.click('#label-options button:has-text("No labels")');
+  expect(!(await p.evaluate(() => !!window.rumb.map.getLayer("lyr-fire_stations_2020-label"))), "labels off");
+  await p.context().close();
+});
+
+await check("attribute-table", async () => {
+  const p = await openPage();
+  await p.click('[data-command="attribute-table"]');
+  await waitText("#table-count", "878 of 878 rows", p);
+  // Sort descending by poverty: the first row is the highest.
+  await p.click('.grid-head-cell[data-col="poverty_pct"] .col-sort');
+  await p.click('.grid-head-cell[data-col="poverty_pct"] .col-sort');
+  const top = await p.evaluate(() => {
+    const values = window.rumb.app.layer().collection.features.map((f) => f.properties.poverty_pct).filter(Number.isFinite);
+    return [Math.max(...values), document.querySelector('.grid-row[data-k="0"]').dataset.fid];
+  });
+  const firstValue = await p.evaluate((id) => window.rumb.app.layer().collection.features.find((f) => f.properties.GEOID === id).properties.poverty_pct, top[1]);
+  expect(firstValue === top[0], "sorted descending " + firstValue + " vs " + top[0]);
+  // A column filter from its popover, with its statistics.
+  await p.click('.grid-head-cell[data-col="poverty_pct"] .col-filter');
+  await waitText(".col-pop .pop-stats", "Median", p);
+  await p.fill('.col-pop [data-filter="min"]', "40");
+  await p.press('.col-pop [data-filter="min"]', "Tab");
+  const kept = await p.evaluate(() => window.rumb.app.layer().collection.features.filter((f) => f.properties.poverty_pct >= 40).length);
+  await waitText("#table-count", kept + " of 878 rows", p);
+  await p.keyboard.press("Escape");
+  // Search narrows further, over every field (here the county).
+  const shownRows = () => p.evaluate(() => Number(document.querySelector("#table-count").textContent.split(" of ")[0].replace(/,/g, "")));
+  await p.fill("#table-search", "Hinds");
+  await p.waitForFunction((n) => Number(document.querySelector("#table-count").textContent.split(" of ")[0].replace(/,/g, "")) < n, kept);
+  expect((await shownRows()) > 0, "search finds Hinds County tracts");
+  await p.fill("#table-search", "");
+  await waitText("#table-count", kept + " of 878 rows", p);
+  // A row click selects the feature on the map; the map's selection shows in the table.
+  await p.click('.grid-row[data-k="1"]');
+  const second = await p.evaluate(() => document.querySelector('.grid-row[data-k="1"]').dataset.fid);
+  await p.waitForFunction((id) => window.rumb.state.selected === id, second);
+  expect(await p.isVisible('.grid-row.selected[data-k="1"]'), "the row shows selected");
+  await p.evaluate(() => window.rumb.app.selectFeature("28121020500"));
+  await waitText("#table-count", "1 selected", p);
+  // Selected only: the one row, if the filter keeps it.
+  await p.check("#table-selected");
+  const only = await shownRows();
+  expect(only <= 1, "selected only " + only);
+  await p.uncheck("#table-selected");
+  const before = await p.evaluate(() => window.rumb.map.getZoom());
+  // Export what the table shows.
+  const csv = (await download("#table-export", p)).toString("utf8").trim().split(/\r?\n/);
+  expect(csv.length === kept + 1, "CSV rows " + csv.length + " vs " + (kept + 1));
+  // Double-click zooms to a feature.
+  await p.dblclick('.grid-row[data-k="0"]');
+  await p.waitForFunction((z) => window.rumb.map.getZoom() > z + 0.5, before);
+  // In view only keeps rows on screen.
+  await p.check("#table-in-view");
+  const inView = await shownRows();
+  expect(inView > 0 && inView <= kept, "in view " + inView);
+  await shot("attribute-table", p);
+  await p.context().close();
+});
+
+await check("identify-step", async () => {
+  const p = await openPage();
+  // Identify steps through the table's rows in its order (here: sorted by name).
+  await p.click('[data-command="attribute-table"]');
+  await p.click('.grid-head-cell[data-col="name"] .col-sort');
+  await p.click('.grid-row[data-k="0"]');
+  await waitText("#inspect-place", "1 of 878", p);
+  const order = await p.evaluate(() => [...document.querySelectorAll(".grid-row")].slice(0, 3).map((r) => r.dataset.fid));
+  await p.click('#inspect-panel [aria-label="Next feature"]');
+  await p.waitForFunction((id) => window.rumb.state.selected === id, order[1]);
+  await waitText("#inspect-place", "2 of 878", p);
+  await p.click('#inspect-panel [aria-label="Next feature"]');
+  await p.waitForFunction((id) => window.rumb.state.selected === id, order[2]);
+  await p.click('#inspect-panel [aria-label="Previous feature"]');
+  await p.waitForFunction((id) => window.rumb.state.selected === id, order[1]);
+  // Arrow keys in the grid step too, and pan the map to each feature.
+  const center = await p.evaluate(() => window.rumb.map.getCenter().toArray().join());
+  await p.focus(".grid");
+  await p.keyboard.press("ArrowDown");
+  await p.waitForFunction((id) => window.rumb.state.selected === id, order[2]);
+  await p.waitForFunction((c) => window.rumb.map.getCenter().toArray().join() !== c, center);
   await p.context().close();
 });
 
@@ -2076,11 +2317,12 @@ await check("docks", async () => {
   await p.keyboard.press("ArrowLeft");
   expect((await width()) > before + 20, "divider keys did not widen the right dock");
   // Fold and unfold: the bottom dock starts folded to its tabs.
-  await p.locator("#sql-input").waitFor({ state: "hidden" });
+  // Its first tab is the attribute table.
+  await p.locator("#table-panel").waitFor({ state: "hidden" });
   await p.click('[data-pane="bottom"] .pane-fold');
-  await p.locator("#sql-input").waitFor();
+  await p.locator("#table-panel").waitFor();
   await p.click('[data-pane="bottom"] .pane-fold');
-  await p.locator("#sql-input").waitFor({ state: "hidden" });
+  await p.locator("#table-panel").waitFor({ state: "hidden" });
   // Move: drag the Style tab onto the left dock's tab strip.
   const tab = await p.locator('.pane-tab-wrap[data-panel="style"] .pane-tab').boundingBox();
   const strip = await p.locator('[data-pane="left"] .pane-tabs').boundingBox();

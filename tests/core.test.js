@@ -199,15 +199,93 @@ test("the layer stack keeps order, visibility and its focus layer", async () => 
   stack = setVisible(stack, "chr", false);
   assert.deepEqual(drawnIds(stack), ["tracts", "fire"]);
   assert.deepEqual(drawnIds(withoutLayer(stack, "fire")), ["tracts"]);
-  // Saved stacks: duplicates and unknown layers go; the focus is always shown.
+  // Saved stacks: duplicates and unknown layers go; the current layer may stay hidden.
   const saved = [{ id: "a", visible: false }, "b", { id: "a" }, { id: "gone" }, { nope: 1 }];
   const fixed = normalizeStack(saved, "a", (id) => id !== "gone");
-  assert.deepEqual(fixed, [{ id: "a", visible: true }, { id: "b", visible: true }]);
+  assert.deepEqual(fixed, [{ id: "a", visible: false }, { id: "b", visible: true }]);
+  assert.deepEqual(normalizeStack([], "c"), [{ id: "c", visible: true }]);
   assert.deepEqual(normalizeStack(undefined, "tracts"), [{ id: "tracts", visible: true }]);
   // Projects saved before stacking draw just their active layer.
   const old = normalizeState({ active: "q", layers: [{ id: "q", name: "Q", collection: { features: [] } }] }, catalog);
   assert.deepEqual(old.stack, [{ id: "q", visible: true }]);
   assert.deepEqual(normalizeState({}, catalog).stack, [{ id: "tracts", visible: true }]);
+});
+
+test("layer groups keep their layers together and hide them", async () => {
+  const { dropGroup, dropLayer, groupLayers, isShown, moveGroup, moveLayer, normalizeGroups, normalizeStack, drawnIds, treeRows, ungroup, updateGroup, stackEntry } =
+    await import("../src/core/stack.js");
+  const ids = (stack) => stack.map((e) => e.id + (e.group ? "@" + e.group : "")).join(" ");
+  // Bottom to top: a b c d.
+  let stack = ["a", "b", "c", "d"].map((id) => stackEntry(id));
+  let groups = [];
+  // Grouping b and d pulls b up next to d, the topmost.
+  ({ stack, groups } = groupLayers(stack, groups, ["b", "d"], "Health"));
+  assert.equal(ids(stack), "a c b@g1 d@g1");
+  assert.deepEqual(groups, [{ id: "g1", name: "Health", open: true, visible: true }]);
+  // The tree lists top first, the group with its layers.
+  const rows = treeRows(stack, groups);
+  assert.deepEqual(
+    rows.map((r) => (r.kind === "group" ? r.group.name + "[" + r.layers.map((e) => e.id) + "]" : r.entry.id)),
+    ["Health[d,b]", "c", "a"],
+  );
+  // A hidden group hides its layers, whatever their own boxes say.
+  groups = updateGroup(groups, "g1", { visible: false });
+  assert.deepEqual(drawnIds(stack, groups), ["a", "c"]);
+  assert.equal(isShown(stack[2], groups), false);
+  groups = updateGroup(groups, "g1", { visible: true });
+  // Dragging c above d puts it in the group; below a takes it out to the bottom.
+  stack = dropLayer(stack, "c", { id: "d" }, "above");
+  assert.equal(ids(stack), "a b@g1 d@g1 c@g1");
+  stack = dropLayer(stack, "c", { id: "a" }, "below");
+  assert.equal(ids(stack), "c a b@g1 d@g1");
+  // Dropped on the group itself, a layer goes to its top.
+  stack = dropLayer(stack, "a", { group: "g1" });
+  assert.equal(ids(stack), "c b@g1 d@g1 a@g1");
+  assert.equal(dropLayer(stack, "a", { id: "a" }), stack);
+  // Beside a group: next to the whole group, outside it.
+  assert.equal(ids(dropLayer(stack, "a", { beside: "g1" }, "above")), "c b@g1 d@g1 a");
+  assert.equal(ids(dropLayer(stack, "a", { beside: "g1" }, "below")), "c a b@g1 d@g1");
+  // Moving: within the group it swaps; at the edge it steps out; outside it steps over the group.
+  stack = moveLayer(stack, "d", 1);
+  assert.equal(ids(stack), "c b@g1 a@g1 d@g1");
+  stack = moveLayer(stack, "d", 1);
+  assert.equal(ids(stack), "c b@g1 a@g1 d");
+  stack = moveLayer(stack, "c", 1);
+  assert.equal(ids(stack), "b@g1 a@g1 c d");
+  stack = moveLayer(stack, "c", -1);
+  assert.equal(ids(stack), "c b@g1 a@g1 d");
+  // A group moves as a block, past the next row.
+  stack = moveGroup(stack, "g1", 1);
+  assert.equal(ids(stack), "c d b@g1 a@g1");
+  stack = moveGroup(stack, "g1", -1);
+  stack = moveGroup(stack, "g1", -1);
+  assert.equal(ids(stack), "b@g1 a@g1 c d");
+  assert.equal(moveGroup(stack, "g1", -1), stack);
+  // Dragging a group: above a layer, or below another group's layer (the whole group).
+  assert.equal(ids(dropGroup(stack, "g1", { id: "d" }, "above")), "c d b@g1 a@g1");
+  assert.equal(ids(dropGroup(stack, "g1", { id: "c" }, "above")), "c b@g1 a@g1 d");
+  const two = groupLayers(stack, groups, ["c", "d"], "Other");
+  assert.equal(ids(two.stack), "b@g1 a@g1 c@g2 d@g2");
+  assert.equal(ids(dropGroup(two.stack, "g1", { id: "c" }, "above")), "c@g2 d@g2 b@g1 a@g1");
+  assert.equal(ids(dropGroup(two.stack, "g2", { group: "g1" }, "below")), "c@g2 d@g2 b@g1 a@g1");
+  assert.equal(dropGroup(two.stack, "g1", { id: "a" }, "above"), two.stack);
+  // Removing a group keeps its layers, ungrouped.
+  const out = ungroup(stack, groups, "g1");
+  assert.equal(ids(out.stack), "b a c d");
+  assert.deepEqual(out.groups, []);
+  // Saved groups and stacks made safe: missing groups dropped, members pulled together.
+  assert.deepEqual(normalizeGroups([{ id: "g1", name: "A", open: false }, { id: "g1" }, null, { name: "x" }]), [
+    { id: "g1", name: "A", open: false, visible: true },
+  ]);
+  const fixed = normalizeStack(
+    [{ id: "a", group: "g1" }, { id: "b" }, { id: "c", group: "g1" }, { id: "d", group: "g9" }],
+    "a",
+    () => true,
+    [{ id: "g1" }],
+  );
+  assert.equal(ids(fixed), "b a@g1 c@g1 d");
+  // Empty groups list first.
+  assert.deepEqual(treeRows([stackEntry("a")], [{ id: "g2", name: "Empty", open: true, visible: true }]).map((r) => r.kind), ["group", "layer"]);
 });
 
 test("tile layers read feature-state from their source layer and join the library", async () => {

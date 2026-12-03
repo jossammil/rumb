@@ -88,15 +88,24 @@ below, and between them a tree of docked panes (`ui/layout-tree.js`, pure).
 A split divides its space between two children; a pane shows one or more
 **panels** as tabs. Each panel's body is a fixed element in `index.html`
 (`PANEL_BODIES` in `main.js`) that `ui/docks.js` moves into whichever pane
-shows it, so control ids never change. Panels: map, layers, data, style,
-analysis, filter, identify, compare, sql and log. Compare mode is on while the
+shows it, so control ids never change. Panels: map, layers, data, style
+(labelled Properties), analysis, filter, identify, compare, table, sql and
+log. `rumb.reveal(selector)` also shows the Properties tab that holds a
+control. Compare mode is on while the
 Compare panel shows (on a phone, while it is in the layout). The tree is
 saved under `rumb.layout`; presets (workstation, compare, data, minimal) are
 keys 1–4.
 
-The map draws a **stack** of layers, one GeoJSON source each. The **focus
-layer** (`state.active`) is the one the style panel, inspector and analysis
-act on.
+The map draws a **stack** of layers, one GeoJSON source each. The **current
+layer** (`state.active`, once called the focus layer) is the one Properties,
+the inspector and analysis act on; it can be hidden like any other. Layers
+may sit in **groups** (`state.groups`, `{ id, name, open, visible }`; an
+entry's `group` names its group), and `core/stack.js` keeps a group's layers
+next to each other. A stack entry also carries the layer's own settings:
+`style` (look, zoom range), `label` and `labelStyle`, `fields` (aliases,
+hidden and popup fields), `name` (a renamed catalog layer) and `count` (show
+the feature count). Rule-based colors are the view key `symbolRules`, kept
+per layer like the measure. All of them travel in projects and share links.
 
 A few looks MapLibre has no layer for are drawn by **deck.gl** in MapLibre's
 own WebGL context (`map/deck.js`, an interleaved `MapLibreOverlay`): point
@@ -309,7 +318,8 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `core/about.js` | yes | The about text | `ABOUT` |
 | `catalog/catalog.js` | yes | Loads and checks the catalog and the layer library; field labels; starter SQL | `loadCatalog`, `loadLibrary`, `layerMeta`, `fieldInfo`, `fieldLabel` |
 | `catalog/popup.js` | yes | Popup rows from a layer's popup fields, formatted | `popupRows`, `formatValue` |
-| `core/stack.js` | yes | The layer stack: add, remove, move, show, normalize | `withLayer`, `moveLayer`, `normalizeStack` |
+| `core/stack.js` | yes | The layer stack and its groups: add, remove, move, drag drops, group visibility, the tree as rows, normalize | `withLayer`, `moveLayer`, `dropLayer`, `dropGroup`, `groupLayers`, `treeRows`, `isShown`, `normalizeStack` |
+| `core/fields.js` | yes | A layer's field settings: aliases, hidden fields, popup fields | `normalizeFieldConfig` |
 | `core/share.js` | yes (CompressionStream) | What a share link carries; encode, decode, check | `shareState`, `encodeShare`, `readShare` |
 | `geo/project.js` | yes | Transverse Mercator (EPSG:3814) forward and inverse | `transverseMercator`, `regionProjection` |
 | `geo/measure.js`, `geo/coords.js` | yes | Lengths and areas in miles; reading typed coordinates | `measurePath`, `parseCoordinate` |
@@ -317,7 +327,10 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `geo/filter.js`, `geo/counts.js`, `geo/filter-sql.js` | yes | Radius, buffer and polygon filters; point counts; the filter as DuckDB SQL | `applyFilter`, `countPoints`, `filterSQL` |
 | `catalog/format.js` | yes | Number formatting | `number`, `plural` |
 | `map/map.js` | no | MapLibre map: the stack, Compare, selection, popups, capture for tools, fit, retheme | `initMap` |
-| `map/layer-specs.js` | yes | MapLibre layers for one stacked layer, by kind and band | `layerSpecs`, `entryStyle`, `kindOf` |
+| `map/layer-specs.js` | yes | MapLibre layers for one stacked layer, by kind and band, within its zoom range | `layerSpecs`, `entryStyle`, `kindOf` |
+| `map/rules.js` | yes | Rule-based symbology: matching features, describing rules, MapLibre filter expressions | `matches`, `ruleOf`, `toExpression`, `normalizeRules`, `OPS` |
+| `map/labels.js` | yes | Label text from a field or `{field}` template; the label layer's layout and paint | `labelSpec`, `labelText`, `templateParts`, `normalizeLabelStyle` |
+| `table/query.js` | yes | The attribute table's columns, filters, search, sort, statistics, counts and CSV | `columnsOf`, `filterRows`, `sortRows`, `fieldStats`, `valueCounts`, `toCSV` |
 | `map/deck.js` | no | deck.gl inside MapLibre (its own lazy bundle): hexagons, heatmap, arcs; picking | `createDeck` |
 | `map/hexbin.js` | yes | Points binned into pointy hexagons in Web Mercator metres, sized in miles | `hexbin`, `HEX_MILES`, `rgb` |
 | `map/point-looks.js` | yes | deck.gl descriptions and legends for a layer drawn as hexagons, a heatmap or arcs | `pointLook`, `lineLook`, `renderOf`, `isExtruded` |
@@ -361,6 +374,9 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `stats/buffer.js` | worker | Buffer outlines with jsts | `bufferOutline` |
 | `stats/worker.js`, `stats/client.js` | worker | The worker and its persistent client | `callStats` |
 | `panels/*.js` | no | Layers, style, filter, tools, analysis, inspector, find, Compare, workbench, files, share, exports, smoothing | `create…`, `open…` |
+| `panels/layers.js` | no | The layer tree: rows, groups, drag and drop, the layer and group menus, rename in place, legends under rows | `renderLayers`, `fillLegends`, `openLibrary` |
+| `panels/properties.js` | no | Layer Properties tabs: the rules editor, Labels, Rendering's zoom range, Fields, Source | `createProperties` |
+| `panels/table.js` | no | The attribute table: tabs per layer, the windowed grid, column popovers, selection sync, stepping, CSV | `createTable` |
 | `panels/methods/*.js` | no | Controls a method adds under the Method menu (loaded when chosen) | `render` |
 | `panels/access.js`, `panels/density.js`, `panels/smooth.js`, `panels/flows.js` | no | The access, density surface, smoothing and flows dialogs (loaded when used) | `openAccess`, `openDensity`, `openSmooth`, `openFlows` |
 | `report/report.js` | no | The printable report (loaded when used) | `openReport`, `buildReport` |
@@ -466,7 +482,9 @@ never changes type: a point layer switches between `-point` (circles) and
 | Key | Holds |
 | --- | --- |
 | `stack` | `[{ id, visible, style, label, counts }]`, bottom to top |
-| `active` | the focus layer |
+| `active` | the current layer |
+| `groups` | layer groups in the Layers panel |
+| `symbolRules` | rule-based colors of the current layer, or null |
 | `filter`, `filterMode` | the spatial filter, and whether the rest is dimmed or hidden |
 | `picks` | more selected features |
 | `category`, `breaks` | a field to color by; manual class breaks |
@@ -765,7 +783,13 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     - EPSG:3814 against PROJ (259 points, under 1 mm);
     - filters and point counts against GEOS on the display files;
     - pooled measures against map_project's rules;
-  - **share links:** what travels, round trips, checks and the size limit.
+  - **share links:** what travels, round trips, checks and the size limit;
+    groups, names, field and label settings, rules;
+  - **layer tree, rules, labels, table:** groups kept together, drag drops
+    and moves (`core.test.js`); rules matched in JS and as MapLibre filters,
+    checked against MapLibre's own evaluator (`rules.test.js`); label
+    templates evaluated by MapLibre (`labels.test.js`); the table's filters,
+    sort, statistics and CSV (`table.test.js`).
 - `npm run e2e` runs `tests/e2e/e2e.mjs` against `dist/`, served under `/rumb/`
   with no special headers. It prints PASS, FAIL or SKIP for each check.
   Panels can sit behind other tabs, so the harness wraps each page's
@@ -796,6 +820,14 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     - **map:** layer identity on click; stacking library layers and
       restoring them from a project; looks, labels, categories and popups;
       class methods;
+    - **layers and tables:** the layer tree (`layer-tree`: drag into and
+      out of groups, group and current-layer hiding, rename, feature count,
+      a link round trip); categorized and rule-based colors, aliases, zoom
+      ranges and Source (`categorized`); label templates, size, placement
+      and zoom (`labels`); the attribute table (`attribute-table`: sort,
+      column filter, search, selection both ways, CSV, zoom to, in view);
+      stepping through the table from Identify and the arrow keys
+      (`identify-step`);
     - **tools:** measuring, my location and go-to; the radius, buffer and
       area filters against GEOS; pooled selections and point counts;
     - **sharing and output:** share links in a second browser; exports
@@ -906,8 +938,9 @@ In the browser console, `window.rumb` has:
   with neighbors and field metadata from the catalog.
 - **Library layer:** an add-on layer from `layers/library.json`, loaded when
   added to the map.
-- **Stack, focus layer:** the layers on the map, bottom to top; the focus is
-  the one the style panel, inspector and analysis act on.
+- **Stack, current layer:** the layers on the map, bottom to top, some in
+  groups; the current layer is the one Properties, the inspector and
+  analysis act on.
 - **Pooled measure:** a rate over several areas computed from summed
   numerators and denominators, not by averaging rates.
 - **Query layer:** a map layer made from SQL. It is "on the reference" when

@@ -7,6 +7,9 @@
 // Format: "1." + base64url(deflate-raw(JSON)), or "0." + base64url(JSON)
 // where the browser cannot compress. Pure apart from CompressionStream.
 import { normalizeFilter } from "../geo/filter.js";
+import { normalizeLabelStyle } from "../map/labels.js";
+import { normalizeRules } from "../map/rules.js";
+import { normalizeFieldConfig } from "./fields.js";
 import { METHODS } from "../stats/methods.js";
 import { densitySpec, derivedSpec, MODEL_KINDS } from "./derived.js";
 import { WEIGHT_KINDS } from "../stats/neighbors.js";
@@ -14,12 +17,12 @@ import { WEIGHT_KINDS } from "../stats/neighbors.js";
 /** Longest link part rumb writes (characters after #state=). */
 export const SHARE_LIMIT = 8000;
 const VIEW_KEYS = [
-  "measure", "category", "palette", "classification", "count", "breaks",
+  "measure", "category", "symbolRules", "palette", "classification", "count", "breaks",
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
 ];
 const LOOK_KEYS = [
   "color", "opacity", "size", "shape", "outline", "outlineColor", "hatch",
-  "render", "hexMiles", "extrude", "height", "heatRadius",
+  "render", "hexMiles", "extrude", "height", "heatRadius", "minZoom", "maxZoom",
 ];
 
 const toBase64Url = (bytes) => {
@@ -51,6 +54,8 @@ export function shareState(state, { camera, isShared, reference }) {
   for (const e of stack)
     if (e.id !== focus && state.layerViews?.[e.id]) views[e.id] = pick(state.layerViews[e.id], VIEW_KEYS);
   const own = focus === state.active;
+  // Groups travel by position: an entry's `g` indexes `gr`.
+  const groups = (state.groups || []).filter((g) => stack.some((e) => e.group === g.id));
   const data = {
     v: 1,
     r: state.region,
@@ -62,6 +67,10 @@ export function shareState(state, { camera, isShared, reference }) {
       const look = pick(e.style, LOOK_KEYS);
       if (Object.keys(look).length) out.st = look;
       if (e.label) out.l = e.label;
+      if (e.name) out.nm = e.name;
+      if (e.fields) out.fd = e.fields;
+      if (e.labelStyle) out.ls = e.labelStyle;
+      if (e.group && groups.some((g) => g.id === e.group)) out.g = groups.findIndex((g) => g.id === e.group);
       if (e.counts?.length) out.n = e.counts.filter(isShared);
       if (e.derived?.length)
         out.dv = e.derived.map((d) =>
@@ -73,6 +82,7 @@ export function shareState(state, { camera, isShared, reference }) {
         );
       return out;
     }),
+    gr: groups.length ? groups.map((g) => ({ n: g.name, ...(g.open ? {} : { c: 1 }), ...(g.visible ? {} : { h: 1 }) })) : undefined,
     w: own ? pick(state, VIEW_KEYS) : pick(state.layerViews?.[focus], VIEW_KEYS),
     o: views,
     sel: own && state.selected ? [...new Set([...(state.picks || []), state.selected])] : undefined,
@@ -149,6 +159,7 @@ export function readShare(data, { known, palettes, region }) {
       JSON.stringify({
         measure: str(w.measure),
         category: str(w.category),
+        symbolRules: normalizeRules(w.symbolRules) || undefined,
         palette: palettes.includes(w.palette) ? w.palette : undefined,
         classification: ["quantile", "equal", "jenks", "sd", "manual"].includes(w.classification) ? w.classification : undefined,
         count: num(w.count, 2, 9),
@@ -184,6 +195,12 @@ export function readShare(data, { known, palettes, region }) {
         fdr: typeof w.fdr === "boolean" ? w.fdr : undefined,
       }),
     );
+  const groups = (Array.isArray(data.gr) ? data.gr.slice(0, 40) : []).map((g, i) => ({
+    id: "g" + (i + 1),
+    name: str(g?.n, 80) || "Group",
+    open: g?.c !== 1,
+    visible: g?.h !== 1,
+  }));
   const stack = [];
   for (const e of Array.isArray(data.s) ? data.s.slice(0, 40) : []) {
     const id = str(e?.i);
@@ -206,6 +223,8 @@ export function readShare(data, { known, palettes, region }) {
         extrude: st.extrude === true ? true : undefined,
         height: num(st.height, 1, 10),
         heatRadius: num(st.heatRadius, 5, 100),
+        minZoom: num(st.minZoom, 0, 22),
+        maxZoom: num(st.maxZoom, 0, 22),
       }),
     );
     stack.push({
@@ -213,6 +232,10 @@ export function readShare(data, { known, palettes, region }) {
       visible: e.h !== 1,
       ...(Object.keys(style).length && { style }),
       ...(str(e.l) && { label: e.l }),
+      ...(str(e.nm, 80) && { name: e.nm }),
+      ...(normalizeFieldConfig(e.fd) && { fields: normalizeFieldConfig(e.fd) }),
+      ...(normalizeLabelStyle(e.ls) && { labelStyle: normalizeLabelStyle(e.ls) }),
+      ...(Number.isInteger(e.g) && groups[e.g] && { group: groups[e.g].id }),
       ...(Array.isArray(e.n) && { counts: e.n.filter((x) => typeof x === "string" && known(x)) }),
       ...(Array.isArray(e.dv) && {
         derived: e.dv
@@ -237,6 +260,7 @@ export function readShare(data, { known, palettes, region }) {
   const state = {
     active,
     stack,
+    groups: groups.filter((g) => stack.some((e) => e.group === g.id)),
     layerViews,
     ...view(data.w),
     selected: sel.at(-1) || null,

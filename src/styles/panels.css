@@ -388,49 +388,189 @@
   }
 }
 
-/* The layer stack: one row per layer on the map, top first. */
-.stack-row {
+/* The layer tree: groups and layers on the map, top first (panels/layers.js). */
+.layer-tree {
   display: flex;
-  align-items: stretch;
-  gap: 3px;
-  margin-bottom: 4px;
+  flex-direction: column;
+  gap: 2px;
+}
+.tree-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 2px;
+  border-radius: var(--radius-sm, 4px);
 }
 .stack-row .layer {
   margin-bottom: 0;
   min-width: 0;
-  flex: 1;
+  padding: 4px 6px;
+  gap: 8px;
+  border-color: transparent;
+  background: none;
 }
-.stack-row .eye,
-.stack-tools .iconbtn {
-  width: 24px;
-  min-width: 24px;
-  height: auto;
-  padding: 0;
-  border: 1px solid var(--line);
-  background: var(--bg1);
-  color: var(--text2);
+.stack-row .layer:hover {
+  border-color: transparent;
+  background: var(--hover);
 }
-.stack-row .eye[aria-pressed="false"] {
+.stack-row .layer.active {
+  border-color: transparent;
+  background: var(--hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.stack-row .layer strong,
+.stack-row .layer small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stack-row .layer small {
+  font-size: 0.72rem;
   color: var(--text3);
 }
-.stack-row .eye:disabled {
-  opacity: 0.45;
+.tree-row .eye {
+  width: 15px;
+  height: 15px;
+  margin: 0 3px;
+  accent-color: var(--accent);
 }
-.stack-tools {
-  display: grid;
-  grid-template-rows: 1fr 1fr 1fr;
+.tree-row .row-more {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text3);
+  opacity: 0;
+}
+.tree-row:hover .row-more,
+.tree-row:focus-within .row-more,
+.tree-row .row-more[aria-expanded="true"] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .tree-row .row-more {
+    opacity: 1;
+  }
+}
+.stack-row.hidden-layer .layer,
+.stack-row.group-hidden .layer,
+.group-row.hidden-layer .group-label {
+  opacity: 0.5;
+}
+.stack-row.dragging,
+.group-row.dragging {
+  opacity: 0.4;
+}
+.tree-row.drop-above::before,
+.tree-row.drop-below::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.tree-row.drop-above::before {
+  top: -2px;
+}
+.tree-row.drop-below::after {
+  bottom: -2px;
+}
+.group-row {
+  grid-template-columns: auto auto 1fr auto;
+  padding: 3px 2px;
+}
+.group-caret {
+  width: 20px;
+  min-width: 20px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text2);
+}
+.group-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text2);
+  cursor: default;
+}
+.group-label strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 600;
+}
+.group-label small {
+  color: var(--text3);
+  font: 0.72rem var(--mono-font);
+}
+.tree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 14px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.tree-rename {
+  min-width: 0;
+  width: 100%;
+  padding: 2px 4px;
+  font: inherit;
+  font-weight: 600;
+}
+/* A layer's legend sits under its name, as in a desktop GIS. */
+.row-legend {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
   gap: 1px;
+  padding: 0 0 3px 30px;
+  font-size: 0.74rem;
+  color: var(--text2);
 }
-.stack-tools .iconbtn {
-  width: 22px;
-  min-width: 22px;
-  min-height: 0;
+.row-legend:empty {
+  display: none;
 }
-.stack-tools .iconbtn:disabled {
-  opacity: 0.3;
+.row-legend-title {
+  color: var(--text3);
+  font-size: 0.7rem;
 }
-.stack-row.hidden-layer .layer {
-  opacity: 0.55;
+.row-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.row-legend-item i {
+  width: 12px;
+  height: 10px;
+  flex: none;
+  border: 1px solid var(--line-strong);
+}
+.row-legend-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-legend-item.more {
+  color: var(--text3);
+  padding-left: 18px;
+}
+.tree-note {
+  margin: 8px 2px 2px;
+  color: var(--text3);
+  font-size: 0.72rem;
+  line-height: 1.35;
 }
 .stack-note {
   margin: 8px 0 4px;
@@ -444,6 +584,7 @@
   height: 14px;
   flex: none;
   background: var(--swatch, var(--accent));
+  background-size: 100% 100%;
   border: 1px solid var(--line-strong);
 }
 .layer-swatch.point {
@@ -458,7 +599,7 @@
 }
 .layer-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr auto;
   gap: 6px;
   margin: 6px 0 8px;
 }
@@ -665,4 +806,199 @@
 .bookmark-list input {
   flex: 1;
   min-width: 0;
+}
+
+/* Layer Properties (panels/properties.js): the layer's name and the tabs. */
+.prop-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -2px 0 10px;
+  padding-bottom: 6px;
+  background: var(--panel, var(--bg2));
+  border-bottom: 1px solid var(--line);
+}
+.prop-layer {
+  display: block;
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.prop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.prop-tabs [role="tab"] {
+  min-height: 0;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text2);
+  font-size: 0.78rem;
+}
+.prop-tabs [role="tab"]:hover {
+  background: var(--hover);
+}
+.prop-tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--line-strong);
+  background: var(--bg1);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+/* Rule-based symbology. */
+#rules-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+#rules-editor .subtle {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  grid-template-areas: "color test tools" ". label label";
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg1);
+}
+.rule-row input[type="color"] {
+  grid-area: color;
+  width: 28px;
+  height: 26px;
+  padding: 0 2px;
+  border: 1px solid var(--line-strong);
+}
+.rule-test {
+  grid-area: test;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+.rule-test input {
+  grid-column: 1 / -1;
+}
+.rule-test select,
+.rule-test input,
+.rule-label {
+  min-width: 0;
+  width: 100%;
+  font-size: 0.8rem;
+}
+.rule-else {
+  grid-area: test;
+  align-self: center;
+  color: var(--text2);
+  font-size: 0.8rem;
+}
+.rule-label {
+  grid-area: label;
+}
+.rule-tools {
+  grid-area: tools;
+  display: flex;
+  gap: 2px;
+}
+.rule-tools .iconbtn {
+  width: 22px;
+  min-width: 22px;
+  height: 24px;
+  padding: 0;
+}
+.rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Fields: alias, show and popup per field. */
+.fields-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+.fields-table th,
+.fields-table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.fields-table thead th {
+  color: var(--text3);
+  font-weight: 600;
+}
+.fields-table tbody th {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 0.76rem var(--mono-font);
+}
+.fields-table input[type="text"] {
+  width: 100%;
+  min-width: 60px;
+  padding: 2px 4px;
+  font-size: 0.78rem;
+}
+.fields-table td:nth-child(3),
+.fields-table td:nth-child(4) {
+  text-align: center;
+}
+/* Source: what the layer is. */
+.source-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+}
+.source-list dt {
+  color: var(--text3);
+}
+.source-list dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-sql {
+  max-height: 180px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg1);
+  font: 0.75rem/1.4 var(--mono-font);
+  white-space: pre-wrap;
+}
+#fields-table {
+  overflow-x: auto;
+}
+.field-error {
+  margin: 6px 0 0;
+  color: var(--sem-error);
+  font-size: 0.78rem;
+}
+
+/* Identify's ‹ n of N › through the table's rows. */
+.inspect-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  color: var(--text3);
+  font: 0.72rem var(--mono-font);
+  white-space: nowrap;
+}
+.inspect-step .iconbtn {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 1rem;
 }

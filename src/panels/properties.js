@@ -1,0 +1,461 @@
+// Layer Properties: the tabs over the current layer's settings (Symbology,
+// Labels, Rendering, Fields, Source), the rule-based symbology editor, the
+// zoom range a layer shows in, field aliases and which fields show, and what
+// the layer is. Symbology's other controls are panels/style.js.
+import { number, plural } from "../catalog/format.js";
+import { QUALITATIVE } from "../map/classify.js";
+import { normalizeFieldConfig } from "../core/fields.js";
+import { mapColors } from "../map/basemap-style.js";
+import { fillTemplate, LABEL_DEFAULTS, normalizeLabelStyle, templateFields } from "../map/labels.js";
+import { describeRule, normalizeRules, OPS } from "../map/rules.js";
+import { $, h, options } from "../ui/dom.js";
+
+export function createProperties(app) {
+  let tab = "symbology";
+  const tabs = () => [...document.querySelectorAll("#sec-style [data-ptab]")];
+
+  function select(name, { focus = false } = {}) {
+    tab = name;
+    for (const b of tabs()) {
+      const on = b.dataset.ptab === name;
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    }
+    for (const el of document.querySelectorAll("#sec-style [data-prop-tab]")) el.hidden = el.dataset.propTab !== name;
+    render();
+  }
+  for (const b of tabs()) b.addEventListener("click", () => select(b.dataset.ptab));
+  $("sec-style").querySelector(".prop-tabs").addEventListener("keydown", (e) => {
+    const list = tabs(),
+      at = list.findIndex((b) => b.dataset.ptab === tab);
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step) {
+      e.preventDefault();
+      select(list[(at + step + list.length) % list.length].dataset.ptab, { focus: true });
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      select(list[e.key === "Home" ? 0 : list.length - 1].dataset.ptab, { focus: true });
+    }
+  });
+
+  const entry = () => app.state.stack.find((e) => e.id === app.state.active) || { id: app.state.active };
+  const setEntry = (patch) => {
+    const { stack, active } = app.state;
+    app.store.set({ stack: stack.map((e) => (e.id === active ? { ...e, ...patch } : e)) });
+    app.renderAll();
+  };
+
+  /** Fields of the current layer, from its first features. */
+  function fieldsOf(l) {
+    const seen = new Set();
+    for (const f of l.collection.features.slice(0, 200)) for (const k of Object.keys(f.properties || {})) if (!k.startsWith("__")) seen.add(k);
+    return [...seen];
+  }
+  const numeric = (l, field) => l.collection.features.slice(0, 200).some((f) => typeof f.properties?.[field] === "number");
+
+  // ---- Rule-based symbology -------------------------------------------------
+
+  /** Rules to start from: the first number field split at its median, or the first field filled. */
+  function starterRules(l) {
+    const fields = fieldsOf(l);
+    const num = fields.find((f) => numeric(l, f));
+    if (num) {
+      const values = l.collection.features.map((f) => f.properties?.[num]).filter(Number.isFinite).sort((a, b) => a - b);
+      const median = values.length ? Number(values[Math.floor(values.length / 2)].toPrecision(3)) : 0;
+      return [
+        { field: num, op: ">=", value: median, color: QUALITATIVE[0] },
+        { op: "else", color: QUALITATIVE[1] },
+      ];
+    }
+    return [
+      { field: fields[0] || "name", op: "filled", color: QUALITATIVE[0] },
+      { op: "else", color: QUALITATIVE[1] },
+    ];
+  }
+
+  /** Turns rule-based symbology on for the current layer. */
+  function useRules() {
+    const l = app.layer();
+    app.analysis.clearResults();
+    app.store.set({ symbolRules: app.state.symbolRules || starterRules(l), category: null });
+    app.renderAll();
+  }
+
+  function setRules(rules) {
+    app.store.set({ symbolRules: normalizeRules(rules) || [{ op: "else", color: QUALITATIVE[0] }] });
+    app.renderAll();
+  }
+
+  function renderRules() {
+    const el = $("rules-editor");
+    const rules = app.state.symbolRules;
+    el.hidden = !rules;
+    if (!rules) return el.replaceChildren();
+    const l = app.layer();
+    const fields = fieldsOf(l);
+    const edit = (i, patch) => setRules(rules.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+    const move = (i, d) => {
+      const next = [...rules];
+      [next[i], next[i + d]] = [next[i + d], next[i]];
+      setRules(next);
+    };
+    const rows = rules.map((r, i) =>
+      h(
+        "div",
+        { class: "rule-row", "data-rule": i },
+        h("input", {
+          type: "color",
+          value: r.color,
+          "aria-label": "Color for rule " + (i + 1),
+          onchange: (e) => edit(i, { color: e.target.value }),
+        }),
+        r.op === "else"
+          ? h("span", { class: "rule-else", text: "Everything else" })
+          : h(
+              "span",
+              { class: "rule-test" },
+              h(
+                "select",
+                { "aria-label": "Field for rule " + (i + 1), onchange: (e) => edit(i, { field: e.target.value }) },
+                options(fields.map((f) => [f, app.label(f, l)]), r.field),
+              ),
+              h(
+                "select",
+                { "aria-label": "Test for rule " + (i + 1), onchange: (e) => edit(i, { op: e.target.value }) },
+                options(
+                  Object.entries(OPS)
+                    .filter(([k]) => k !== "else")
+                    .map(([k, o]) => [k, o.label]),
+                  r.op,
+                ),
+              ),
+              OPS[r.op].value &&
+                h("input", {
+                  type: "text",
+                  value: String(r.value ?? ""),
+                  "aria-label": "Value for rule " + (i + 1),
+                  onchange: (e) => edit(i, { value: e.target.value }),
+                }),
+            ),
+        h("input", {
+          type: "text",
+          class: "rule-label",
+          value: r.label || "",
+          placeholder: describeRule({ ...r, label: undefined }, (f) => app.label(f, l)),
+          "aria-label": "Legend label for rule " + (i + 1),
+          onchange: (e) => edit(i, { label: e.target.value }),
+        }),
+        h(
+          "span",
+          { class: "rule-tools" },
+          h("button", { class: "iconbtn", type: "button", "aria-label": "Move rule " + (i + 1) + " up", disabled: i === 0, onclick: () => move(i, -1), text: "↑" }),
+          h("button", {
+            class: "iconbtn",
+            type: "button",
+            "aria-label": "Remove rule " + (i + 1),
+            disabled: rules.length < 2,
+            onclick: () => setRules(rules.filter((_, k) => k !== i)),
+            text: "×",
+          }),
+        ),
+      ),
+    );
+    const hasElse = rules.some((r) => r.op === "else");
+    el.replaceChildren(
+      h("p", { class: "subtle", text: "Each feature takes the first rule it matches, top to bottom." }),
+      ...rows,
+      h(
+        "div",
+        { class: "rule-actions" },
+        h("button", {
+          class: "small-btn",
+          type: "button",
+          id: "add-rule",
+          text: "Add rule",
+          onclick: () => {
+            const at = hasElse ? rules.findIndex((r) => r.op === "else") : rules.length;
+            const rule = { field: fields[0], op: "filled", color: QUALITATIVE[rules.length % QUALITATIVE.length] };
+            setRules([...rules.slice(0, at), rule, ...rules.slice(at)]);
+          },
+        }),
+        !hasElse &&
+          h("button", {
+            class: "small-btn",
+            type: "button",
+            text: "Add “everything else”",
+            onclick: () => setRules([...rules, { op: "else", color: "#999999" }]),
+          }),
+      ),
+    );
+  }
+
+  // ---- Labels -------------------------------------------------------------------
+
+  function renderLabels() {
+    const l = app.layer(),
+      kind = app.kindOf(l),
+      e = entry();
+    const ls = e.labelStyle || {};
+    const on = !!(e.label || ls.text);
+    const set = (patch) => setEntry({ labelStyle: normalizeLabelStyle({ ...ls, ...patch }) });
+    const fields = fieldsOf(l);
+    const first = l.collection.features.find((f) => f.properties)?.properties || {};
+    const field = (label, control) => [h("label", { for: control.id, text: label }), control];
+    const number = (id, key, min, max, step, value, placeholder) =>
+      h("input", {
+        id,
+        type: "number",
+        min,
+        max,
+        step,
+        value: value ?? "",
+        placeholder: placeholder ?? "",
+        onchange: (ev) => set({ [key]: ev.target.value === "" ? undefined : Number(ev.target.value) }),
+      });
+    const theme = mapColors();
+    $("label-options").replaceChildren(
+      h(
+        "div",
+        { class: "look-grid" },
+        ...field(
+          "Text",
+          h("input", {
+            id: "label-text",
+            type: "text",
+            value: ls.text || "",
+            placeholder: e.label ? "{" + e.label + "}" : "{name} ({city})",
+            title: "Fields in braces, other text as it is",
+            onchange: (ev) => set({ text: ev.target.value }),
+          }),
+        ),
+        ...field("Size", number("label-size", "size", 6, 32, 1, ls.size ?? LABEL_DEFAULTS.size)),
+        ...field("Color", h("input", { id: "label-color", type: "color", value: ls.color || theme.label, onchange: (ev) => set({ color: ev.target.value }) })),
+        ...field("Halo", h("input", { id: "label-halo", type: "color", value: ls.halo || theme.halo, onchange: (ev) => set({ halo: ev.target.value }) })),
+        ...field("Halo width", number("label-halo-width", "haloWidth", 0, 4, 0.1, ls.haloWidth ?? LABEL_DEFAULTS.haloWidth)),
+        ...field(
+          "Placement",
+          h(
+            "select",
+            { id: "label-placement", onchange: (ev) => set({ placement: ev.target.value }) },
+            options(
+              [
+                ["auto", kind === "line" ? "Along the line" : kind === "point" ? "Below the point" : "Over the area"],
+                ["point", "Over each feature"],
+                ["line", "Along lines"],
+              ],
+              ls.placement || "auto",
+            ),
+          ),
+        ),
+        ...field("Show from zoom", number("label-minzoom", "minZoom", 0, 22, 1, ls.minZoom, kind === "point" ? "8" : "5")),
+        ...field("Hide past zoom", number("label-maxzoom", "maxZoom", 0, 22, 1, ls.maxZoom, "any")),
+        ...field(
+          "Priority",
+          h(
+            "select",
+            { id: "label-priority", title: "Where labels collide, larger values win", onchange: (ev) => set({ priority: ev.target.value }) },
+            options([["", "None"], ...fields.filter((f) => numeric(l, f)).map((f) => [f, app.label(f, l)])], ls.priority || ""),
+          ),
+        ),
+      ),
+      h(
+        "label",
+        { class: "checkbox" },
+        h("input", { type: "checkbox", id: "label-overlap", checked: !!ls.overlap, onchange: (ev) => set({ overlap: ev.target.checked }) }),
+        "Draw every label, even where they overlap",
+      ),
+      on &&
+        h("p", {
+          class: "subtle",
+          id: "label-preview",
+          text: "First feature: " + (ls.text ? fillTemplate(ls.text, first) : String(first[e.label] ?? "")),
+        }),
+      !on && h("p", { class: "subtle", text: "Pick a field above, or type a text with {fields}, to label the features." }),
+      (e.labelStyle || e.label) &&
+        h("button", { class: "plain-btn", type: "button", text: "No labels", onclick: () => setEntry({ label: null, labelStyle: undefined }) }),
+    );
+    // Unknown template fields get a warning.
+    const missing = templateFields(ls.text || "").filter((f) => !fields.includes(f));
+    if (missing.length) $("label-options").append(h("p", { class: "field-error", text: "Not a field of this layer: " + missing.join(", ") }));
+  }
+
+  // ---- Rendering: the zoom range ----------------------------------------------
+
+  const zoomInput = (id, key) =>
+    $(id).addEventListener("change", (e) => {
+      const v = e.target.value === "" ? undefined : Math.max(0, Math.min(22, Number(e.target.value)));
+      app.setLook({ style: { [key]: Number.isFinite(v) ? v : undefined } });
+    });
+  zoomInput("look-minzoom", "minZoom");
+  zoomInput("look-maxzoom", "maxZoom");
+
+  function renderRendering() {
+    const look = entry().style || {};
+    $("look-minzoom").value = look.minZoom ?? "";
+    $("look-maxzoom").value = look.maxZoom ?? "";
+    const z = app.atlas.map.getZoom();
+    const hidden = (look.minZoom != null && z < look.minZoom) || (look.maxZoom != null && z >= look.maxZoom);
+    $("zoom-note").textContent =
+      "The map is at zoom " + z.toFixed(1) + (hidden ? ": this layer is out of its range and not drawn." : ".");
+  }
+
+  // ---- Fields: aliases, shown and popup fields ----------------------------------
+
+  function renderFields() {
+    const l = app.layer();
+    const config = entry().fields || { alias: {}, hidden: [], popup: [] };
+    const fields = fieldsOf(l);
+    const set = (patch) => setEntry({ fields: normalizeFieldConfig({ ...config, ...patch }) });
+    const toggle = (list, f, on) => (on ? [...list, f] : list.filter((x) => x !== f));
+    const popup = config.popup?.length ? config.popup : l.meta?.popupFields || [];
+    $("fields-table").replaceChildren(
+      h("p", {
+        class: "subtle",
+        text: "An alias renames a field in legends, popups and tables. Hidden fields leave the popup and the attribute table; popup fields choose what a click shows.",
+      }),
+      h(
+        "table",
+        { class: "fields-table" },
+        h("thead", null, h("tr", null, h("th", { text: "Field" }), h("th", { text: "Alias" }), h("th", { text: "Show" }), h("th", { text: "Popup" }))),
+        h(
+          "tbody",
+          null,
+          fields.map((f) =>
+            h(
+              "tr",
+              { "data-field": f },
+              h("th", { scope: "row", text: f, title: numeric(l, f) ? "Number" : "Text" }),
+              h(
+                "td",
+                null,
+                h("input", {
+                  type: "text",
+                  value: config.alias?.[f] || "",
+                  placeholder: app.label(f, { ...l, id: null }),
+                  "aria-label": "Alias for " + f,
+                  onchange: (e) => {
+                    const alias = { ...config.alias };
+                    if (e.target.value.trim()) alias[f] = e.target.value.trim();
+                    else delete alias[f];
+                    set({ alias });
+                  },
+                }),
+              ),
+              h(
+                "td",
+                null,
+                h("input", {
+                  type: "checkbox",
+                  checked: !config.hidden?.includes(f),
+                  "aria-label": "Show " + f,
+                  onchange: (e) => set({ hidden: toggle(config.hidden || [], f, !e.target.checked) }),
+                }),
+              ),
+              h(
+                "td",
+                null,
+                h("input", {
+                  type: "checkbox",
+                  checked: popup.includes(f),
+                  "aria-label": "Popup shows " + f,
+                  onchange: (e) => set({ popup: toggle(popup, f, e.target.checked) }),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+      (config.popup?.length || Object.keys(config.alias || {}).length || config.hidden?.length) &&
+        h("button", { class: "plain-btn", type: "button", text: "Reset fields", onclick: () => setEntry({ fields: undefined }) }),
+    );
+  }
+
+  // ---- Source: what the layer is ------------------------------------------------
+
+  function extentOf(features) {
+    let w = Infinity,
+      s = Infinity,
+      e = -Infinity,
+      n = -Infinity;
+    const walk = (c) => {
+      if (typeof c[0] === "number") {
+        w = Math.min(w, c[0]);
+        e = Math.max(e, c[0]);
+        s = Math.min(s, c[1]);
+        n = Math.max(n, c[1]);
+      } else for (const x of c) walk(x);
+    };
+    for (const f of features) if (f.geometry?.coordinates) walk(f.geometry.coordinates);
+    return Number.isFinite(w) ? [w, s, e, n] : null;
+  }
+
+  function renderSource() {
+    const l = app.layer();
+    const kind = app.kindOf(l);
+    const features = l.collection.features;
+    const ext = extentOf(features);
+    const meta = l.meta;
+    const rows = [
+      ["Name", l.name],
+      [
+        "Kind",
+        meta?.tiled
+          ? "Vector tiles (PMTiles), drawn from the tile file"
+          : l.sql
+            ? "Query layer (SQL)"
+            : l.generated
+              ? "Generated surface"
+              : l.id === app.ref.id
+                ? "Reference layer"
+                : meta
+                  ? "Catalog layer"
+                  : "Imported layer",
+      ],
+      ["Geometry", kind],
+      ["Features", plural(features.length, "feature")],
+      ["Fields", String(fieldsOf(l).length)],
+      ["CRS", "EPSG:4326 (WGS 84) data, drawn in EPSG:3857"],
+      ext && ["Extent", ext.map((v) => number(v, 4)).join(", ")],
+      meta?.vintage && ["Vintage", String(meta.vintage)],
+      (meta?.credit || (l.id === app.ref.id && app.ref.credit)) && ["Source", meta?.credit || app.ref.credit],
+      meta?.source?.url && ["Link", meta.source.url],
+    ].filter(Boolean);
+    $("source-info").replaceChildren(
+      h(
+        "dl",
+        { class: "source-list" },
+        rows.flatMap(([k, v]) => [
+          h("dt", { text: k }),
+          h("dd", null, k === "Link" ? h("a", { href: v, target: "_blank", rel: "noopener", text: v }) : v),
+        ]),
+      ),
+      l.sql && h("pre", { class: "source-sql", text: l.sql }),
+      l.sql &&
+        h("button", {
+          class: "plain-btn",
+          type: "button",
+          text: "Open in the SQL editor",
+          onclick: () => {
+            app.store.set({ sql: l.sql });
+            app.setView("sql");
+          },
+        }),
+      ext && h("button", { class: "plain-btn", type: "button", text: "Zoom to the extent", onclick: () => app.atlas.fit(l.collection) }),
+    );
+  }
+
+  function render() {
+    const l = app.layer();
+    if (!l) return;
+    $("prop-layer").textContent = l.name;
+    renderRules();
+    if (tab === "labels") renderLabels();
+    else if (tab === "rendering") renderRendering();
+    else if (tab === "fields") renderFields();
+    else if (tab === "source") renderSource();
+  }
+  app.atlas.map.on("zoomend", () => tab === "rendering" && renderRendering());
+
+  return { render, select, useRules, tab: () => tab };
+}

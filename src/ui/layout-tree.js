@@ -11,11 +11,12 @@ export const PANELS = {
   map: { label: "Map", icon: "map", home: "center" },
   layers: { label: "Layers", icon: "layers", home: "left", key: "L" },
   data: { label: "Data", icon: "data", home: "left" },
-  style: { label: "Style", icon: "sliders", home: "right", key: "S" },
+  style: { label: "Properties", icon: "sliders", home: "right", key: "S" },
   analysis: { label: "Analysis", icon: "cluster", home: "right", key: "A" },
   filter: { label: "Filter", icon: "filter", home: "right", key: "C" },
   identify: { label: "Identify", icon: "inspect", home: "right" },
   compare: { label: "Compare", icon: "chart", home: "right" },
+  table: { label: "Table", icon: "table", home: "bottom" },
   sql: { label: "SQL", icon: "code", home: "bottom" },
   log: { label: "Log", icon: "list", home: "bottom" },
 };
@@ -35,7 +36,7 @@ const pane = (id, panels, active = panels[0], collapsed = false) => ({
 const split = (id, dir, ratio, a, b) => ({ kind: "split", id, dir, ratio, a, b });
 
 const left = (active = "layers") => pane("left", ["layers", "data"], active);
-const bottom = (active = "sql", collapsed = true) => pane("bottom", ["sql", "log"], active, collapsed);
+const bottom = (active = "table", collapsed = true) => pane("bottom", ["table", "sql", "log"], active, collapsed);
 // The right dock: tools above, Identify (the selected feature and analysis results) below.
 const right = (panels, ratio = 0.6) => split("s4", "col", ratio, pane("right", panels), pane("inspect", ["identify"]));
 const TOOLS = ["style", "analysis", "filter", "compare"];

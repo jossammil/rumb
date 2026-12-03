@@ -68,6 +68,29 @@ test("a share keeps catalog layers and settings, never imports, SQL or results",
   assert.deepEqual(camera, { center: [-90.12346, 32.3], zoom: 7.12 });
 });
 
+test("groups travel by position and old links still open", async () => {
+  const s = {
+    ...sample(),
+    groups: [
+      { id: "g7", name: "Services", open: false, visible: false },
+      { id: "g8", name: "Only private", open: true, visible: true },
+    ],
+  };
+  s.stack = s.stack.map((e) =>
+    e.id === "fire_stations_2020" || e.id === "chr_counties_2025" ? { ...e, group: "g7" } : e.id === "q1" ? { ...e, group: "g8" } : e,
+  );
+  const data = shareState(s, { camera: null, isShared, reference: "tracts" });
+  // A group with no shared layers stays home.
+  assert.deepEqual(data.gr, [{ n: "Services", c: 1, h: 1 }]);
+  assert.deepEqual(data.s.map((e) => e.g), [undefined, 0, 0]);
+  const { state } = readShare(await decodeShare((await encodeShare(data)).text), options);
+  assert.deepEqual(state.groups, [{ id: "g1", name: "Services", open: false, visible: false }]);
+  assert.deepEqual(state.stack.map((e) => e.group), [undefined, "g1", "g1"]);
+  // Links from before groups have none; a bad index is ignored.
+  assert.deepEqual(readShare({ v: 1, s: [{ i: "tracts", g: 3 }] }, options).state.groups, []);
+  assert.equal(readShare({ v: 1, s: [{ i: "tracts", g: 3 }] }, options).state.stack[0].group, undefined);
+});
+
 test("a query layer in focus falls back to the reference layer", () => {
   const s = { ...sample(), active: "q1" };
   const data = shareState(s, { camera: null, isShared, reference: "tracts" });
