@@ -1325,7 +1325,7 @@ function wire(app) {
     browser: () => app.docks.show("browser"),
     "add-service": () => {
       app.docks.show("browser");
-      return loadBrowser().then((b) => b.focus(), report);
+      return app.browser.load().then((b) => b.focus(), report);
     },
     "roads-position": () => {
       store.set({ roads: app.state.roads === "below" ? "above" : "below" });

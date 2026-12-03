@@ -15,6 +15,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatMiles, measurePath } from "../../src/geo/measure.js";
 import { transverseMercator } from "../../src/geo/project.js";
+import { startServices } from "./services.mjs";
 import {
   BlobReader,
   BlobWriter,
@@ -147,6 +148,9 @@ function watchErrors(target) {
     // the stack's first line keeps it whole, when there is a stack.
     const text = (e.stack || "").split("\n")[0] || e.name + ": " + e.message;
     const since = navigated ? Date.now() - navigated : null;
+    // WebKit reports a request the browser refused for CORS as a page error,
+    // though the app catches it; web-refused asks for exactly that.
+    if (which === "webkit" && running === "web-refused" && /^Fetch API cannot load .*\/blocked\/.* due to access control checks\.$/.test(text)) return;
     if (which === "webkit" && isTeardown(text) && (closing || (since != null && since < TEARDOWN_MS))) {
       teardown++;
       if (!closing) teardownLatest = Math.max(teardownLatest, since);
@@ -163,6 +167,10 @@ function watchErrors(target) {
 }
 const external = new Set();
 const origin = new URL(base).origin;
+// Web services for the web-* checks, on another port (tests/e2e/services.mjs):
+// their requests are allowed during those checks only.
+const services = await startServices(port + 1000);
+const WEB_CHECKS = new Set(["web-features", "web-maps", "web-wms-xyz-ogc", "web-refused", "web-link-png"]);
 let page;
 const pages = [];
 
@@ -173,6 +181,7 @@ async function openPage(viewport = { width: 1440, height: 960 }) {
   watchErrors(p);
   p.on("request", (r) => {
     const u = new URL(r.url());
+    if (u.origin === services.origin && WEB_CHECKS.has(running)) return;
     if (/^https?:$/.test(u.protocol) && u.origin !== origin) external.add(u.origin);
   });
   pages.push(p);
@@ -2905,6 +2914,182 @@ await check("offline-us", async () => {
   await ctx.close();
 });
 
+// ---- Web services (tests/e2e/services.mjs) ----------------------------------
+
+/** Opens the Browser and connects to an address; resolves once its row is there. */
+async function connect(p, url) {
+  await p.evaluate(() => window.rumb.runCommand("add-service"));
+  await p.locator("#service-url").waitFor();
+  await p.fill("#service-url", url);
+  await p.click("#service-connect");
+  // The newest connection is listed first, under the address rumb kept.
+  const first = p.locator("#web-connections [data-connection]").first();
+  await first.waitFor();
+  const kept = await first.getAttribute("data-connection");
+  return `#web-connections [data-connection="${kept.replace(/"/g, '\\"')}"]`;
+}
+const servedSince = (from, pattern) => services.requests.slice(from).filter((r) => pattern.test(r));
+/** Waits until the fixture server has answered a request matching the pattern. */
+async function served(from, pattern, what) {
+  const until = Date.now() + 20000;
+  while (!servedSince(from, pattern).length) {
+    if (Date.now() > until) throw new Error("the server was never asked for " + what);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+const webLayerOf = (p, test) => p.evaluate((src) => window.rumb.state.layers.find(new Function("l", "return " + src))?.id, test);
+
+await check("web-features", async () => {
+  const p = await openPage();
+  const root = services.origin + "/arcgis/rest/services";
+  const conn = await connect(p, root);
+  // The root lists what rumb can draw; a geocoder is not offered.
+  await p.locator(`${conn} [data-url="${root}/Wells/FeatureServer"]`).waitFor();
+  expect(!(await p.locator(`${conn} [data-url="${root}/Locator/GeocodeServer"]`).count()), "a geocoder is listed");
+  await p.click(`${conn} [data-url="${root}/Wells/FeatureServer"] .web-toggle`);
+  // Features in view: the server sends two a page; all five are in Mississippi's view.
+  const from = services.requests.length;
+  await p.click(`[data-web-view="${root}/Wells/FeatureServer/0"]`);
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.mode === "view" && l.collection.features.length === 5));
+  const live = await webLayerOf(p, 'l.web?.mode === "view"');
+  expect(await p.evaluate((id) => !!window.rumb.map.getLayer("lyr-" + id + "-point"), live), "the wells are drawn");
+  const pages = servedSince(from, /Wells\/FeatureServer\/0\/query/);
+  expect(pages.length === 3 && pages.every((r) => /geometry=/.test(r) && /outSR=4326/.test(r)), "paged view queries " + pages.join(" "));
+  await waitText("#layer-list", "5 in view", p);
+  // Zoomed in on Jackson: the view asks again and holds one well.
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.18, 32.3], zoom: 10 }));
+  await p.waitForFunction((id) => window.rumb.state.layers.find((l) => l.id === id).collection.features.length === 1, live);
+  // Downloaded with a filter: imported as a table and a layer.
+  await p.click(`[data-web-download="${root}/Wells/FeatureServer/0"]`);
+  await p.fill("#web-where", "DEPTH > 120");
+  await p.click("#web-where-ok");
+  await waitText("#toast", "Imported 1 table", p);
+  const got = await p.evaluate(() => {
+    const l = window.rumb.state.layers.find((x) => x.sql && x.source?.startsWith("ArcGIS"));
+    return l && { n: l.collection.features.length, source: l.source, names: l.collection.features.map((f) => f.properties.NAME).sort().join() };
+  });
+  expect(got?.n === 4 && got.names === "Biloxi,Clarksdale,Hattiesburg,Tupelo", "downloaded " + JSON.stringify(got));
+  expect(/ArcGIS feature layer · 127\.0\.0\.1:/.test(got.source), "source " + got.source);
+  // The project keeps the layer in view (not its features) and the download.
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await p.waitForFunction((id) => window.rumb.state.layers.find((l) => l.id === id)?.collection.features.length >= 1, live);
+  expect(await p.evaluate(() => window.rumb.state.layers.some((l) => l.sql && l.source?.startsWith("ArcGIS") && l.collection.features.length === 4)), "the download is kept");
+  await p.context().close();
+});
+
+await check("web-maps", async () => {
+  const p = await openPage();
+  const root = services.origin + "/arcgis/rest/services";
+  const conn = await connect(p, root);
+  // A cached MapServer draws from its own tiles.
+  await p.click(`${conn} [data-url="${root}/Topo/MapServer"] .web-toggle`);
+  let from = services.requests.length;
+  await p.click(`[data-web-add="${root}/Topo/MapServer"]`);
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.service === "arcgis-map"));
+  const topo = await webLayerOf(p, 'l.web?.service === "arcgis-map"');
+  await served(from, /\/Topo\/MapServer\/tile\/\d+\/\d+\/\d+$/, "Topo tiles");
+  expect(await p.evaluate((id) => window.rumb.map.getLayer("lyr-" + id + "-raster")?.type === "raster", topo), "a raster layer");
+  // Properties: only Rendering and Source; analysis says why it is off.
+  await openPanel(p, "style");
+  expect(await p.locator("#ptab-symbology").isHidden(), "Symbology shows for pictures");
+  await waitText("#source-info", "pictures the server draws", p).catch(async () => {
+    await p.click("#ptab-source");
+    await waitText("#source-info", "pictures the server draws", p);
+  });
+  await openPanel(p, "analysis");
+  await waitText('[data-scope="sec-analyze"]', "pictures drawn by a web service", p);
+  // One layer of a dynamic MapServer: the server draws it per tile, with its legend.
+  await openPanel(p, "browser");
+  await p.click(`${conn} [data-url="${root}/Roads/MapServer"] .web-toggle`);
+  from = services.requests.length;
+  await p.locator(`${conn} [data-url="${root}/Roads/MapServer/0"] button`, { hasText: "Picture" }).click();
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.name === "Test roads: Highways"));
+  const roads = await webLayerOf(p, 'l.name === "Test roads: Highways"');
+  await served(from, /\/Roads\/MapServer\/export\?/, "a Roads export");
+  await p.waitForFunction(() => window.rumb.map.areTilesLoaded());
+  const exports = servedSince(from, /\/Roads\/MapServer\/export\?/);
+  expect(exports.length > 0 && exports.every((r) => /bboxSR=3857/.test(r) && /layers=show%3A0/.test(r) && /f=image/.test(r)), "export requests " + exports.slice(0, 2).join(" "));
+  await openPanel(p, "layers");
+  await p.locator(`#layer-list [data-legend-for="${roads}"] img`).waitFor();
+  // Order: Highways on top of the stack, Topo below it, both in the areas band.
+  const order = await p.evaluate(() => window.rumb.map.getStyle().layers.map((l) => l.id).filter((id) => id.endsWith("-raster")));
+  expect(order.join() === ["lyr-" + topo + "-raster", "lyr-" + roads + "-raster"].join(), "raster order " + order);
+  await p.context().close();
+});
+
+await check("web-wms-xyz-ogc", async () => {
+  const p = await openPage();
+  // WMS: GetMap per tile in Web Mercator.
+  const wmsUrl = services.origin + "/wms?service=WMS&request=GetCapabilities";
+  const wmsConn = await connect(p, wmsUrl);
+  let from = services.requests.length;
+  await p.click(`${wmsConn} [data-wms-layer="floods"] [data-web-add]`);
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.service === "wms"));
+  await served(from, /\/wms\?.*request=GetMap/, "a GetMap");
+  await p.waitForFunction(() => window.rumb.map.areTilesLoaded());
+  const maps = servedSince(from, /\/wms\?.*request=GetMap/);
+  expect(maps.length > 0 && maps.every((r) => /crs=EPSG%3A3857/.test(r) && /layers=floods/.test(r) && /bbox=-?\d/.test(r)), "GetMap " + maps[0]);
+  // XYZ tiles from a template.
+  const xyz = services.origin + "/xyz/{z}/{x}/{y}.png";
+  const xyzConn = await connect(p, xyz);
+  from = services.requests.length;
+  await p.click(`${xyzConn} [data-web-add]`);
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.service === "xyz"));
+  await served(from, /^\/xyz\/\d+\/\d+\/\d+\.png$/, "XYZ tiles");
+  // OGC API - Features: items in view, through the "next" link.
+  const ogcConn = await connect(p, services.origin + "/ogc/collections");
+  from = services.requests.length;
+  await p.click(`${ogcConn} [data-ogc-collection="wells"] [data-web-view]`);
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.service === "ogcapi" && l.collection.features.length === 5));
+  const items = servedSince(from, /\/ogc\/collections\/wells\/items/);
+  expect(items.length === 2 && /bbox=/.test(items[0]) && /start=3/.test(items[1]), "items " + items.join(" "));
+  await p.context().close();
+});
+
+await check("web-refused", async () => {
+  const p = await openPage();
+  // A server that does not let other sites read it: the row says so.
+  const conn = await connect(p, services.origin + "/blocked/arcgis/rest/services");
+  await waitText(`${conn} .web-error`, "CORS", p);
+  // A bad address never reaches a server.
+  await p.fill("#service-url", "javascript:alert(1)");
+  await p.click("#service-connect");
+  await waitText("#toast", "not a web address", p);
+  await p.context().close();
+});
+
+await check("web-link-png", async () => {
+  const p = await openPage();
+  const xyz = services.origin + "/xyz/{z}/{x}/{y}.png";
+  const conn = await connect(p, xyz);
+  let from = services.requests.length;
+  await p.click(`${conn} [data-web-add]`);
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.service === "xyz"));
+  await served(from, /^\/xyz\//, "XYZ tiles");
+  await p.waitForFunction(() => window.rumb.map.areTilesLoaded());
+  // The map exports with the server's pictures in it (CORS keeps the canvas readable).
+  const image = await download("#export-map", p);
+  expect(image.subarray(1, 4).toString() === "PNG" && image.length > 10000, "PNG " + image.length);
+  // A share link carries the layer by its address; another browser draws it.
+  await p.keyboard.press("u");
+  await p.locator("#share-link").waitFor();
+  const url = await p.inputValue("#share-link");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+  const q = await ctx.newPage();
+  q.setDefaultTimeout(35000);
+  watchErrors(q);
+  from = services.requests.length;
+  await q.goto(url.replace(/^https?:\/\/[^/]+/, origin));
+  await ready(q);
+  await waitText("#toast", "It shows layers from 127.0.0.1", q);
+  await q.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.service === "xyz"));
+  await served(from, /^\/xyz\//, "the shared layer's tiles");
+  await ctx.close();
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });
@@ -2926,4 +3111,5 @@ console.log(
 );
 await browser.close();
 server.kill();
+services.close();
 process.exit(failed ? 1 : 0);
