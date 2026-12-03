@@ -1017,6 +1017,7 @@ await check("flows-od", async () => {
     mimeType: "text/csv",
     buffer: Buffer.from("origin,destination,trips\n" + rows.map((r) => r.join(",")).join("\n")),
   });
+  await waitText("#toast", "Imported 1 table", p);
   await waitText("#work-content", "Table preview", p);
   await toMap(p);
   await p.click("#flows-tool");
@@ -1305,6 +1306,128 @@ await check("export-formats", async () => {
   const csv = csvRows(await exported("csv", "EPSG:2254"));
   expect(csv.length === 25 && csv.every((r) => Math.abs(Number(r.x)) > 1000 && Number(r.y) > 1000 && !("lon" in r)), "CSV x and y " + JSON.stringify(csv[0]));
   await p.context().close();
+});
+
+// Autosave (core/autosave.js): started after the first map; save() writes now.
+const autosaved = (p) => p.waitForFunction(() => window.rumb.app.autosave).then(() => p.evaluate(() => window.rumb.app.autosave.save()));
+const stackIds = (p) => p.evaluate(() => window.rumb.state.stack.map((e) => e.id));
+const addLibrary = async (p, id) => {
+  await p.keyboard.press("n");
+  await p.click(`[data-library="${id}"]`);
+  await p.waitForFunction((id) => window.rumb.state.stack.some((e) => e.id === id), id);
+};
+
+await check("autosave-reload", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await p.setInputFiles("#file-picker", fixture("stations.xlsx"));
+  await p.waitForFunction(() => window.rumb.state.stack.length === 3 && !window.rumb.app.busy());
+  await p.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await waitText("#toast", "Reopened Untitled", p);
+  const ids = await stackIds(p);
+  expect(ids.length === 3 && ids.includes("fire_stations_2020"), "stack after reload " + ids);
+  const back = await p.evaluate(() => ({
+    palette: window.rumb.state.palette,
+    inputs: window.rumb.app.ws.inputs.size,
+    stations: window.rumb.state.layers.find((l) => l.name === "stations")?.collection.features.length,
+  }));
+  expect(back.inputs === 1 && back.stations === 25, "imports after reload " + JSON.stringify(back));
+  // The imported file is back in the SQL engine, not only on the map.
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT count(*) * 7 AS n FROM stations");
+  await p.click("#run-query");
+  await waitText("#query-grid", "175", p);
+  // Project ▸ Projects on this device lists it as the open one.
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => window.rumb.app.runCommand("projects"));
+  await p.locator("#projects-list li.open").waitFor();
+  expect((await p.locator("#projects-list li").count()) === 1, "one project");
+  await shot("projects", p);
+  await p.context().close();
+});
+
+await check("undo-redo", async () => {
+  const p = await openPage();
+  await p.waitForFunction(() => window.rumb.app.autosave);
+  await addLibrary(p, "fire_stations_2020");
+  await p.locator("#map").click({ position: { x: 5, y: 5 } }).catch(() => {});
+  // Edit ▸ Undo names the step.
+  await p.waitForTimeout(600);
+  await p.click('.menubar-item[data-menu="edit"]');
+  await waitText('.menu-item[data-command="undo"]', "Undo add Fire stations", p);
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("ControlOrMeta+z");
+  await p.waitForFunction(() => !window.rumb.state.stack.some((e) => e.id === "fire_stations_2020"));
+  await waitText("#toast", "Undid add Fire stations", p);
+  await p.keyboard.press("ControlOrMeta+Shift+z");
+  await p.waitForFunction(() => window.rumb.state.stack.some((e) => e.id === "fire_stations_2020"));
+  // A style change, then undo it: the layer stays.
+  await p.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await p.waitForTimeout(600);
+  await p.keyboard.press("ControlOrMeta+z");
+  await p.waitForFunction(() => window.rumb.state.palette === "Lagoon");
+  expect((await stackIds(p)).includes("fire_stations_2020"), "undoing the palette removed the layer");
+  // In a text box, the keys stay the text box's.
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT 1");
+  await p.focus("#sql-input");
+  await p.keyboard.press("ControlOrMeta+z");
+  await p.waitForTimeout(300);
+  expect((await p.evaluate(() => window.rumb.state.palette)) === "Lagoon", "undo ran from a text box");
+  await p.context().close();
+});
+
+await check("version-restore", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await autosaved(p);
+  await p.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await autosaved(p);
+  // Adding a layer keeps a version of the project before it.
+  await addLibrary(p, "law_enforcement_2017");
+  await autosaved(p);
+  await p.evaluate(() => window.rumb.app.runCommand("versions"));
+  await p.locator("#versions-list").waitFor();
+  const labels = await p.locator("#versions-list li").allTextContents();
+  expect(labels.length === 2 && /Before: add Law enforcement/i.test(labels[0]), "versions " + labels);
+  await p.locator("#versions-list li").first().locator("[data-version-restore]").click();
+  await p.waitForFunction(() => !window.rumb.state.stack.some((e) => e.id === "law_enforcement_2017") && !window.rumb.app.busy());
+  expect((await stackIds(p)).includes("fire_stations_2020"), "restored version lost Fire stations");
+  expect((await p.evaluate(() => window.rumb.state.palette)) === "Ember", "restored version lost its palette");
+  // What was there before the restore is a version too.
+  await p.evaluate(() => window.rumb.app.runCommand("versions"));
+  await waitText("#versions-list", "Before restoring a version", p);
+  await p.context().close();
+});
+
+await check("two-windows", async () => {
+  const one = await openPage();
+  await addLibrary(one, "fire_stations_2020");
+  await autosaved(one);
+  // A second window on the same project reopens it.
+  const two = await one.context().newPage();
+  watchErrors(two);
+  await two.goto(base);
+  await ready(two);
+  await waitText("#toast", "Reopened", two);
+  // The first window changes it; the second, behind, keeps its work as a copy.
+  await addLibrary(one, "law_enforcement_2017");
+  await autosaved(one);
+  await two.evaluate(() => window.rumb.app.store.set({ palette: "Ember" }));
+  await autosaved(two);
+  await waitText("#toast", "saved as “Untitled", two);
+  const names = await two.evaluate(async () => (await window.rumb.app.autosave.store.list()).map((p) => p.name));
+  expect(names.length === 2 && names.some((n) => n.endsWith("(copy)")), "projects " + names);
+  // The first window's project still has its layers.
+  const first = await one.evaluate(async () => {
+    const a = window.rumb.app.autosave;
+    return (await a.store.get(a.project.id)).head.state.stack.map((e) => e.id);
+  });
+  expect(first.includes("law_enforcement_2017"), "first window's project overwritten " + first);
+  await one.context().close();
 });
 
 await check("mobile", async () => {
@@ -2500,10 +2623,11 @@ await check("docks", async () => {
 await check("menubar", async () => {
   const p = await openPage();
   const menus = await p.locator(".menubar-item").allTextContents();
-  expect(menus.join() === "Project,View,Layer,Select,Vector,Analysis,Help", "menus " + menus);
+  expect(menus.join() === "Project,Edit,View,Layer,Select,Vector,Analysis,Help", "menus " + menus);
   // F10, then arrows along the bar and into a menu; Enter runs the item.
   await p.keyboard.press("F10");
   expect((await p.evaluate(() => document.activeElement.dataset.menu)) === "project", "F10 did not reach the menu bar");
+  await p.keyboard.press("ArrowRight");
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("ArrowRight");
   await p.keyboard.press("Enter");

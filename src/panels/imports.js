@@ -252,6 +252,8 @@ export async function importFiles(app, files) {
     if (tables.length) app.setView("data");
     else if (app.docks.isVisible("data")) app.bench.render("data");
   }
+  // Tools that need an imported table (Flows from a table…) show now.
+  if (imported.length) app.style.renderControls(app.fieldList(app.layer()));
   if (imported.length)
     app.notify(
       "Imported " +

@@ -1002,6 +1002,9 @@ async function start() {
       timings.firstMap = Math.round(performance.now());
     }
     bootLog("first-map", timings.firstMap ? "drawn at " + number(timings.firstMap, 0) + " ms" : "ready");
+    // Autosave (a lazy chunk) follows the first map, reopening the project in
+    // use here unless a shared link or a project file brought one.
+    startAutosave();
     // Animated readouts (GSAP, a lazy chunk) load after the first map, if motion is allowed.
     startReadouts();
     // The table index (field names and labels, not values) follows the first map.
@@ -1018,8 +1021,30 @@ async function start() {
   if (missing) app.notify("No data for the region “" + missing + "” here; opened " + catalog.region.name + ".");
   // A link with #state= opens its shared map once the first map is up, and a
   // project opened in another region waits in the pending cache for this one.
-  if (/^#state=/.test(location.hash)) app.loadShare().then((s) => s.fromAddress());
-  if (new URLSearchParams(location.search).has("restore")) app.files.restorePending().catch(report);
+  const shared = /^#state=/.test(location.hash),
+    pending = new URLSearchParams(location.search).has("restore");
+  const loaded = Promise.all([
+    shared && app.loadShare().then((s) => s.fromAddress()),
+    pending && app.files.restorePending().catch(report),
+  ]).catch(() => {});
+  // Autosave's API once it has started (null where the browser keeps nothing).
+  let autosaveStarted = false,
+    autosaveIs;
+  app.autosaveReady = new Promise((resolve) => (autosaveIs = resolve));
+  function startAutosave() {
+    if (autosaveStarted) return;
+    autosaveStarted = true;
+    loaded
+      .then(() => import("./core/autosave.js"))
+      .then((m) => m.startAutosave(app, { fresh: shared || pending }))
+      .then(
+        (a) => autosaveIs((app.autosave = a)),
+        (e) => {
+          report(e);
+          autosaveIs(null);
+        },
+      );
+  }
   // ?at=lon,lat,zoom (the national tract map's "Open <state>") keeps the place
   // on the map; it is dropped from the address once used.
   const at = cameraFromSearch(location.search);
@@ -1163,13 +1188,15 @@ function wire(app) {
           })),
         ];
       const c = COMMANDS.find((x) => x.id === item);
+      // Undo and redo name their step ("Undo remove Fire stations").
+      const step = c.id === "undo" ? app.autosave?.undoLabel : c.id === "redo" ? app.autosave?.redoLabel : null;
       return [
         {
-          label: c.short || c.label,
+          label: step ? c.label + " " + step : c.short || c.label,
           command: c.id,
           keys: keysOf[c.id],
           checked: checks[c.id]?.(),
-          disabled: !commandAllowed(c.id, app.layer()),
+          disabled: !commandAllowed(c.id, app.layer()) || (step !== null && !step),
           action: () => Promise.resolve().then(() => runCommand(c.id)).catch(report),
         },
       ];
@@ -1258,6 +1285,11 @@ function wire(app) {
     },
     "export-stats": () => app.state.result && app.analysis.exportStats(),
     import: () => $("file-picker").click(),
+    "new-project": () => app.autosaveReady.then((a) => a && app.perform(null, () => a.newProject())),
+    projects: () => import("./panels/projects.js").then((m) => m.openProjects(app)),
+    versions: () => import("./panels/projects.js").then((m) => m.openVersions(app)),
+    undo: () => app.autosaveReady.then((a) => a?.undoLabel && app.perform(null, () => a.undo())),
+    redo: () => app.autosaveReady.then((a) => a?.redoLabel && app.perform(null, () => a.redo())),
     open: () => $("project-picker").click(),
     save: () => app.perform($("save-project"), app.files.saveProject),
     export: () => inMap() && $("export-map").click(),
