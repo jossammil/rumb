@@ -1,20 +1,47 @@
-// The status bar's readouts: cursor position, zoom, the last timing, the SQL
-// engine and the network. The status text itself is set by main.js (status()).
+// The status bar's slots: cursor position (click for decimal or DMS), map
+// scale (type one to zoom to it), zoom and rotation, the display CRS, the
+// last timing, the SQL engine, the network, whether the project is saved,
+// and the message count that opens the Log. Slots keep fixed widths so the
+// bar does not jitter as values change. The status text itself is set by
+// main.js (status()).
 import { formatPosition } from "../core/settings.js";
+import { formatScale, parseScale, scaleAt, zoomForScale } from "../geo/scale.js";
 import { $ } from "./dom.js";
 import { readout } from "./readouts.js";
 import { getSettings, update } from "./themes.js";
 
+/** Changes that are not part of the project: they leave it saved. */
+const PASSING = new Set(["inspector", "view"]);
+
 export function createStatusbar(app) {
   const value = (id) => $(id).querySelector("span");
+  const { map } = app.atlas;
   let last = null;
   function position(lngLat) {
     last = lngLat || last;
-    value("sb-coords").textContent = lngLat
-      ? formatPosition(lngLat.lat, lngLat.lng, getSettings().coords)
-      : "—";
+    value("sb-coords").textContent = lngLat ? formatPosition(lngLat.lat, lngLat.lng, getSettings().coords) : "—";
   }
-  const zoom = () => (value("sb-zoom").textContent = app.atlas.map.getZoom().toFixed(1));
+
+  const scaleInput = $("sb-scale-input");
+  function view() {
+    const bearing = Math.round(map.getBearing());
+    value("sb-zoom").textContent = map.getZoom().toFixed(1) + (bearing ? " · " + ((bearing + 360) % 360) + "°" : "");
+    if (document.activeElement !== scaleInput) scaleInput.value = formatScale(scaleAt(map.getZoom(), map.getCenter().lat));
+  }
+  scaleInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      const n = parseScale(scaleInput.value);
+      if (!n) return app.notify("Type a scale such as 1:24000, 24,000 or 24k.", { error: true });
+      scaleInput.blur();
+      map.easeTo({ zoom: zoomForScale(n, map.getCenter().lat) });
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      scaleInput.blur();
+    }
+  });
+  scaleInput.addEventListener("focus", () => scaleInput.select());
+  scaleInput.addEventListener("blur", view);
+
   function timing() {
     const t = app.timings;
     const parts = [];
@@ -36,14 +63,63 @@ export function createStatusbar(app) {
     $("sb-net").classList.toggle("on", ready);
   }
 
+  // Saved: since the project was last saved or opened, has anything changed?
+  let savedAt = null,
+    edited = false;
+  const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  function showSave() {
+    value("sb-save").textContent = !savedAt ? "not saved" : edited ? "edited since " + clock(savedAt) : "saved " + clock(savedAt);
+    $("sb-save").classList.toggle("on", !!savedAt && !edited);
+  }
+  app.store.subscribe((state, keys) => {
+    if (!savedAt || edited || [...keys].every((k) => PASSING.has(k))) return;
+    edited = true;
+    showSave();
+  });
+
+  // Messages: how many arrived since the Log was last looked at; red after an error.
+  let unread = 0,
+    failed = false;
+  function messages() {
+    value("sb-log").textContent = String(unread);
+    $("sb-log").classList.toggle("unread", unread > 0);
+    $("sb-log").classList.toggle("failed", failed);
+  }
+
   $("sb-coords").addEventListener("click", () => {
     update({ coords: getSettings().coords === "dms" ? "dd" : "dms" });
     if (last) position(last);
   });
-  app.atlas.map.on("zoom", zoom);
-  zoom();
+  $("sb-save").addEventListener("click", () => app.runCommand("save"));
+  $("sb-log").addEventListener("click", () => app.docks.show("log"));
+  map.on("move", view);
+  view();
   addEventListener("online", () => network());
   addEventListener("offline", () => network());
   network();
-  return { position, timing, database, network };
+  showSave();
+  return {
+    position,
+    timing,
+    database,
+    network,
+    /** The project was saved or opened now: later changes mark it edited. */
+    saved() {
+      savedAt = new Date();
+      edited = false;
+      showSave();
+    },
+    /** A message went to the Log. */
+    message(error) {
+      unread++;
+      failed ||= error;
+      messages();
+    },
+    /** The Log is on screen: nothing is unread. */
+    seen() {
+      unread = 0;
+      failed = false;
+      messages();
+    },
+  };
 }

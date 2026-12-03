@@ -1,6 +1,7 @@
 /* ---- tokens: every color, font and size the app uses ------------------------
    Rules elsewhere use only these variables. A theme is a set of values chosen
-   with <html data-theme="…"> (ui/themes.js); Field Terminal is the default.
+   with <html data-theme="…"> (ui/themes.js); Workstation is the default, and
+   Field Terminal is the base the others start from.
    Data palettes (map/classify.js) are the same in every theme. */
 
 @font-face {
@@ -46,8 +47,7 @@
   --dur-fast: 120ms;
   --appbar-h: 50px;
   --statusbar-h: 28px;
-  --rail-w: 46px;
-  --side-w: 300px;
+  --toolbar-h: 38px;
   --control-h: 30px;
 }
 :root[data-size="small"] {
@@ -116,6 +116,121 @@
   --print-font: "JetBrains Mono", Menlo, monospace;
 }
 
+/* Workstation · Light: the default. Neutral greys, system sans-serif, one blue
+   accent and an orange selection, like a desktop GIS. No ornament. */
+:root[data-theme="workstation-light"] {
+  color-scheme: light;
+  --bg0: #dfe2e6;
+  --bg1: #f3f4f6;
+  --bg2: #ffffff;
+  --bg3: #eceef1;
+  --text1: #1d2125;
+  --text2: #4a5159;
+  --text3: #737b85;
+  --line: #dcdfe3;
+  --line-strong: #c3c8ce;
+  --accent: #1a66c9;
+  --accent-2: #0f8a5f;
+  --accent-fg: #ffffff;
+  --sel: #e8590c;
+  --sem-error: #c92a2a;
+  --sem-warn: #a86400;
+  --sem-ok: #2b8a3e;
+  --sem-info: #1a66c9;
+  --ui-font: var(--sans-font);
+  --display-font: var(--sans-font);
+  --label-font: var(--sans-font);
+  --label-case: none;
+  --label-spacing: 0;
+  --radius: 4px;
+  --radius-lg: 6px;
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.08), 0 8px 24px rgb(16 24 40 / 0.14);
+  --glow: none;
+  --data-filter: none;
+  --map-water: #d3e3ee;
+  --map-land: #f6f5f1;
+  --map-river: #a7c5da;
+  --map-boundary: #8b919a;
+  --map-outline: #ffffff;
+  --map-label: #3b4048;
+  --map-region-label: #80868f;
+  --map-halo: #ffffff;
+  --map-town: #3b4048;
+  --map-road: #b9a47e;
+  --map-road-minor: #d9cfbb;
+  --map-neighbor: #1a66c9;
+  --map-selected: #e8590c;
+  --map-point-stroke: #ffffff;
+  --plot-bg: #ffffff;
+  --plot-axis: #dcdfe3;
+  --plot-fit: #1a66c9;
+  --plot-mark: #e8590c;
+  --plot-text: #4a5159;
+  --plot-dot: #9aa1ab;
+  --na: #c9cdd3;
+  --cluster-ns: #e3e6ea;
+  --print-bg: #ffffff;
+  --print-ink: #1d2125;
+  --print-title-font: Helvetica, Arial, sans-serif;
+  --print-font: Helvetica, Arial, sans-serif;
+}
+/* Workstation · Dark: the same, dimmed. */
+:root[data-theme="workstation-dark"] {
+  color-scheme: dark;
+  --bg0: #121417;
+  --bg1: #1e2124;
+  --bg2: #25282c;
+  --bg3: #2e3237;
+  --text1: #e6e8eb;
+  --text2: #aab1ba;
+  --text3: #79818b;
+  --line: #34383e;
+  --line-strong: #484d55;
+  --accent: #4c9aff;
+  --accent-2: #3ccf91;
+  --accent-fg: #0b1220;
+  --sel: #ff922b;
+  --sem-error: #ff6b6b;
+  --sem-warn: #fcc419;
+  --sem-ok: #51cf66;
+  --sem-info: #4c9aff;
+  --ui-font: var(--sans-font);
+  --display-font: var(--sans-font);
+  --label-font: var(--sans-font);
+  --label-case: none;
+  --label-spacing: 0;
+  --radius: 4px;
+  --radius-lg: 6px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.5);
+  --glow: none;
+  --data-filter: none;
+  --map-water: #0f1a24;
+  --map-land: #1f2226;
+  --map-river: #294861;
+  --map-boundary: #5c626b;
+  --map-outline: #16181b;
+  --map-label: #b5bcc5;
+  --map-region-label: #7c838c;
+  --map-halo: #16181b;
+  --map-town: #b5bcc5;
+  --map-road: #8a7a5c;
+  --map-road-minor: #4b4740;
+  --map-neighbor: #4c9aff;
+  --map-selected: #ff922b;
+  --map-point-stroke: #16181b;
+  --plot-bg: #25282c;
+  --plot-axis: #484d55;
+  --plot-fit: #4c9aff;
+  --plot-mark: #ff922b;
+  --plot-text: #aab1ba;
+  --plot-dot: #79818b;
+  --na: #3a3e44;
+  --cluster-ns: #33373d;
+  --print-bg: #ffffff;
+  --print-ink: #1d2125;
+  --print-title-font: Helvetica, Arial, sans-serif;
+  --print-font: Helvetica, Arial, sans-serif;
+}
 /* Terminal · Night: dim red only, to keep night vision. The map and data
    chips are filtered to red too (--data-filter); saved images are not. */
 :root[data-theme="terminal-night"] {

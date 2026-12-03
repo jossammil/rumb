@@ -43,6 +43,7 @@ export function createFiles(app) {
     const saved = { ...state, camera: app.atlas.camera() };
     const blob = await packProject(saved, app.ws.inputs, files);
     saveBlob(blob, "project.rumb");
+    app.statusbar.saved();
     app.notify("Project exported with its source data and settings.");
   }
 
@@ -88,6 +89,7 @@ export function createFiles(app) {
     app.renderAll();
     app.setView(app.state.view, true);
     if (saved.camera) app.atlas.map.jumpTo(saved.camera);
+    app.statusbar.saved();
     app.notify("Project restored.");
   }
 

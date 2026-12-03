@@ -83,6 +83,17 @@ only when the reader first needs them:
 - for a tile layer (the national tract map), the PMTiles reader, its tiles
   and its values, read by range requests (section 6).
 
+The screen is a **workstation**: a menu bar and a toolbar above, a status bar
+below, and between them a tree of docked panes (`ui/layout-tree.js`, pure).
+A split divides its space between two children; a pane shows one or more
+**panels** as tabs. Each panel's body is a fixed element in `index.html`
+(`PANEL_BODIES` in `main.js`) that `ui/docks.js` moves into whichever pane
+shows it, so control ids never change. Panels: map, layers, data, style,
+analysis, filter, identify, compare, sql and log. Compare mode is on while the
+Compare panel shows (on a phone, while it is in the layout). The tree is
+saved under `rumb.layout`; presets (workstation, compare, data, minimal) are
+keys 1–4.
+
 The map draws a **stack** of layers, one GeoJSON source each. The **focus
 layer** (`state.active`) is the one the style panel, inspector and analysis
 act on.
@@ -355,7 +366,12 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `report/report.js` | no | The printable report (loaded when used) | `openReport`, `buildReport` |
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
-| `ui/themes.js`, `ui/help.js`, `ui/statusbar.js`, `ui/drop.js`, `ui/splitter.js` | no | Appearance, help sheet, readouts, drag-and-drop, the Compare divider | — |
+| `ui/themes.js`, `ui/help.js`, `ui/statusbar.js`, `ui/drop.js` | no | Appearance, help sheet, status bar slots, drag-and-drop | — |
+| `ui/layout-tree.js` | yes | The dock layout: splits, panes, panels, presets, moves | `normalizeLayout`, `movePanel`, `splitPane`, `restorePanel`, `preset` |
+| `ui/docks.js`, `ui/tab-drag.js` | no | Renders the layout: dividers, tab strips, tab dragging, pane menus, the phone switcher | `createDocks`, `dragTabs` |
+| `ui/menu.js`, `ui/menubar.js` | no | Popover menus; the ARIA menu bar built from `MENUS` | `openMenu`, `createMenubar` |
+| `panels/log.js`, `panels/bookmarks.js` | no | The Log panel (every toast); Bookmarks… | `createLog`, `openBookmarks` |
+| `core/bookmarks.js`, `geo/scale.js` | yes | Bookmark lists; map scale 1:N from zoom and back | `addBookmark`, `scaleAt`, `zoomForScale`, `parseScale` |
 | `ui/motion.js` | yes (one `matchMedia` call aside) | When the boot screen shows, whether readouts animate, camera-move durations | `bootWanted`, `readoutsAnimate`, `moveDuration` |
 | `ui/boot.js` | no | The boot screen, its own bundle `dist/boot.js` | — |
 | `ui/readouts.js` | no | Values that scramble into place (GSAP, lazy) | `readout`, `startReadouts` |
@@ -492,6 +508,10 @@ every committed region.
   - `--accent`, `--accent-2`, `--sel`, `--sem-*`;
   - map colors `--map-*`, plot colors `--plot-*`, `--na`, `--cluster-ns`;
   - fonts `--ui-font`, `--display-font`, `--label-font`, `--mono-font`.
+- **Workstation** is the default for new visitors (`normalizeSettings`); a
+  stored theme is kept. The setting `workstation` follows the system's light
+  or dark (`resolveTheme`), drawn as `workstation-light` or
+  `workstation-dark`; those two can also be chosen directly.
 - A theme is one block, `:root[data-theme="id"] { … }`. Rules in the other CSS
   files use only variables.
 - `src/styles/themes.css` holds each theme's ornament: corner ticks, HUD
@@ -537,14 +557,21 @@ font downloads only when a theme uses it.
   handler for each (`bindCommands`).
 - `KEY_OF` and `SHORTCUTS` (`src/core/keys.js`) map keys to commands; the help
   sheet is drawn from `SHORTCUTS`.
+- `MENUS` (same file) lays out the menu bar by command id, with `-` for a
+  separator and `@panels`, `@layouts`, `@bookmarks` for lists the menu bar
+  fills in. A command's optional `short` label is used in menus. A menu with
+  no items is hidden. F10 focuses the bar.
+- The toolbar (`#toolbar` in `index.html`) runs commands by `data-command`
+  and picks the map tool by `data-mode` (pan, identify, select, measure;
+  `atlas.setMode`).
 - The palette (`src/ui/palette.js`, ranking from Plank) lists the commands,
-  then layers, measures and themes, and, for queries of two or more
-  characters, matching places.
+  then layers, measures, bookmarks and themes, and, for queries of two or
+  more characters, matching places.
 
 **To add a command:** add it to `COMMANDS`, bind its handler in `wire()` in
-`main.js`, and optionally give it a key in `KEY_OF` and `SHORTCUTS`.
-`tests/shell.test.js` fails if a key points at an unknown command or two keys
-clash.
+`main.js`, place it in a menu in `MENUS`, and optionally give it a key in
+`KEY_OF` and `SHORTCUTS`. `tests/shell.test.js` fails if a key or menu points
+at an unknown command, two keys clash, or a command is in no menu.
 
 ## 9. The service worker and offline use
 
@@ -587,11 +614,13 @@ does not need it.
     whether readouts animate (`readouts`). The inline script in `index.html`
     applies the look before first paint.
   - `rumb.region`: the last state opened.
+  - `rumb.layout`: the dock layout, `{ tree, known }` (`normalizeLayout`
+    adds panels a newer version brings, in their home docks).
   - `rumb.boot`: the app version the boot screen last showed for.
 - **`.rumb` project** (a stored ZIP):
   - `project.json`: `{ format: "rumb", version: 1, state, files }`; the state
-    includes query layers (GeoJSON), settings, comparisons, results and the
-    camera.
+    includes query layers (GeoJSON), settings, comparisons, results,
+    bookmarks and the camera.
   - `imports/<n>`: the original imported files.
   - `base/`: the reference files, plus the Compare reference when used.
   - `base/layers/`: the files of library layers in the stack, so a project
@@ -739,6 +768,10 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
   - **share links:** what travels, round trips, checks and the size limit.
 - `npm run e2e` runs `tests/e2e/e2e.mjs` against `dist/`, served under `/rumb/`
   with no special headers. It prints PASS, FAIL or SKIP for each check.
+  Panels can sit behind other tabs, so the harness wraps each page's
+  actions (`click`, `fill`, `selectOption`…) and `waitText` to show the
+  panel holding the target first (`rumb.reveal(selector)`), as a click on
+  its tab would; `openPanel(p, id)` shows one by name.
   - Switches: `BROWSER=webkit`, `SHOTS=dir` (screenshots; always on failure),
     `ONLY=clusters,keys`, `HEADED=1`, `RUMB_BASE=/other/` (another subpath),
     `STRICT=1` (a check that skips, or a name in `ONLY` that no check has,

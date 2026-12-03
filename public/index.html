@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en" data-theme="terminal">
+<html lang="en" data-theme="workstation-light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#050505" />
+    <meta name="theme-color" content="#f3f4f6" />
     <meta name="description" content="rumb: a field GIS that runs in your browser. Maps, spatial SQL and cluster statistics with no server." />
     <title>rumb · field GIS</title>
     <link rel="icon" href="./rumb.svg" type="image/svg+xml" />
@@ -17,7 +17,9 @@
       try {
         const s = JSON.parse(localStorage.getItem("rumb.settings") || "{}");
         const root = document.documentElement;
-        if (s.theme) root.dataset.theme = s.theme;
+        const theme = s.theme || "workstation";
+        const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        root.dataset.theme = theme === "workstation" ? (dark ? "workstation-dark" : "workstation-light") : theme;
         if (s.size) root.dataset.size = s.size;
         if (s.decor === false) root.dataset.decor = "off";
         if (s.scanlines) root.dataset.scanlines = "on";
@@ -37,196 +39,52 @@
         </a>
         <button class="tag" id="brand-region" type="button" title="Change state"></button>
       </div>
-      <nav aria-label="Workspace" id="nav">
-        <button data-view="map" class="active"><i data-icon="map"></i>Map<kbd>1</kbd></button
-        ><button data-view="compare" aria-label="Compare areas"><i data-icon="chart"></i>Compare<kbd>2</kbd></button
-        ><button data-view="data"><i data-icon="data"></i>Data<kbd>3</kbd></button
-        ><button data-view="sql"><i data-icon="code"></i>SQL<kbd>4</kbd></button>
-      </nav>
+      <div id="menubar" class="menubar-wrap"></div>
       <button id="open-palette" class="palette-trigger" title="Command palette">
         <i data-icon="command"></i><span>Run a command…</span><kbd>⌘K</kbd>
       </button>
-      <div class="project-actions">
-        <button id="open-project" title="Open a project (O)"><i data-icon="folder"></i><span>Open</span></button
-        ><button id="save-project" class="save" title="Save the project (⌘S)"><i data-icon="download"></i><span>Save</span></button>
-      </div>
     </header>
-    <main id="map-view">
-      <nav class="rail" aria-label="Tools">
-        <button data-tool="layers" title="Layers (L)"><i data-icon="layers"></i>L</button>
-        <button data-tool="style" title="Map style (S)"><i data-icon="sliders"></i>S</button>
-        <button data-tool="analyze" title="Spatial analysis (A)"><i data-icon="cluster"></i>A</button>
-        <button data-tool="find" title="Find a feature (F)"><i data-icon="inspect"></i>F</button>
-        <span class="rail-gap"></span>
-        <button data-tool="appearance" title="Appearance (T cycles themes)"><i data-icon="palette"></i>T</button>
-        <button data-tool="help" title="Keyboard shortcuts and about (?)"><i data-icon="help"></i>?</button>
-      </nav>
-      <aside id="settings" class="sidebar" aria-label="Map settings">
-        <div class="side-heading">
-          <h1>Map workspace</h1>
-          <button class="iconbtn mobile-only" id="close-side" aria-label="Close map settings">
-            <i data-icon="close"></i>
-          </button>
-        </div>
-        <section class="side-section" id="sec-layers">
-          <div class="section-title">
-            <h2><i data-icon="layers"></i>Layers<kbd>L</kbd></h2>
-          </div>
-          <div id="layer-list"></div>
-          <div class="layer-actions">
-            <button class="small-btn" id="add-layer"><i data-icon="layers"></i>Add layer</button>
-            <button class="small-btn" id="add-data"><i data-icon="plus"></i>Add data</button>
-          </div>
-          <label class="checkbox"><input type="checkbox" id="roads-above" checked />Roads above areas</label>
-        </section>
-        <section class="side-section" id="sec-style">
-          <h2><i data-icon="sliders"></i>Map style<kbd>S</kbd></h2>
-          <label for="measure">Color by</label><select id="measure"></select>
-          <button class="plain-btn" id="count-points" hidden>Count points in each area</button>
-          <button class="plain-btn" id="smooth-rate" hidden>Smooth a rate…</button>
-          <button class="plain-btn" id="access-tool" hidden>Access to facilities…</button>
-          <button class="plain-btn" id="density-tool" hidden>Density surface…</button>
-          <button class="plain-btn" id="flows-tool" hidden>Flows from a table…</button>
-          <label class="checkbox" id="hatch-row" hidden
-            ><input type="checkbox" id="look-hatch" />Hatch unreliable estimates</label
-          >
-          <div class="two-fields" id="classes-row">
-            <div>
-              <label for="classification">Classification</label
-              ><select id="classification">
-                <option value="quantile">Quantile</option>
-                <option value="equal">Equal interval</option>
-                <option value="jenks">Natural breaks (Jenks)</option>
-                <option value="sd">Standard deviation</option>
-                <option value="manual">Manual breaks</option>
-              </select>
-            </div>
-            <div>
-              <label for="class-count">Classes</label
-              ><select id="class-count">
-                <option>3</option>
-                <option>4</option>
-                <option selected>5</option>
-                <option>6</option>
-                <option>7</option>
-                <option>8</option>
-                <option>9</option>
-              </select>
-            </div>
-          </div>
-          <div id="manual-row" hidden>
-            <label for="manual-breaks">Breaks</label
-            ><input id="manual-breaks" type="text" inputmode="decimal" autocomplete="off" placeholder="10, 20, 30" />
-          </div>
-          <div id="palette-row">
-            <label>Color palette</label>
-            <div id="palettes" role="group" aria-label="Color palette"></div>
-          </div>
-          <details class="look" id="look">
-            <summary>Layer look</summary>
-            <div class="look-grid">
-              <label for="look-color" data-look="single">Color</label
-              ><input type="color" id="look-color" data-look="single" />
-              <label for="look-render" data-look="render">Draw as</label
-              ><select id="look-render" data-look="render"></select>
-              <label for="look-hex" data-look="hexbin">Hexagon size</label
-              ><input type="range" id="look-hex" min="0.5" max="50" step="0.5" data-look="hexbin" />
-              <label for="look-extrude" data-look="hexbin">3D columns</label
-              ><input type="checkbox" id="look-extrude" data-look="hexbin" />
-              <label for="look-height" data-look="columns">Column height</label
-              ><input type="range" id="look-height" min="1" max="10" step="1" data-look="columns" />
-              <label for="look-heat" data-look="heatmap">Heat radius</label
-              ><input type="range" id="look-heat" min="5" max="100" step="5" data-look="heatmap" />
-              <label for="look-opacity">Opacity</label
-              ><input type="range" id="look-opacity" min="0.1" max="1" step="0.05" />
-              <label for="look-size" data-look="dots line">Size</label
-              ><input type="range" id="look-size" min="1" max="15" step="1" data-look="dots line" />
-              <label for="look-shape" data-look="dots">Shape</label
-              ><select id="look-shape" data-look="dots">
-                <option value="circle">Circle</option>
-                <option value="square">Square</option>
-                <option value="triangle">Triangle</option>
-                <option value="diamond">Diamond</option>
-              </select>
-              <label for="look-outline" data-look="polygon">Outline</label
-              ><input type="range" id="look-outline" min="0" max="5" step="0.25" data-look="polygon" />
-              <label for="look-outline-color" data-look="polygon">Outline color</label
-              ><input type="color" id="look-outline-color" data-look="polygon" />
-              <label for="look-label">Labels</label><select id="look-label"></select>
-            </div>
-            <button class="plain-btn" id="look-reset">Reset look</button>
-          </details>
-        </section>
-        <section class="side-section" id="sec-filter">
-          <h2><i data-icon="filter"></i>Filter<kbd>C</kbd></h2>
-          <div class="segmented" id="filter-kind" role="group" aria-label="Filter by"></div>
-          <div id="filter-body"></div>
-          <label class="checkbox"><input type="checkbox" id="filter-hide" />Hide what is outside (instead of dimming)</label>
-          <div id="filter-summary" aria-live="polite"></div>
-          <button class="plain-btn" id="filter-clear" disabled>Clear the filter</button>
-        </section>
-        <section class="side-section analysis-section" id="sec-analyze">
-          <h2><i data-icon="cluster"></i>Spatial analysis<kbd>A</kbd></h2>
-          <label for="method">Method</label><select id="method"></select>
-          <div id="method-controls"></div>
-          <label for="rule">Neighbors</label
-          ><select id="rule">
-            <option value="queen">Shared edge or corner (queen)</option>
-            <option value="rook">Shared edge only (rook)</option>
-            <option value="knn">Nearest neighbors (k)</option>
-            <option value="band">Within a distance</option>
-            <option value="idw">Inverse distance</option>
-          </select>
-          <div class="two-fields" id="weights-params" hidden>
-            <div id="k-field">
-              <label for="k">Neighbors (k)</label><input id="k" type="number" min="1" max="30" step="1" value="6" />
-            </div>
-            <div id="band-field">
-              <label for="band">Distance (mi)</label><input id="band" type="number" min="0.1" max="200" step="0.1" placeholder="Auto" />
-            </div>
-            <div id="power-field">
-              <label for="power">Decay</label
-              ><select id="power">
-                <option value="1">1 / distance</option>
-                <option value="2">1 / distance²</option>
-              </select>
-            </div>
-          </div>
-          <label class="checkbox" id="symmetric-field" hidden><input type="checkbox" id="symmetric" />Make symmetric (keep a pair if either names the other)</label>
-          <label class="checkbox" id="land-field" hidden><input type="checkbox" id="land" />Not across water (neighbors must also meet on land)</label>
-          <p class="subtle" id="weights-note" aria-live="polite"></p>
-          <label class="checkbox" id="links-field"><input type="checkbox" id="show-links" />Show the links on the map</label>
-          <p class="subtle" id="links-note" aria-live="polite" hidden></p>
-          <label for="study">Study area</label><select id="study"></select>
-          <details id="inference">
-            <summary>Test settings</summary>
-            <div class="two-fields">
-              <div>
-                <label for="permutations">Permutations</label
-                ><select id="permutations">
-                  <option>99</option>
-                  <option selected>999</option>
-                  <option>9999</option>
-                </select>
-              </div>
-              <div>
-                <label for="seed">Random seed</label
-                ><input id="seed" type="number" min="1" max="2147483647" value="12345" />
-              </div>
-            </div>
-            <label class="checkbox"><input type="checkbox" id="fdr" />Adjust for multiple tests (FDR)</label>
-            <label class="checkbox" title="Large permutation tests run on the graphics card where the browser has WebGPU; the p-values are the same either way."
-              ><input type="checkbox" id="use-gpu" checked />Use the GPU for large tests</label
-            >
-          </details>
-          <button class="primary full" id="analyze"><i data-icon="cluster"></i>Run</button>
-        </section>
-      </aside>
-      <section id="canvas-area" aria-label="Interactive map">
+    <div class="toolbar" id="toolbar" role="toolbar" aria-label="Tools">
+      <div class="tool-group" aria-label="Project">
+        <button data-command="import" title="Import data files (I)" aria-label="Import data"><i data-icon="upload"></i></button
+        ><button id="open-project" title="Open a project (O)" aria-label="Open a project"><i data-icon="folder"></i></button
+        ><button id="save-project" class="save" title="Save the project (⌘S)" aria-label="Save the project"><i data-icon="save"></i><span>Save</span></button>
+      </div>
+      <div class="tool-group" role="group" aria-label="Map tool">
+        <button data-mode="pan" title="Pan: drag the map, clicks pick nothing" aria-label="Pan" aria-pressed="false"><i data-icon="hand"></i></button
+        ><button data-mode="identify" title="Identify: click a feature for its values" aria-label="Identify" aria-pressed="true"><i data-icon="pointer"></i></button
+        ><button data-mode="select" title="Select: click features or drag a box (Shift adds)" aria-label="Select" aria-pressed="false"><i data-icon="select"></i></button
+        ><button data-mode="measure" title="Measure distance and area (M)" aria-label="Measure" aria-pressed="false"><i data-icon="ruler"></i></button>
+      </div>
+      <div class="tool-group" aria-label="Navigate">
+        <button data-command="zoom-in" title="Zoom in (+)" aria-label="Zoom in"><i data-icon="plus"></i></button
+        ><button data-command="zoom-out" title="Zoom out (−)" aria-label="Zoom out"><i data-icon="minus"></i></button
+        ><button data-command="zoom-full" title="Zoom to the whole region" aria-label="Zoom to the whole region"><i data-icon="globe"></i></button
+        ><button id="fit" title="Zoom to the layer (0)" aria-label="Zoom to the layer"><i data-icon="fit"></i></button
+        ><button data-command="zoom-selection" title="Zoom to the selection" aria-label="Zoom to the selection"><i data-icon="expand"></i></button
+        ><button id="find-feature" title="Find a feature (F)" aria-label="Find a feature"><i data-icon="inspect"></i></button
+        ><button data-command="locate" title="Show my location (G)" aria-label="Show my location"><i data-icon="locate"></i></button
+        ><button id="bookmark-menu" title="Bookmarks" aria-label="Bookmarks" aria-haspopup="menu" aria-expanded="false"><i data-icon="bookmark"></i></button>
+      </div>
+      <div class="tool-group" aria-label="Output">
+        <button id="export-map" title="Export a PNG (E)" aria-label="Export map image"><i data-icon="photo"></i></button
+        ><button id="share-map" title="Copy a share link (U)" aria-label="Copy a share link"><i data-icon="link"></i></button
+        ><button data-command="report" title="Printable report (P)" aria-label="Printable report"><i data-icon="print"></i></button
+        ><button id="tilt" aria-label="Tilt the map" aria-pressed="false" title="Tilt the map for 3D columns (V)" hidden><i data-icon="tilt"></i></button>
+      </div>
+      <span class="tool-gap"></span>
+      <div class="tool-group" aria-label="Layout">
+        <button id="layout-menu" title="Panels and layouts" aria-label="Panels and layouts" aria-haspopup="menu" aria-expanded="false"><i data-icon="layout"></i><span>Layout</span><i data-icon="chevron-down"></i></button>
+      </div>
+    </div>
+    <div class="shell-body">
+      <main id="workspace" class="workspace" aria-label="Workspace"></main>
+    </div>
+    <nav id="switcher" class="switcher" aria-label="Panels" hidden></nav>
+    <!-- Each panel's body; the docks (ui/docks.js) move them into panes. -->
+    <div id="panel-store" hidden>
+      <section id="canvas-area" class="panel-body" aria-label="Interactive map">
         <div id="map"></div>
-        <button id="mobile-settings" class="floating iconbtn mobile-only" aria-label="Open map settings">
-          <i data-icon="sliders"></i>
-        </button>
         <div class="map-title">
           <h2 id="map-title">Opening map…</h2>
           <p id="map-subtitle"></p>
@@ -235,20 +93,162 @@
         <div class="map-controls">
           <button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)"><i data-icon="plus"></i></button
           ><button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)"><i data-icon="minus"></i></button
-          ><button id="fit" aria-label="Fit layer to map" title="Fit the layer (0)"><i data-icon="fit"></i></button
-          ><button id="find-feature" aria-label="Find a feature" title="Find a feature (F)"><i data-icon="inspect"></i></button
-          ><button id="export-map" aria-label="Export map image" title="Export a PNG (E)"><i data-icon="photo"></i></button
-          ><button id="share-map" aria-label="Copy a share link" title="Copy a share link (U)"><i data-icon="link"></i></button
-          ><button id="tilt" aria-label="Tilt the map" aria-pressed="false" title="Tilt the map for 3D columns (V)" hidden><i data-icon="tilt"></i></button>
+          ><button id="compass" aria-label="Face north and lay the map flat" title="Face north (drag with the right button to turn)" hidden><i data-icon="up"></i></button>
         </div>
-        <div id="inspect-panel" hidden></div>
         <div id="legend" aria-live="polite"></div>
         <div class="attribution">
           <span id="map-credit"></span><span> / </span>Basemap · Natural Earth
         </div>
       </section>
-      <div id="cmp-split" role="separator" tabindex="0" aria-label="Resize comparison panel" aria-controls="cmp-panel" hidden></div>
-      <aside id="cmp-panel" aria-label="Compare areas" hidden>
+      <section class="panel-body side-section" id="sec-layers">
+        <div id="layer-list"></div>
+        <div class="layer-actions">
+          <button class="small-btn" id="add-layer"><i data-icon="layers"></i>Add layer</button>
+          <button class="small-btn" id="add-data"><i data-icon="plus"></i>Add data</button>
+        </div>
+        <label class="checkbox"><input type="checkbox" id="roads-above" checked />Roads above areas</label>
+      </section>
+      <section class="panel-body side-section" id="sec-style">
+        <label for="measure">Color by</label><select id="measure"></select>
+        <button class="plain-btn" id="count-points" hidden>Count points in each area</button>
+        <button class="plain-btn" id="smooth-rate" hidden>Smooth a rate…</button>
+        <button class="plain-btn" id="access-tool" hidden>Access to facilities…</button>
+        <button class="plain-btn" id="density-tool" hidden>Density surface…</button>
+        <button class="plain-btn" id="flows-tool" hidden>Flows from a table…</button>
+        <label class="checkbox" id="hatch-row" hidden
+          ><input type="checkbox" id="look-hatch" />Hatch unreliable estimates</label
+        >
+        <div class="two-fields" id="classes-row">
+          <div>
+            <label for="classification">Classification</label
+            ><select id="classification">
+              <option value="quantile">Quantile</option>
+              <option value="equal">Equal interval</option>
+              <option value="jenks">Natural breaks (Jenks)</option>
+              <option value="sd">Standard deviation</option>
+              <option value="manual">Manual breaks</option>
+            </select>
+          </div>
+          <div>
+            <label for="class-count">Classes</label
+            ><select id="class-count">
+              <option>3</option>
+              <option>4</option>
+              <option selected>5</option>
+              <option>6</option>
+              <option>7</option>
+              <option>8</option>
+              <option>9</option>
+            </select>
+          </div>
+        </div>
+        <div id="manual-row" hidden>
+          <label for="manual-breaks">Breaks</label
+          ><input id="manual-breaks" type="text" inputmode="decimal" autocomplete="off" placeholder="10, 20, 30" />
+        </div>
+        <div id="palette-row">
+          <label>Color palette</label>
+          <div id="palettes" role="group" aria-label="Color palette"></div>
+        </div>
+        <details class="look" id="look">
+          <summary>Layer look</summary>
+          <div class="look-grid">
+            <label for="look-color" data-look="single">Color</label
+            ><input type="color" id="look-color" data-look="single" />
+            <label for="look-render" data-look="render">Draw as</label
+            ><select id="look-render" data-look="render"></select>
+            <label for="look-hex" data-look="hexbin">Hexagon size</label
+            ><input type="range" id="look-hex" min="0.5" max="50" step="0.5" data-look="hexbin" />
+            <label for="look-extrude" data-look="hexbin">3D columns</label
+            ><input type="checkbox" id="look-extrude" data-look="hexbin" />
+            <label for="look-height" data-look="columns">Column height</label
+            ><input type="range" id="look-height" min="1" max="10" step="1" data-look="columns" />
+            <label for="look-heat" data-look="heatmap">Heat radius</label
+            ><input type="range" id="look-heat" min="5" max="100" step="5" data-look="heatmap" />
+            <label for="look-opacity">Opacity</label
+            ><input type="range" id="look-opacity" min="0.1" max="1" step="0.05" />
+            <label for="look-size" data-look="dots line">Size</label
+            ><input type="range" id="look-size" min="1" max="15" step="1" data-look="dots line" />
+            <label for="look-shape" data-look="dots">Shape</label
+            ><select id="look-shape" data-look="dots">
+              <option value="circle">Circle</option>
+              <option value="square">Square</option>
+              <option value="triangle">Triangle</option>
+              <option value="diamond">Diamond</option>
+            </select>
+            <label for="look-outline" data-look="polygon">Outline</label
+            ><input type="range" id="look-outline" min="0" max="5" step="0.25" data-look="polygon" />
+            <label for="look-outline-color" data-look="polygon">Outline color</label
+            ><input type="color" id="look-outline-color" data-look="polygon" />
+            <label for="look-label">Labels</label><select id="look-label"></select>
+          </div>
+          <button class="plain-btn" id="look-reset">Reset look</button>
+        </details>
+      </section>
+      <section class="panel-body side-section" id="sec-filter">
+        <div class="segmented" id="filter-kind" role="group" aria-label="Filter by"></div>
+        <div id="filter-body"></div>
+        <label class="checkbox"><input type="checkbox" id="filter-hide" />Hide what is outside (instead of dimming)</label>
+        <div id="filter-summary" aria-live="polite"></div>
+        <button class="plain-btn" id="filter-clear" disabled>Clear the filter</button>
+      </section>
+      <section class="panel-body side-section analysis-section" id="sec-analyze">
+        <label for="method">Method</label><select id="method"></select>
+        <div id="method-controls"></div>
+        <label for="rule">Neighbors</label
+        ><select id="rule">
+          <option value="queen">Shared edge or corner (queen)</option>
+          <option value="rook">Shared edge only (rook)</option>
+          <option value="knn">Nearest neighbors (k)</option>
+          <option value="band">Within a distance</option>
+          <option value="idw">Inverse distance</option>
+        </select>
+        <div class="two-fields" id="weights-params" hidden>
+          <div id="k-field">
+            <label for="k">Neighbors (k)</label><input id="k" type="number" min="1" max="30" step="1" value="6" />
+          </div>
+          <div id="band-field">
+            <label for="band">Distance (mi)</label><input id="band" type="number" min="0.1" max="200" step="0.1" placeholder="Auto" />
+          </div>
+          <div id="power-field">
+            <label for="power">Decay</label
+            ><select id="power">
+              <option value="1">1 / distance</option>
+              <option value="2">1 / distance²</option>
+            </select>
+          </div>
+        </div>
+        <label class="checkbox" id="symmetric-field" hidden><input type="checkbox" id="symmetric" />Make symmetric (keep a pair if either names the other)</label>
+        <label class="checkbox" id="land-field" hidden><input type="checkbox" id="land" />Not across water (neighbors must also meet on land)</label>
+        <p class="subtle" id="weights-note" aria-live="polite"></p>
+        <label class="checkbox" id="links-field"><input type="checkbox" id="show-links" />Show the links on the map</label>
+        <p class="subtle" id="links-note" aria-live="polite" hidden></p>
+        <label for="study">Study area</label><select id="study"></select>
+        <details id="inference">
+          <summary>Test settings</summary>
+          <div class="two-fields">
+            <div>
+              <label for="permutations">Permutations</label
+              ><select id="permutations">
+                <option>99</option>
+                <option selected>999</option>
+                <option>9999</option>
+              </select>
+            </div>
+            <div>
+              <label for="seed">Random seed</label
+              ><input id="seed" type="number" min="1" max="2147483647" value="12345" />
+            </div>
+          </div>
+          <label class="checkbox"><input type="checkbox" id="fdr" />Adjust for multiple tests (FDR)</label>
+          <label class="checkbox" title="Large permutation tests run on the graphics card where the browser has WebGPU; the p-values are the same either way."
+            ><input type="checkbox" id="use-gpu" checked />Use the GPU for large tests</label
+          >
+        </details>
+        <button class="primary full" id="analyze"><i data-icon="cluster"></i>Run</button>
+      </section>
+      <div id="inspect-panel" class="panel-body" aria-live="polite"></div>
+      <aside id="cmp-panel" class="panel-body" aria-label="Compare areas">
         <header>
           <h1>Compare areas</h1>
           <button id="cmp-export" class="small-btn"><i data-icon="download"></i>CSV</button>
@@ -314,17 +314,18 @@
           </details>
         </div>
       </aside>
-    </main>
-    <main id="work-view" hidden>
-      <aside class="workside">
-        <div class="side-heading">
-          <h1 id="workside-title">Data library</h1>
+      <div id="data-panel" class="panel-body">
+        <div class="workside">
+          <button id="import-data" class="primary full"><i data-icon="upload"></i>Import files</button>
+          <div id="table-list"></div>
         </div>
-        <button id="import-data" class="primary full"><i data-icon="upload"></i>Import files</button>
-        <div id="table-list"></div>
-      </aside>
-      <section id="work-content"></section>
-    </main>
+        <section id="work-content"></section>
+      </div>
+      <section id="sql-content" class="panel-body"></section>
+      <div id="log-panel" class="panel-body">
+        <ol id="log-list" aria-live="polite"></ol>
+      </div>
+    </div>
     <footer class="statusbar">
       <div class="status-main">
         <span class="status-dot"></span><span class="status-label" id="sb-state">BOOT</span
@@ -334,10 +335,18 @@
         <button class="readout" id="sb-coords" title="Cursor position. Click to switch decimal degrees and degrees-minutes-seconds.">
           <b>POS</b><span>—</span>
         </button>
-        <span class="readout" id="sb-zoom" title="Map zoom"><b>Z</b><span>—</span></span>
+        <label class="readout" id="sb-scale" title="Map scale. Type one (1:24000, 24k) and press Enter to zoom to it."
+          ><b>1:</b><input id="sb-scale-input" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="Map scale, 1 to" value="—"
+        /></label>
+        <span class="readout" id="sb-zoom" title="Map zoom (and rotation, when turned)"><b>Z</b><span>—</span></span>
+        <span class="readout" id="sb-crs" title="The map is drawn in Web Mercator (EPSG:3857). Distances and areas are measured in the region's own projection."
+          ><b>CRS</b><span>EPSG:3857</span></span
+        >
         <span class="readout" id="sb-time" title="Last query or analysis"><b>Δ</b><span>—</span></span>
         <span class="readout" id="sb-db" title="DuckDB, the SQL engine, loads on first use"><b>DB</b><span>idle</span></span>
         <span class="readout" id="sb-net" title="Network and offline cache"><b>NET</b><span>—</span></span>
+        <button class="readout" id="sb-save" title="Save the project (⌘S)"><b>SAVE</b><span>not saved</span></button>
+        <button class="readout" id="sb-log" title="Messages: open the Log panel"><b>LOG</b><span>0</span></button>
       </div>
       <span id="foot-context"></span>
       <button id="sb-palette" title="Command palette">⌘K</button>

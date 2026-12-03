@@ -334,13 +334,14 @@ export function createInspector(app) {
 
   function render() {
     const { state } = app;
-    if (state.view === "compare") return;
+    if (state.view === "compare")
+      return fill(pane, h("p", { class: "panel-empty", text: "Compare areas is open: click areas on the map to pick them there." }));
     const adjacent = applyNeighbors();
     if (!state.inspector || (!state.selected && !state.result)) {
-      pane.hidden = true;
-      return;
+      pane.dataset.empty = "";
+      return fill(pane, h("p", { class: "panel-empty", text: "Click a feature on the map to see its values. Analysis results show here too." }));
     }
-    pane.hidden = false;
+    delete pane.dataset.empty;
     const feature = app.values.get(state.selected);
     fill(
       pane,

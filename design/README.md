@@ -1,8 +1,10 @@
 # rumb design
 
-rumb should feel like a survival tool: a field terminal you could trust in bad
-light, with a cyberdeck's density. Every number is legible, every tool is a key
-away, and decoration never competes with the data.
+rumb should feel like a real desktop GIS: a workstation where data goes in,
+gets analysed and comes out as a map, with every tool where a QGIS user would
+look for it. Every number is legible, every tool is a menu or a key away, and
+decoration never competes with the data. The terminal themes keep the
+survival-tool look for those who want it.
 
 ## Principles
 
@@ -10,16 +12,25 @@ away, and decoration never competes with the data.
   means the same thing everywhere. Only the neutrals ("not significant",
   "unavailable") follow the theme, so clusters stand out on dark maps.
 - **Themes do a job.**
-  - Field Terminal is the default.
+  - Workstation is the default and is for work: neutral greys, one blue
+    accent, an orange selection, the system's sans-serif, no ornament. It
+    follows the system's light or dark.
+  - Field Terminal is the original housing: amber and phosphor on black.
   - Night (dim red) keeps night vision.
   - Daylight is high contrast for sun.
   - Tactical HUD, Rugged Field Kit and Starship (from Plank) are the same
     instrument in other housings.
+- **Find tools where a GIS keeps them.**
+  - A menu bar (Project, View, Layer, Select, Vector, Analysis, Help; Edit,
+    Raster and Web appear as they get tools), a toolbar of map tools, and
+    docked panels you can move, split and fold.
+  - The status bar has fixed-width slots so it never jitters.
 - **Readouts are mono.** Numbers use JetBrains Mono with tabular figures;
   labels are small caps with letter spacing.
 - **Keyboard first.**
   - Ctrl/⌘ K finds any command, layer, measure, theme or place.
-  - Single keys reach each tool, and the rail and section titles show them.
+  - Single keys reach each tool, and menus and tooltips show them. F10
+    reaches the menu bar.
   - The status bar always says what the app is doing.
 - **Near-zero motion in the shell.** Fades of about 120 ms and a pulsing
   status dot. Two optional extras, both off with the system's reduce-motion
@@ -45,6 +56,8 @@ explains how to add a theme.
 
 | Theme | Background | Accents | Type |
 | --- | --- | --- | --- |
+| Workstation · Light | white `#ffffff`, bars `#f3f4f6` | blue `#1a66c9`, selection orange `#e8590c` | system sans-serif |
+| Workstation · Dark | `#25282c`, bars `#1e2124` | blue `#4c9aff`, selection orange `#ff922b` | system sans-serif |
 | Field Terminal | `#050505` | amber `#ffb000`, phosphor `#33ff99` | JetBrains Mono |
 | Terminal · Night | `#030000` | dim red `#c8342a`; the map is filtered red | JetBrains Mono |
 | Terminal · Daylight | paper `#f7f3e8` | dark amber `#a34f00`, green `#00703c` | JetBrains Mono |

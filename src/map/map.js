@@ -37,7 +37,7 @@ const collection = (features) => ({ type: "FeatureCollection", features });
  *     setCompare, select, visibleIds, camera, graticule, retheme }
  * `layer` in onSelect is a rumb layer id, or "cmp" while Compare is showing.
  */
-export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) {
+export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPointer = () => {} }) {
   workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
   maplibregl.setWorkerUrl(workerUrl);
   const map = new maplibregl.Map({
@@ -180,8 +180,12 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
   };
   // A tool (measuring, drawing, placing) can take the map's clicks and moves.
   let captured = null;
+  // The map tool: "identify" (a click opens a feature), "select" (clicks add
+  // to the selection, a drag draws a box) or "pan" (clicks pick nothing).
+  let mode = "identify";
   map.on("click", (e) => {
     if (captured) return captured.click?.(e.lngLat.toArray(), e);
+    if (mode === "pan") return;
     // Every layer hit at the point, top first, one feature per layer; deck's
     // looks draw above the areas and below MapLibre's points.
     const seen = new Set();
@@ -203,7 +207,60 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       found.push({ layer, id: pickedId(f) });
     }
     if (found.length)
-      onSelect({ ...found[0], hits: found, lngLat: e.lngLat, additive: e.originalEvent?.shiftKey || false });
+      onSelect({ ...found[0], hits: found, lngLat: e.lngLat, additive: e.originalEvent?.shiftKey || mode === "select" });
+  });
+
+  // The select tool's box: a drag on the map selects the features it covers.
+  const container = map.getCanvasContainer();
+  let box = null;
+  const local = (e) => {
+    const r = container.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  container.addEventListener("pointerdown", (e) => {
+    if (mode !== "select" || captured || e.button > 0) return;
+    box = { from: local(e), to: null, el: null, pointer: e.pointerId, additive: e.shiftKey };
+  });
+  addEventListener("pointermove", (e) => {
+    if (!box || e.pointerId !== box.pointer) return;
+    const [x, y] = local(e);
+    if (!box.el && Math.hypot(x - box.from[0], y - box.from[1]) < 5) return;
+    box.el ||= container.appendChild(Object.assign(document.createElement("div"), { className: "select-box" }));
+    box.to = [x, y];
+    Object.assign(box.el.style, {
+      left: Math.min(x, box.from[0]) + "px",
+      top: Math.min(y, box.from[1]) + "px",
+      width: Math.abs(x - box.from[0]) + "px",
+      height: Math.abs(y - box.from[1]) + "px",
+    });
+  });
+  addEventListener("pointerup", (e) => {
+    if (!box || e.pointerId !== box.pointer) return;
+    const done = box;
+    box = null;
+    if (!done.el) return;
+    done.el.remove();
+    const { from, to } = done;
+    const ids = interactiveLayers().filter((id) => map.getLayer(id));
+    const features = ids.length
+      ? map.queryRenderedFeatures(
+          [
+            [Math.min(from[0], to[0]), Math.min(from[1], to[1])],
+            [Math.max(from[0], to[0]), Math.max(from[1], to[1])],
+          ],
+          { layers: ids },
+        )
+      : [];
+    const seen = new Set(),
+      hits = [];
+    for (const f of features) {
+      const layer = pickable.get(f.layer.id),
+        id = pickedId(f);
+      if (seen.has(layer + "\u0000" + id)) continue;
+      seen.add(layer + "\u0000" + id);
+      hits.push({ layer, id });
+    }
+    onBox({ hits, additive: done.additive });
   });
   map.on("mousemove", (e) => {
     if (captured) {
@@ -211,7 +268,8 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       onPointer(e.lngLat);
       return;
     }
-    map.getCanvas().style.cursor = hits(e.point).length || deckHit(e.point) ? "pointer" : "";
+    map.getCanvas().style.cursor =
+      mode === "pan" ? "" : hits(e.point).length || deckHit(e.point) ? "pointer" : mode === "select" ? "crosshair" : "";
     onPointer(e.lngLat);
   });
   map.getCanvasContainer().addEventListener("mouseleave", () => onPointer(null));
@@ -238,6 +296,17 @@ export function initMap({ region, regionPath, onSelect, onPointer = () => {} }) 
       map.getCanvas().style.cursor = handlers ? "crosshair" : "";
       if (handlers) map.doubleClickZoom.disable();
       else map.doubleClickZoom.enable();
+    },
+    /** Sets the map tool: "identify", "select" or "pan". */
+    setMode(next) {
+      mode = next;
+      box?.el?.remove();
+      box = null;
+      for (const handler of [map.dragPan, map.boxZoom]) next === "select" ? handler.disable() : handler.enable();
+      map.getCanvas().style.cursor = next === "select" ? "crosshair" : "";
+    },
+    get mode() {
+      return mode;
     },
     /** Draws the spatial filter's outline: GeoJSON features. */
     setFilterShape(features) {

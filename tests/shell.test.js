@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMMANDS, bindCommands } from "../src/core/commands.js";
+import { COMMANDS, MENUS, bindCommands } from "../src/core/commands.js";
 import { KEY_OF, SHORTCUTS, isTyping, keyHint, shortcutFor } from "../src/core/keys.js";
-import { THEMES, formatPosition, nextTheme, normalizeSettings } from "../src/core/settings.js";
+import { formatPosition, nextTheme, normalizeSettings, resolveTheme, THEMES } from "../src/core/settings.js";
 import { bootWanted, moveDuration, readoutsAnimate } from "../src/ui/motion.js";
 import { fuzzyScore, rankItems } from "../src/ui/palette.js";
 
@@ -21,11 +21,30 @@ test("every shortcut runs a known command, and no key does two things", () => {
   assert.equal(keyHint("export"), "E");
 });
 
+test("the menu bar names known commands, and reaches nearly all of them", () => {
+  const menuIds = new Set(MENUS.map((m) => m.id));
+  assert.equal(menuIds.size, MENUS.length, "duplicate menu ids");
+  const inMenus = new Set();
+  for (const m of MENUS) {
+    const own = m.items.filter((i) => i !== "-");
+    assert.equal(new Set(own).size, own.length, "an item twice in " + m.id);
+    for (const item of own) {
+      if (item.startsWith("@")) assert.ok(["@panels", "@layouts", "@bookmarks"].includes(item), item);
+      else assert.ok(ids.has(item), m.id + ": " + item);
+      inMenus.add(item);
+    }
+  }
+  // Commands reached another way: the menu bar itself, view switches the panels cover, focus steps.
+  const elsewhere = new Set(["menubar", "view-map", "view-data", "view-sql", "layout-workstation", "layout-compare", "layout-data", "layout-minimal", "bookmark-add", "bookmarks"]);
+  for (const c of COMMANDS) if (!elsewhere.has(c.id)) assert.ok(inMenus.has(c.id), "no menu has " + c.id);
+});
+
 test("key presses map to commands except while typing", () => {
   const press = (key, extra = {}) => shortcutFor({ key, target: { tagName: "DIV" }, ...extra });
   assert.equal(press("e"), "export");
   assert.equal(press("E"), "export");
-  assert.equal(press("2"), "view-compare");
+  assert.equal(press("2"), "layout-compare");
+  assert.equal(press("F10"), "menubar");
   assert.equal(press("?"), "help");
   assert.equal(press("k", { metaKey: true }), "palette");
   assert.equal(press("s", { ctrlKey: true }), "save");
@@ -48,7 +67,7 @@ test("commands dispatch to bound handlers", () => {
 
 test("settings are normalized and themes cycle", () => {
   assert.deepEqual(normalizeSettings(null), {
-    theme: "terminal",
+    theme: "workstation",
     size: "medium",
     decor: true,
     scanlines: false,
@@ -72,8 +91,12 @@ test("settings are normalized and themes cycle", () => {
   );
   assert.equal(normalizeSettings({ boot: "sometimes" }).boot, "first");
   assert.equal(normalizeSettings({ gpu: "yes" }).gpu, "auto");
-  assert.equal(nextTheme("terminal"), THEMES[1].id);
-  assert.equal(nextTheme(THEMES.at(-1).id), "terminal");
+  assert.equal(nextTheme("workstation"), THEMES[1].id);
+  assert.equal(nextTheme(THEMES.at(-1).id), "workstation");
+  assert.equal(normalizeSettings({ theme: "terminal" }).theme, "terminal");
+  assert.equal(resolveTheme("workstation", true), "workstation-dark");
+  assert.equal(resolveTheme("workstation", false), "workstation-light");
+  assert.equal(resolveTheme("hud", true), "hud");
   assert.equal(new Set(THEMES.map((t) => t.id)).size, THEMES.length);
 });
 

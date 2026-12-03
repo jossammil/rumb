@@ -10,7 +10,6 @@ import { renderLegend } from "../map/legend.js";
 import { compareAreas, comparisonCSV } from "../stats/compare-score.js";
 import { $, h, options, s, saveBlob } from "../ui/dom.js";
 import { readout } from "../ui/readouts.js";
-import { setupSplitter } from "../ui/splitter.js";
 
 const QUADRANTS = {
   HH: "High / high",
@@ -66,7 +65,6 @@ export function createCompare(app) {
     $("cmp-export").disabled = true;
     $("cmp-count").textContent = "Preparing comparison…";
     $("legend").replaceChildren();
-    $("inspect-panel").hidden = true;
     const compareInfo = app.ref.compare;
     app.setTitles({
       title: active.name,
@@ -450,7 +448,6 @@ export function createCompare(app) {
       new Blob([comparisonCSV(result, config.selected)], { type: "text/csv;charset=utf-8" }),
       "area-comparison.csv",
     );
-  setupSplitter($("cmp-split"), $("map-view"), () => app.atlas.map.resize());
 
   return {
     open,

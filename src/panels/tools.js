@@ -33,6 +33,7 @@ export function createTools(app) {
     if (tool === "pick") app.atlas.capture(null);
     tool = null;
     card.hidden = true;
+    app.onTool?.();
   }
 
   /** Waits for one click on the map and hands its [lon, lat] to onPick. */
@@ -89,6 +90,7 @@ export function createTools(app) {
   function measure() {
     if (tool === "measure" && sketch.active) return stop();
     tool = "measure";
+    app.onTool?.();
     sketch.start({
       closed: true,
       onChange: (points, hover) => renderMeasure(hover ? [...points, hover] : points, false),

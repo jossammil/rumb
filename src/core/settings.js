@@ -4,6 +4,27 @@
 /** Themes, in the order T cycles through them. `swatch` previews them in Appearance. */
 export const THEMES = [
   {
+    id: "workstation",
+    name: "Workstation",
+    note: "Light or dark, following your system",
+    swatch: ["#ffffff", "#1a66c9", "#24272b", "#e8590c"],
+    themeColor: "#f3f4f6",
+  },
+  {
+    id: "workstation-light",
+    name: "Workstation · Light",
+    note: "Plain and quiet, for long work",
+    swatch: ["#ffffff", "#f3f4f6", "#1a66c9", "#e8590c"],
+    themeColor: "#f3f4f6",
+  },
+  {
+    id: "workstation-dark",
+    name: "Workstation · Dark",
+    note: "The same, dimmed",
+    swatch: ["#1e2124", "#24272b", "#4c9aff", "#ff922b"],
+    themeColor: "#1e2124",
+  },
+  {
     id: "terminal",
     name: "Field Terminal",
     note: "Amber and phosphor on black",
@@ -63,7 +84,8 @@ export const BOOT_CHOICES = [
 export function normalizeSettings(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   return {
-    theme: THEMES.some((t) => t.id === s.theme) ? s.theme : "terminal",
+    // New visitors start in Workstation; a theme someone chose stays theirs.
+    theme: THEMES.some((t) => t.id === s.theme) ? s.theme : "workstation",
     size: SIZES.some(([id]) => id === s.size) ? s.size : "medium",
     decor: s.decor !== false,
     scanlines: s.scanlines === true,
@@ -75,6 +97,9 @@ export function normalizeSettings(raw) {
     gpu: s.gpu === "off" || s.gpu === "always" ? s.gpu : "auto",
   };
 }
+
+/** The theme the page draws: Workstation follows the system's light or dark. */
+export const resolveTheme = (id, dark) => (id === "workstation" ? (dark ? "workstation-dark" : "workstation-light") : id);
 
 /** The theme after `id`, wrapping around. */
 export const nextTheme = (id) =>

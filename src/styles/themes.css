@@ -4,7 +4,7 @@
 /* Field Terminal (and its Night and Daylight variants): corner ticks on the
    floating cards, a caret before section titles, optional scanlines. */
 :root:not([data-decor="off"]):is([data-theme="terminal"], [data-theme="terminal-night"], [data-theme="terminal-day"], :not([data-theme]))
-  :is(.map-title, #legend, #inspect-panel, .tool-card) {
+  :is(.map-title, #legend, .tool-card) {
   background-image:
     linear-gradient(var(--accent), var(--accent)),
     linear-gradient(var(--accent), var(--accent)),
@@ -47,7 +47,7 @@
 }
 
 /* Tactical HUD: bracketed cards, a hairline grid behind the map and panels. */
-:root[data-theme="hud"]:not([data-decor="off"]) :is(.map-title, #legend, #inspect-panel, .tool-card, .map-controls) {
+:root[data-theme="hud"]:not([data-decor="off"]) :is(.map-title, #legend, .tool-card, .map-controls) {
   border-color: transparent;
   background-color: var(--panel);
   background-image:
@@ -80,14 +80,14 @@
   background-repeat: no-repeat;
   box-shadow: inset 0 0 0 1px var(--line);
 }
-:root[data-theme="hud"]:not([data-decor="off"]) :is(.sidebar, .workside, #cmp-panel, #work-content) {
+:root[data-theme="hud"]:not([data-decor="off"]) :is(.pane-body) {
   background-image:
     linear-gradient(var(--line) 1px, transparent 1px),
     linear-gradient(90deg, var(--line) 1px, transparent 1px);
   background-size: 24px 24px;
   background-position: -1px -1px;
 }
-:root[data-theme="hud"] .appbar nav button.active {
+:root[data-theme="hud"] .menubar-item[aria-expanded="true"] {
   box-shadow: inset 0 -2px 0 var(--accent-2);
   color: var(--accent);
 }
@@ -112,7 +112,7 @@
   letter-spacing: 0.04em;
   font-weight: 400;
 }
-:root[data-theme="fieldkit"] :is(.map-title, #legend, #inspect-panel, .tool-card, .map-controls, .layer, .secondary, .small-btn) {
+:root[data-theme="fieldkit"] :is(.map-title, #legend, .tool-card, .map-controls, .layer, .secondary, .small-btn) {
   border-width: 2px;
 }
 :root[data-theme="fieldkit"]:not([data-decor="off"]) .side-section > h2 {
@@ -146,23 +146,18 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
-:root[data-theme="starship"] .appbar nav button,
-:root[data-theme="starship"] .project-actions button {
+:root[data-theme="starship"] .menubar-item,
+:root[data-theme="starship"] .toolbar button {
   border-radius: 999px;
   align-self: center;
 }
-:root[data-theme="starship"]:not([data-decor="off"]) .appbar nav button {
+:root[data-theme="starship"]:not([data-decor="off"]) .menubar-item {
   background: var(--ss-lilac);
   color: #000;
 }
-:root[data-theme="starship"]:not([data-decor="off"]) .appbar nav button.active {
+:root[data-theme="starship"]:not([data-decor="off"]) .menubar-item[aria-expanded="true"] {
   background: var(--ss-orange);
   box-shadow: none;
-}
-:root[data-theme="starship"]:not([data-decor="off"]) .appbar nav button kbd {
-  background: transparent;
-  color: #000;
-  border-color: rgb(0 0 0 / 0.4);
 }
 :root[data-theme="starship"]:not([data-decor="off"]) .side-section > h2 {
   color: #000;
@@ -186,9 +181,6 @@
   border-top: 0;
   border-left: 18px solid var(--ss-lilac);
   border-top-left-radius: 26px;
-}
-:root[data-theme="starship"] .rail button {
-  border-radius: 999px;
 }
 :root[data-theme="starship"] .map-title {
   border-left: 18px solid var(--ss-orange);

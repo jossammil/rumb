@@ -1,12 +1,15 @@
 // Appearance: applies the saved settings to <html> (data-theme, data-size,
 // data-decor, data-scanlines) and runs the Appearance dialog. The CSS in
 // styles/tokens.css and styles/themes.css does the rest.
-import { BOOT_CHOICES, normalizeSettings, nextTheme, SIZES, THEMES } from "../core/settings.js";
+import { BOOT_CHOICES, normalizeSettings, nextTheme, resolveTheme, SIZES, THEMES } from "../core/settings.js";
 import { load, save } from "../core/storage.js";
 import { $, h } from "./dom.js";
 import { reducedMotion } from "./motion.js";
 
 let settings = normalizeSettings(load("settings"));
+// Workstation follows the system's light or dark, live.
+const darkScheme = matchMedia("(prefers-color-scheme: dark)");
+darkScheme.addEventListener("change", () => settings.theme === "workstation" && applySettings());
 const listeners = new Set();
 
 export const getSettings = () => settings;
@@ -17,13 +20,13 @@ export const onSettings = (fn) => listeners.add(fn);
 export function applySettings(next = settings) {
   settings = normalizeSettings(next);
   const root = document.documentElement;
-  root.dataset.theme = settings.theme;
+  root.dataset.theme = resolveTheme(settings.theme, darkScheme.matches);
   root.dataset.size = settings.size;
   if (settings.decor) delete root.dataset.decor;
   else root.dataset.decor = "off";
   if (settings.scanlines) root.dataset.scanlines = "on";
   else delete root.dataset.scanlines;
-  const theme = THEMES.find((t) => t.id === settings.theme);
+  const theme = THEMES.find((t) => t.id === root.dataset.theme);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme.themeColor);
   save("settings", settings);
   for (const fn of listeners) fn(settings);

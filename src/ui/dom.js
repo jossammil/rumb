@@ -88,6 +88,8 @@ export function toast(message, { error = false, ms, action, label = "Undo" } = {
       }),
     );
   el.hidden = false;
+  // Every message also goes to the Log panel (panels/log.js).
+  dispatchEvent(new CustomEvent("rumb:message", { detail: { text: el.firstChild?.textContent ?? String(message), error } }));
   toastTimer = setTimeout(() => (el.hidden = true), ms ?? (action ? 12000 : error ? 11000 : 5200));
 }
 

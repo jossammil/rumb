@@ -4,10 +4,11 @@
 /** [command id, keys as shown, what it does] */
 export const SHORTCUTS = [
   ["palette", "Ctrl/⌘ K  or  :", "Command palette: run any command, switch layers, find places"],
-  ["view-map", "1", "Map"],
-  ["view-compare", "2", "Compare areas"],
-  ["view-data", "3", "Data library"],
-  ["view-sql", "4", "SQL editor"],
+  ["layout-workstation", "1", "Workstation layout"],
+  ["layout-compare", "2", "Compare layout"],
+  ["layout-data", "3", "Data layout"],
+  ["layout-minimal", "4", "Map only"],
+  ["menubar", "F10", "Menu bar (arrow keys move through it)"],
   ["layers", "L", "Layers"],
   ["add-layer", "N", "Add a layer from the library"],
   ["layer-down", "J", "Focus the layer below"],
@@ -43,10 +44,10 @@ export const SHORTCUTS = [
 /** Single keys, active while focus is not in a text box. */
 export const KEY_OF = {
   ":": "palette",
-  1: "view-map",
-  2: "view-compare",
-  3: "view-data",
-  4: "view-sql",
+  1: "layout-workstation",
+  2: "layout-compare",
+  3: "layout-data",
+  4: "layout-minimal",
   l: "layers",
   n: "add-layer",
   j: "layer-down",
@@ -103,6 +104,8 @@ export function shortcutFor(e) {
     if (key.toLowerCase() === "s") return "save";
     return null;
   }
+  // F10 reaches the menu bar from anywhere, a text box included.
+  if (key === "F10") return e.shiftKey ? null : "menubar";
   if (isTyping(e.target)) return null;
   return KEY_OF[key] || KEY_OF[key.toLowerCase()] || null;
 }

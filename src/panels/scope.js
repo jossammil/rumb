@@ -1,4 +1,4 @@
-// Marks the side sections a view-only layer (core/scope.js) turns off: the
+// Marks the panels a view-only layer (core/scope.js) turns off: the
 // filter and the spatial analysis are made inert, under a note that says why
 // and offers the counties, or the state at the map's center.
 import { stateOf } from "../core/regions.js";
@@ -15,9 +15,9 @@ export function renderScope(app) {
     if (!section) continue;
     section.classList.toggle("view-only", viewOnly);
     section.querySelector(".scope-note")?.remove();
-    for (const child of section.children) if (child.tagName !== "H2") child.inert = viewOnly;
+    for (const child of section.children) child.inert = viewOnly;
     if (!viewOnly) continue;
-    section.querySelector("h2").after(
+    section.prepend(
       h(
         "div",
         { class: "scope-note", "data-scope": id },
