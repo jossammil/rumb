@@ -6,7 +6,10 @@
 // is closed comes back in its home dock (left, right or bottom), which is
 // made again if it is gone. Pure: unit-tested in tests/layout.test.js.
 
-/** Every panel: its tab label, icon, home dock and the command key that shows it. */
+/**
+ * Every panel: its tab label, icon, home dock and the command key that
+ * shows it. A panel at home in the centre opens beside the map.
+ */
 export const PANELS = {
   map: { label: "Map", icon: "map", home: "center" },
   layers: { label: "Layers", icon: "layers", home: "left", key: "L" },
@@ -21,6 +24,8 @@ export const PANELS = {
   table: { label: "Table", icon: "table", home: "bottom" },
   sql: { label: "SQL", icon: "code", home: "bottom" },
   log: { label: "Log", icon: "list", home: "bottom" },
+  // Optional panels show only when asked for, never in a saved layout on their own.
+  print: { label: "Print layout", icon: "page", home: "center", optional: true },
 };
 export const PANEL_IDS = Object.keys(PANELS);
 /** The map is always in the layout. */
@@ -63,6 +68,10 @@ export const PRESETS = {
     tree: () => split("s1", "row", 0.26, left("data"), split("s2", "row", 0.76, split("s3", "col", 0.45, pane("center", ["map"]), bottom("sql", false)), right(TOOLS))),
   },
   minimal: { label: "Map only", tree: () => pane("center", ["map"]) },
+  print: {
+    label: "Print layout",
+    tree: () => split("s1", "row", 0.18, left(), split("s2", "row", 0.36, pane("center", ["map"]), pane("print", ["print"]))),
+  },
 };
 export const DEFAULT_PRESET = "workstation";
 
@@ -181,6 +190,10 @@ export function homePane(tree, home) {
 export function restorePanel(tree, panel) {
   if (!PANELS[panel] || paneOf(tree, panel)) return tree;
   const home = PANELS[panel].home;
+  const center = home === "center" && paneOf(tree, "map");
+  if (center) {
+    return replace(tree, center, split(nextId(tree, "s"), "row", 0.4, center, pane(nextId(tree, "p"), [panel])));
+  }
   const host = homePane(tree, home);
   if (host) {
     const order = HOME_ORDER(home);
@@ -290,13 +303,13 @@ export function preset(name) {
 
 /**
  * A stored layout ({ tree, known }) made valid. Panels added to rumb since
- * it was saved (not in `known`) join their home docks; panels the user
- * closed stay closed.
+ * it was saved (not in `known`) join their home docks, optional ones apart;
+ * panels the user closed stay closed.
  */
 export function normalizeLayout(raw) {
   const stored = raw && typeof raw === "object" ? raw : {};
   if (!stored.tree) return { tree: preset(DEFAULT_PRESET), known: [...PANEL_IDS] };
   const known = Array.isArray(stored.known) ? stored.known.filter((id) => PANELS[id]) : [];
-  const added = PANEL_IDS.filter((id) => !known.includes(id));
+  const added = PANEL_IDS.filter((id) => !known.includes(id) && !PANELS[id].optional);
   return { tree: normalizeTree(stored.tree, { add: [...CORE, ...added] }), known: [...PANEL_IDS] };
 }

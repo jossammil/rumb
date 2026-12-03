@@ -32,7 +32,7 @@ export const UNITS = {
 };
 
 const clamp = (v, lo, hi, fallback) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.min(hi, Math.max(lo, +v)) : fallback);
-const round = (v, step = 0.1) => Math.round(v / step) * step;
+const round = (v, step = 0.1) => +(Math.round(v / step) * step).toFixed(6);
 
 /** The page's width and height in mm, turned for its orientation (a custom page as typed). */
 export function pageSize(page) {
@@ -235,7 +235,13 @@ export function addItem(layout, type, props = {}) {
   const iw = Math.min(t.w, w - 20),
     ih = Math.min(t.h, h - 20);
   const id = SINGLE_TYPES.includes(type) ? type : nextId(type + "-", layout.items.map((i) => i.id));
-  const item = makeItem(type, { id, x: (w - iw) / 2, y: (h - ih) / 2, w: iw, h: ih }, props);
+  // A locator map goes in the map frame's lower-right corner; anything else in the page's middle.
+  const map = layout.items.find((i) => i.type === "map");
+  const at =
+    type === "inset" && map && map.w > iw + 6 && map.h > ih + 6
+      ? { x: round(map.x + map.w - iw - 3), y: round(map.y + map.h - ih - 3) }
+      : { x: round((w - iw) / 2), y: round((h - ih) / 2) };
+  const item = makeItem(type, { id, ...at, w: iw, h: ih }, props);
   return { ...layout, items: [...layout.items, item] };
 }
 

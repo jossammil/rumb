@@ -35,7 +35,7 @@ test("the menu bar names known commands, and reaches nearly all of them", () => 
     }
   }
   // Commands reached another way: the menu bar itself, view switches the panels cover, focus steps.
-  const elsewhere = new Set(["menubar", "view-map", "view-data", "view-sql", "layout-workstation", "layout-compare", "layout-data", "layout-minimal", "bookmark-add", "bookmarks"]);
+  const elsewhere = new Set(["menubar", "view-map", "view-data", "view-sql", "layout-workstation", "layout-compare", "layout-data", "layout-minimal", "layout-print", "bookmark-add", "bookmarks"]);
   for (const c of COMMANDS) if (!elsewhere.has(c.id)) assert.ok(inMenus.has(c.id), "no menu has " + c.id);
 });
 

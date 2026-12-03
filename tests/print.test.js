@@ -89,7 +89,12 @@ test("layouts are named, copied and changed without touching the original", () =
   assert.equal(addItem(a, "map"), null);
   const withText = addItem(addItem(a, "text"), "text");
   assert.deepEqual(withText.items.filter((i) => i.type === "text").map((i) => i.id), ["text-1", "text-2"]);
-  assert.equal(addItem(a, "inset").items.at(-1).id, "inset");
+  const inset = addItem(a, "inset").items.at(-1),
+    frame = a.items.find((i) => i.type === "map");
+  assert.equal(inset.id, "inset");
+  // The locator map starts in the map frame's lower-right corner.
+  near(inset.x + inset.w, frame.x + frame.w - 3, 1e-6);
+  near(inset.y + inset.h, frame.y + frame.h - 3, 1e-6);
 
   // Drawing order.
   const ids = (l) => l.items.map((i) => i.id);

@@ -632,13 +632,15 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
      * map colors when given (print on paper), and without the selection,
      * sketches, the location dot or an edit session's handles.
      */
-    printStyle(colors = null) {
+    printStyle(colors = null, { backdrop = false } = {}) {
       const style = map.getStyle();
       const themed = colors ? themedPaint(colors) : {};
       const specs = new Map();
       if (colors) for (const [id, l] of layers) for (const s of layerSpecs(id, l.kind, colors, l.style, l.tiled)) specs.set(s.id, s.spec);
       style.layers = style.layers
         .filter((layer) => !/^(sel-|sketch-|locate-|td-)/.test(layer.id))
+        // A locator map keeps the backdrop only: no layers, analysis, comparison or filter.
+        .filter((layer) => !backdrop || !/^(lyr-|analysis$|cmp$|filter$)/.test(layer.source || ""))
         .map((layer) => {
           const spec = specs.get(layer.id);
           if (spec) return { ...layer, paint: { ...spec.paint }, layout: { ...spec.layout, visibility: layer.layout?.visibility ?? "visible" } };

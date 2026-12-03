@@ -48,6 +48,7 @@ export const COMMANDS = [
   { id: "layout-compare", label: "Compare layout", group: "View" },
   { id: "layout-data", label: "Data layout", group: "View" },
   { id: "layout-minimal", label: "Map only", group: "View" },
+  { id: "layout-print", label: "Print layout", group: "View" },
   { id: "bookmark-add", label: "Bookmark this view", group: "View" },
   { id: "bookmarks", label: "Bookmarks…", group: "View" },
   { id: "tool-pan", label: "Pan tool: drag the map, clicks pick nothing", short: "Pan", group: "Tools" },
@@ -120,7 +121,8 @@ export const COMMANDS = [
   { id: "export", label: "Export the map as PNG", group: "File" },
   { id: "share", label: "Copy a share link", group: "File" },
   { id: "export-data", label: "Export layer data (CSV, GeoJSON, GeoParquet)…", group: "File" },
-  { id: "report", label: "Printable report (PDF)…", group: "File" },
+  { id: "print-layout", label: "Print layout: templates you adjust, saved as PDF or PNG…", short: "Print layout…", group: "File" },
+  { id: "report", label: "Quick report: a printable page of the map and its analysis…", short: "Quick report…", group: "File" },
   { id: "offline", label: "Download for offline use", group: "File" },
   { id: "theme-next", label: "Next theme", group: "Appearance" },
   { id: "appearance", label: "Appearance…", group: "Appearance" },
@@ -138,7 +140,7 @@ export const MENUS = [
   {
     id: "project",
     label: "Project",
-    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "report", "share", "-", "regions", "offline"],
+    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "report", "share", "-", "regions", "offline"],
   },
   {
     id: "edit",

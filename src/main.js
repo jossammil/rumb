@@ -9,6 +9,7 @@ import "./styles/panels.css";
 import "./styles/docks.css";
 import "./styles/themes.css";
 import "./styles/print.css";
+import "./styles/layout-editor.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
@@ -90,6 +91,7 @@ const PANEL_BODIES = {
   table: "table-panel",
   sql: "sql-content",
   log: "log-panel",
+  print: "print-panel",
 };
 const STATE_LABEL = { ready: "READY", loading: "LOAD", running: "RUN", error: "ERR" };
 const timings = {};
@@ -647,6 +649,7 @@ async function start() {
     if (added.includes("table")) loadTable().then((t) => t.render(), report);
     if (added.includes("browser")) loadBrowser().catch(report);
     if (added.includes("toolbox")) app.toolbox.load().catch(report);
+    if (added.includes("print")) app.loadPrint().then((p) => p.render(), report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -1097,6 +1100,9 @@ async function start() {
   app.browser = { load: loadBrowser };
   // The Toolbox (tools/*) loads the first time it shows, or a tool is asked for.
   let toolbox = null;
+  // The print layout editor loads the first time its panel shows.
+  let printPanel = null;
+  app.loadPrint = () => (printPanel ||= import("./panels/print.js").then((m) => m.createPrint(app)));
   app.toolbox = {
     load: () => (toolbox ||= import("./panels/toolbox.js").then((m) => m.createToolbox(app))),
     /** Shows the Toolbox on a tool's form (`values` fills it, as History does). */
@@ -1405,6 +1411,8 @@ function wire(app) {
     "layout-compare": () => app.docks.applyPreset("compare"),
     "layout-data": () => app.docks.applyPreset("data"),
     "layout-minimal": () => app.docks.applyPreset("minimal"),
+    "layout-print": () => app.docks.applyPreset("print"),
+    "print-layout": () => app.docks.show("print"),
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
     "tool-select": () => setMode("select"),

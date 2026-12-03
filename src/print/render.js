@@ -25,14 +25,17 @@ export function canvasLimit() {
 /** The map colours a layout prints in: paper's, or the theme's on screen. */
 export const colorsFor = (layout) => (layout.paper === "theme" ? mapColors() : PAPER_COLORS);
 
+// The main map's size when it was last on screen (a hidden map measures 0).
+let lastPx = [1024, 700];
 /** The main map's view: { center, zoom, bearing, pitch } and its size in CSS pixels. */
 export function mainView(atlas) {
   const m = atlas.map,
     c = m.getCenter(),
     canvas = m.getCanvas();
+  if (canvas.clientWidth > 0 && canvas.clientHeight > 0) lastPx = [canvas.clientWidth, canvas.clientHeight];
   return {
     view: { center: [c.lng, c.lat], zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() },
-    px: [canvas.clientWidth, canvas.clientHeight],
+    px: lastPx,
   };
 }
 
@@ -58,11 +61,12 @@ const wait = (m, ms) =>
 /**
  * Draws one frame off screen. view: { center, zoom, bearing, pitch } at the
  * frame's print size, or bounds to fit. outline: a polygon to draw over it
- * (the main frame on a locator map). → { canvas, corners ([lng, lat] of the
+ * (the main frame on a locator map). backdrop: the base map only, without
+ * the project's layers (a locator map). → { canvas, corners ([lng, lat] of the
  * frame's corners), errors, loaded, dpi (lower than asked when the GPU
  * cannot draw that large), imagery (whether rasters are shown) }.
  */
-export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, outline = null, decks = true, timeout = 90000 }) {
+export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, outline = null, backdrop = false, timeout = 90000 }) {
   const cssW = Math.max(1, Math.round(wMm * PX_PER_MM)),
     cssH = Math.max(1, Math.round(hMm * PX_PER_MM));
   const max = canvasLimit();
@@ -72,7 +76,7 @@ export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, 
   box.className = "print-offscreen";
   box.style.cssText = `position:fixed;left:${-cssW - 200}px;top:0;width:${cssW}px;height:${cssH}px;visibility:hidden;pointer-events:none`;
   document.body.append(box);
-  const style = atlas.printStyle(colors);
+  const style = atlas.printStyle(colors, { backdrop });
   const errors = [];
   const MapClass = atlas.map.constructor;
   const m = new MapClass({
@@ -100,7 +104,7 @@ export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, 
       m.addLayer({ id: "print-outline-fill", type: "fill", source: "print-outline", paint: { "fill-color": "#d6336c", "fill-opacity": 0.15 } });
       m.addLayer({ id: "print-outline", type: "line", source: "print-outline", paint: { "line-color": "#d6336c", "line-width": 1.5 } });
     }
-    const list = decks ? atlas.deckList() : [];
+    const list = backdrop ? [] : atlas.deckList();
     if (list.length) {
       const mod = await atlas.deckModule();
       deck = mod.createDeck(m);
@@ -172,7 +176,7 @@ export async function renderFrames(app, layout, dpi, { onProgress = () => {} } =
   const inset = layout.items.find((i) => i.type === "inset");
   if (inset) {
     onProgress("Drawing the locator map…");
-    const r = await renderFrame(app.atlas, { bounds: insetBounds(app.catalog.region, footprint?.geometry.coordinates[0]), wMm: inset.w, hMm: inset.h, dpi, colors, outline: footprint, decks: false });
+    const r = await renderFrame(app.atlas, { bounds: insetBounds(app.catalog.region, footprint?.geometry.coordinates[0]), wMm: inset.w, hMm: inset.h, dpi, colors, outline: footprint, backdrop: true });
     frames.set(inset.id, r);
     report(inset, r);
   }

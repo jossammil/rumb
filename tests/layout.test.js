@@ -16,12 +16,16 @@ import {
   PRESETS,
   restorePanel,
   setCollapsed,
+  PANELS,
   setRatio,
   splitPane,
+  splits,
   visiblePanels,
 } from "../src/ui/layout-tree.js";
 
 const sorted = (list) => [...list].sort();
+/** Panels every layout has unless closed (optional ones show only when asked for). */
+const REGULAR = PANEL_IDS.filter((id) => !PANELS[id].optional);
 
 test("every preset is valid and places the map", () => {
   for (const name of Object.keys(PRESETS)) {
@@ -31,7 +35,22 @@ test("every preset is valid and places the map", () => {
     const ids = placed(tree);
     assert.equal(new Set(ids).size, ids.length, name + " places each panel once");
   }
-  assert.deepEqual(sorted(placed(preset("workstation"))), sorted(PANEL_IDS));
+  assert.deepEqual(sorted(placed(preset("workstation"))), sorted(REGULAR));
+  assert.deepEqual(sorted(placed(preset("print"))), ["browser", "data", "layers", "map", "print"]);
+});
+
+test("optional panels stay out of saved layouts until asked for, and open beside the map", () => {
+  const saved = normalizeLayout({ tree: preset("workstation"), known: REGULAR });
+  assert.equal(paneOf(saved.tree, "print"), null);
+  assert.deepEqual(saved.known, PANEL_IDS);
+  const older = normalizeLayout({ tree: preset("workstation"), known: [] });
+  assert.equal(paneOf(older.tree, "print"), null);
+  const tree = restorePanel(preset("workstation"), "print");
+  const host = paneOf(tree, "print");
+  assert.deepEqual(host.panels, ["print"]);
+  const parent = splits(tree).find((s) => s.b === host);
+  assert.equal(parent.dir, "row");
+  assert.deepEqual(parent.a.panels, ["map"]);
 });
 
 test("the workstation folds SQL and the log below the map", () => {
@@ -130,7 +149,7 @@ test("closing a pane gives its panels to a neighbor; the map's pane stays", () =
   tree = closePane(tree, "right");
   assert.equal(findPane(tree, "right"), null);
   assert.ok(paneOf(tree, "style"));
-  assert.deepEqual(sorted(placed(tree)), sorted(PANEL_IDS));
+  assert.deepEqual(sorted(placed(tree)), sorted(REGULAR));
 });
 
 test("ratios are clamped", () => {
