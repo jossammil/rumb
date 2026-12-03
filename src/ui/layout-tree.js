@@ -11,7 +11,7 @@ export const PANELS = {
   map: { label: "Map", icon: "map", home: "center" },
   layers: { label: "Layers", icon: "layers", home: "left", key: "L" },
   data: { label: "Data", icon: "data", home: "left" },
-  style: { label: "Style", icon: "sliders", home: "right", key: "S" },
+  style: { label: "Properties", icon: "sliders", home: "right", key: "S" },
   analysis: { label: "Analysis", icon: "cluster", home: "right", key: "A" },
   filter: { label: "Filter", icon: "filter", home: "right", key: "C" },
   identify: { label: "Identify", icon: "inspect", home: "right" },

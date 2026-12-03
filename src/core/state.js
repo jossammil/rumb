@@ -8,6 +8,7 @@ import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
 export const LAYER_VIEW_KEYS = [
   "measure",
   "category",
+  "symbolRules",
   "palette",
   "classification",
   "count",
@@ -44,6 +45,8 @@ export function defaults(catalog) {
     measure: ref.measures[0],
     // A text field to color by instead of a measure (null: color by the measure).
     category: null,
+    // Rule-based colors (map/rules.js): when set, they color the layer instead of a measure or category.
+    symbolRules: null,
     palette: "Lagoon",
     classification: "quantile",
     count: 5,

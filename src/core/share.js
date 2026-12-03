@@ -7,6 +7,8 @@
 // Format: "1." + base64url(deflate-raw(JSON)), or "0." + base64url(JSON)
 // where the browser cannot compress. Pure apart from CompressionStream.
 import { normalizeFilter } from "../geo/filter.js";
+import { normalizeRules } from "../map/rules.js";
+import { normalizeFieldConfig } from "./fields.js";
 import { METHODS } from "../stats/methods.js";
 import { densitySpec, derivedSpec, MODEL_KINDS } from "./derived.js";
 import { WEIGHT_KINDS } from "../stats/neighbors.js";
@@ -14,12 +16,12 @@ import { WEIGHT_KINDS } from "../stats/neighbors.js";
 /** Longest link part rumb writes (characters after #state=). */
 export const SHARE_LIMIT = 8000;
 const VIEW_KEYS = [
-  "measure", "category", "palette", "classification", "count", "breaks",
+  "measure", "category", "symbolRules", "palette", "classification", "count", "breaks",
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
 ];
 const LOOK_KEYS = [
   "color", "opacity", "size", "shape", "outline", "outlineColor", "hatch",
-  "render", "hexMiles", "extrude", "height", "heatRadius",
+  "render", "hexMiles", "extrude", "height", "heatRadius", "minZoom", "maxZoom",
 ];
 
 const toBase64Url = (bytes) => {
@@ -65,6 +67,7 @@ export function shareState(state, { camera, isShared, reference }) {
       if (Object.keys(look).length) out.st = look;
       if (e.label) out.l = e.label;
       if (e.name) out.nm = e.name;
+      if (e.fields) out.fd = e.fields;
       if (e.group && groups.some((g) => g.id === e.group)) out.g = groups.findIndex((g) => g.id === e.group);
       if (e.counts?.length) out.n = e.counts.filter(isShared);
       if (e.derived?.length)
@@ -154,6 +157,7 @@ export function readShare(data, { known, palettes, region }) {
       JSON.stringify({
         measure: str(w.measure),
         category: str(w.category),
+        symbolRules: normalizeRules(w.symbolRules) || undefined,
         palette: palettes.includes(w.palette) ? w.palette : undefined,
         classification: ["quantile", "equal", "jenks", "sd", "manual"].includes(w.classification) ? w.classification : undefined,
         count: num(w.count, 2, 9),
@@ -217,6 +221,8 @@ export function readShare(data, { known, palettes, region }) {
         extrude: st.extrude === true ? true : undefined,
         height: num(st.height, 1, 10),
         heatRadius: num(st.heatRadius, 5, 100),
+        minZoom: num(st.minZoom, 0, 22),
+        maxZoom: num(st.maxZoom, 0, 22),
       }),
     );
     stack.push({
@@ -225,6 +231,7 @@ export function readShare(data, { known, palettes, region }) {
       ...(Object.keys(style).length && { style }),
       ...(str(e.l) && { label: e.l }),
       ...(str(e.nm, 80) && { name: e.nm }),
+      ...(normalizeFieldConfig(e.fd) && { fields: normalizeFieldConfig(e.fd) }),
       ...(Number.isInteger(e.g) && groups[e.g] && { group: groups[e.g].id }),
       ...(Array.isArray(e.n) && { counts: e.n.filter((x) => typeof x === "string" && known(x)) }),
       ...(Array.isArray(e.dv) && {

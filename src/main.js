@@ -49,6 +49,7 @@ import { createInspector } from "./panels/inspector.js";
 import { createLog } from "./panels/log.js";
 import { bookmarkView, goToBookmark, openBookmarks } from "./panels/bookmarks.js";
 import { describeLayer, openLibrary, renderLayers } from "./panels/layers.js";
+import { createProperties } from "./panels/properties.js";
 import { createStyle } from "./panels/style.js";
 import { createTools } from "./panels/tools.js";
 import { createFilter } from "./panels/filter.js";
@@ -146,6 +147,7 @@ async function start() {
     status,
     /** A field's label on the focus layer (or another layer). */
     label: (field, l = app.layer()) =>
+      (l?.id && store.state.stack.find((e) => e.id === l.id)?.fields?.alias?.[field]) ||
       l?.extraFields?.[field]?.label ||
       (l?.referenceFields && ws.tableField(field)?.label) ||
       fieldLabel(catalog, field, l?.meta),
@@ -464,6 +466,7 @@ async function start() {
       app.ensureDerived().catch(report);
     renderLayers(app);
     app.style.renderControls(fields);
+    app.properties?.render();
     app.filter.render();
     app.analysis.renderControls(fields);
     renderScope(app);
@@ -831,7 +834,7 @@ async function start() {
     const fields = app.searchFields(l),
       props = f.properties || {};
     const meta = l.meta || (l.id === ws.ref.id || l.referenceFields ? ws.ref : null);
-    const rows = popupRows(meta, props, { skip: [fields.labelField] });
+    const rows = popupRows(meta, props, { skip: [fields.labelField], config: store.state.stack.find((e) => e.id === layerId)?.fields });
     app.atlas.popup(
       lngLat,
       h(
@@ -940,6 +943,7 @@ async function start() {
     ws.loadDisplay().then((d) => bootLog("display", number(d.features.length, 0) + " " + ws.ref.name)),
   ]);
   app.style = createStyle(app);
+  app.properties = createProperties(app);
   app.values = app.style.values;
   app.inspector = createInspector(app);
   app.analysis = createAnalysis(app);
@@ -1033,6 +1037,9 @@ async function start() {
       const body = el?.closest("#panel-store > *, .pane-body > *");
       const id = body ? Object.keys(PANEL_BODIES).find((k) => PANEL_BODIES[k] === body.id) || null : null;
       if (id && !app.docks.isVisible(id)) app.docks.show(id);
+      // A control on a hidden Properties tab: show that tab.
+      const tab = el?.closest("[data-prop-tab]");
+      if (tab?.hidden) app.properties.select(tab.dataset.propTab);
       return id;
     },
     /** Appearance settings: rumb.appearance({ theme: "hud" }). */
@@ -1423,6 +1430,8 @@ function wire(app) {
   on("analyze", "click", () => app.analysis.run());
   on("measure", "change", (ev) => {
     const value = ev.target.value;
+    if (value === "rules") return app.properties.useRules();
+    store.set({ symbolRules: null });
     if (value.startsWith("category:")) {
       app.analysis.clearResults();
       store.set({ category: value.slice("category:".length) });

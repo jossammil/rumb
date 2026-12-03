@@ -38,6 +38,8 @@ export const DEFAULT_STYLE = {
   label: null, // a field name to label features with
   hatch: false, // true: hatch polygons whose estimate is unreliable (properties.__rumb_unreliable)
   faded: false, // true while a filter dims what it leaves out (data-driven opacity)
+  minZoom: null, // the layer shows from this zoom (null: always)
+  maxZoom: null, // and is hidden from this zoom on (null: never)
   render: "points", // a point layer drawn by deck.gl instead ("hexbin", "heatmap"), or a line layer as "arcs" (map/point-looks.js), has no MapLibre layers
 };
 
@@ -56,6 +58,8 @@ export function entryStyle(entry, kind) {
   if (look.shape) out.shape = look.shape;
   if (look.outline != null) out.outlineWidth = look.outline;
   if (look.outlineColor) out.outlineColor = look.outlineColor;
+  if (Number.isFinite(look.minZoom)) out.minZoom = look.minZoom;
+  if (Number.isFinite(look.maxZoom)) out.maxZoom = look.maxZoom;
   if (look.hatch && (kind === "polygon" || kind === "mixed")) out.hatch = true;
   if (kind === "point" && (look.render === "hexbin" || look.render === "heatmap")) out.render = look.render;
   if (kind === "line" && look.render === "arcs") out.render = "arcs";
@@ -90,8 +94,14 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
   const mixed = kind === "mixed";
   const out = [];
   const layerOf = tiled ? { "source-layer": tiled.sourceLayer } : {};
+  // The zoom range applies to every MapLibre layer of the rumb layer (labels keep their own floor).
+  const range = (spec) => {
+    const min = Math.max(spec.minzoom ?? 0, st.minZoom ?? 0),
+      max = st.maxZoom ?? 24;
+    return { ...(min > 0 && { minzoom: min }), ...(max < 24 && { maxzoom: Math.max(max, min) }) };
+  };
   const add = (suffix, band, interactive, spec) =>
-    out.push({ id: source + "-" + suffix, band, interactive, spec: { id: source + "-" + suffix, source, ...layerOf, ...spec } });
+    out.push({ id: source + "-" + suffix, band, interactive, spec: { id: source + "-" + suffix, source, ...layerOf, ...spec, ...range(spec) } });
   if (tiled) {
     add("fill", "area", true, { type: "fill", paint: { "fill-color": color, "fill-opacity": fade(st.fillOpacity) } });
     add("outline", "area", false, {

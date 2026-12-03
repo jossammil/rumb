@@ -807,3 +807,175 @@
   flex: 1;
   min-width: 0;
 }
+
+/* Layer Properties (panels/properties.js): the layer's name and the tabs. */
+.prop-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -2px 0 10px;
+  padding-bottom: 6px;
+  background: var(--panel, var(--bg2));
+  border-bottom: 1px solid var(--line);
+}
+.prop-layer {
+  display: block;
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.prop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.prop-tabs [role="tab"] {
+  min-height: 0;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--text2);
+  font-size: 0.78rem;
+}
+.prop-tabs [role="tab"]:hover {
+  background: var(--hover);
+}
+.prop-tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--line-strong);
+  background: var(--bg1);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+/* Rule-based symbology. */
+#rules-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+#rules-editor .subtle {
+  margin: 0;
+  font-size: 0.75rem;
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  grid-template-areas: "color test tools" ". label label";
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg1);
+}
+.rule-row input[type="color"] {
+  grid-area: color;
+  width: 28px;
+  height: 26px;
+  padding: 0 2px;
+  border: 1px solid var(--line-strong);
+}
+.rule-test {
+  grid-area: test;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+.rule-test input {
+  grid-column: 1 / -1;
+}
+.rule-test select,
+.rule-test input,
+.rule-label {
+  min-width: 0;
+  width: 100%;
+  font-size: 0.8rem;
+}
+.rule-else {
+  grid-area: test;
+  align-self: center;
+  color: var(--text2);
+  font-size: 0.8rem;
+}
+.rule-label {
+  grid-area: label;
+}
+.rule-tools {
+  grid-area: tools;
+  display: flex;
+  gap: 2px;
+}
+.rule-tools .iconbtn {
+  width: 22px;
+  min-width: 22px;
+  height: 24px;
+  padding: 0;
+}
+.rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* Fields: alias, show and popup per field. */
+.fields-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+.fields-table th,
+.fields-table td {
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.fields-table thead th {
+  color: var(--text3);
+  font-weight: 600;
+}
+.fields-table tbody th {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 0.76rem var(--mono-font);
+}
+.fields-table input[type="text"] {
+  width: 100%;
+  min-width: 60px;
+  padding: 2px 4px;
+  font-size: 0.78rem;
+}
+.fields-table td:nth-child(3),
+.fields-table td:nth-child(4) {
+  text-align: center;
+}
+/* Source: what the layer is. */
+.source-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+}
+.source-list dt {
+  color: var(--text3);
+}
+.source-list dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-sql {
+  max-height: 180px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg1);
+  font: 0.75rem/1.4 var(--mono-font);
+  white-space: pre-wrap;
+}
+#fields-table {
+  overflow-x: auto;
+}

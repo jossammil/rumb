@@ -25,12 +25,19 @@ const NOT_SHOWN = /^(__|ogc_fid$|fid$)/i;
 /**
  * Popup rows [{ field, label, text, href }] for a feature's properties. A layer
  * with popupFields lists those; any other lists its first `limit` fields.
- * `skip` leaves fields out (the title, say).
+ * `skip` leaves fields out (the title, say). `config` is the layer's field
+ * settings (panels/properties.js): its popup fields come first, hidden
+ * fields never show, and aliases label them.
  */
-export function popupRows(meta, props, { skip = [], limit = 8 } = {}) {
-  const fields = meta?.popupFields?.length
-    ? meta.popupFields
-    : Object.keys(props || {}).filter((k) => !NOT_SHOWN.test(k)).slice(0, limit);
+export function popupRows(meta, props, { skip = [], limit = 8, config } = {}) {
+  const hidden = new Set(config?.hidden || []);
+  const fields = (
+    config?.popup?.length
+      ? config.popup
+      : meta?.popupFields?.length
+        ? meta.popupFields
+        : Object.keys(props || {}).filter((k) => !NOT_SHOWN.test(k) && !hidden.has(k)).slice(0, limit)
+  ).filter((f) => !hidden.has(f));
   const rows = [];
   for (const field of fields) {
     if (skip.includes(field)) continue;
@@ -43,7 +50,7 @@ export function popupRows(meta, props, { skip = [], limit = 8 } = {}) {
         : info?.format === "phone" && /\d{3}.*\d{4}/.test(text)
           ? "tel:" + text.replace(/[^0-9+]/g, "")
           : null;
-    rows.push({ field, label: info?.label || field.replaceAll("_", " "), text, href });
+    rows.push({ field, label: config?.alias?.[field] || info?.label || field.replaceAll("_", " "), text, href });
   }
   return rows;
 }

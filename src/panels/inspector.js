@@ -185,7 +185,7 @@ export function createInspector(app) {
       );
     // Library layers list their catalog fields too.
     if (l.meta)
-      for (const r of popupRows(l.meta, props, { skip: [fields.labelField, measure] }))
+      for (const r of popupRows(l.meta, props, { skip: [fields.labelField, measure], config: state.stack.find((e) => e.id === l.id)?.fields }))
         metrics.push(row(r.label, r.text));
     if (adjacent)
       metrics.push(
