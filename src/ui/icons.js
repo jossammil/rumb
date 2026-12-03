@@ -7,6 +7,7 @@ export const icons = {
   upload: '<path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/>',
   download: '<path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/>',
   folder: '<path d="M3 18V5h6l3 3h8v3M3 19l3-8h16l-3 8z"/>',
+  table: '<path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   minus: '<path d="M5 12h14"/>',
   tilt: '<path d="M3 18 8 8h13l-5 10zM12 3v5"/>',

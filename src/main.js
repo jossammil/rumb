@@ -50,6 +50,7 @@ import { createLog } from "./panels/log.js";
 import { bookmarkView, goToBookmark, openBookmarks } from "./panels/bookmarks.js";
 import { describeLayer, openLibrary, renderLayers } from "./panels/layers.js";
 import { createProperties } from "./panels/properties.js";
+import { createTable } from "./panels/table.js";
 import { createStyle } from "./panels/style.js";
 import { createTools } from "./panels/tools.js";
 import { createFilter } from "./panels/filter.js";
@@ -81,6 +82,7 @@ const PANEL_BODIES = {
   filter: "sec-filter",
   identify: "inspect-panel",
   compare: "cmp-panel",
+  table: "table-panel",
   sql: "sql-content",
   log: "log-panel",
 };
@@ -467,6 +469,7 @@ async function start() {
     renderLayers(app);
     app.style.renderControls(fields);
     app.properties?.render();
+    app.table?.render();
     app.filter.render();
     app.analysis.renderControls(fields);
     renderScope(app);
@@ -563,6 +566,7 @@ async function start() {
       // map, while its panel is in the layout.
       leaveCompare();
     for (const id of added) if (id === "data" || id === "sql") app.bench.render(id);
+    if (added.includes("table")) app.table.render();
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -944,6 +948,7 @@ async function start() {
   ]);
   app.style = createStyle(app);
   app.properties = createProperties(app);
+  app.table = createTable(app);
   app.values = app.style.values;
   app.inspector = createInspector(app);
   app.analysis = createAnalysis(app);
@@ -1199,6 +1204,7 @@ function wire(app) {
     layers: () => focusSection(app, "layers"),
     style: () => focusSection(app, "style"),
     analyze: () => focusSection(app, "analyze"),
+    "attribute-table": () => app.table.open(),
     find: () => {
       if (app.state.view !== "map") app.setView("map");
       openFind(app);

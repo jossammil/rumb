@@ -127,6 +127,19 @@ export function createInspector(app) {
     );
   }
 
+  /** ‹ n of N › through the attribute table's rows (its filters and sort), panning to each. */
+  function stepper(id) {
+    const place = app.table?.placeOf(id);
+    if (!place || place.of < 2) return null;
+    return h(
+      "span",
+      { class: "inspect-step" },
+      h("button", { class: "iconbtn", type: "button", "aria-label": "Previous feature", title: "Previous feature in the table", onclick: () => app.table.step(-1), text: "‹" }),
+      h("span", { id: "inspect-place", text: place.k + 1 + " of " + number(place.of) }),
+      h("button", { class: "iconbtn", type: "button", "aria-label": "Next feature", title: "Next feature in the table", onclick: () => app.table.step(1), text: "›" }),
+    );
+  }
+
   function featureBlock({ feature, id, adjacent }) {
     const { state, ref } = app;
     const l = app.layer(),
@@ -230,6 +243,7 @@ export function createInspector(app) {
         "div",
         { class: "inspection-head" },
         h("h3", { text: props[fields.labelField] ?? props.name ?? props.NAME ?? "Feature " + id }),
+        stepper(id),
       ),
       // Library points are numbered by source row, which means nothing to a reader.
       h("p", {

@@ -111,6 +111,7 @@ export function renderLayers(app) {
       [
         { label: "Zoom to layer", icon: "fit", action: () => app.atlas.fit(l.collection) },
         { label: "Properties", icon: "sliders", action: () => app.showProperties(entry.id) },
+        { label: "Open attribute table", icon: "table", action: () => app.table.open(entry.id) },
         { separator: true },
         { label: "Rename", action: () => renameInline(document.querySelector(`[data-row="${CSS.escape(entry.id)}"] .layer strong`), l.name, (n) => act.rename(entry.id, n)) },
         { label: "Duplicate", disabled: !query, hint: query ? null : "query layers only", action: () => act.duplicate(entry.id) },

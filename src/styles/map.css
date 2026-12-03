@@ -462,3 +462,8 @@
 #compass svg {
   transition: transform 0.2s;
 }
+.inspection-head:has(.inspect-step) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
