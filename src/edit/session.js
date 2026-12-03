@@ -11,7 +11,7 @@ import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { plural } from "../catalog/format.js";
 import { ask } from "../panels/imports.js";
 import { h, icon } from "../ui/dom.js";
-import { assemble, coerce, createBuffer, describeChanges, EDIT_TYPES, explode, fitsKind, fromCollection, pathsOf, sameShape, shift, snapPoint, toCollection, translation } from "./model.js";
+import { assemble, coerce, createBuffer, describeChanges, EDIT_TYPES, explode, fitsKind, fromCollection, pathsOf, rounded, sameShape, shift, snapPoint, toCollection, translation } from "./model.js";
 
 /** terra-draw's mode for each layer kind. */
 const MODE = { polygon: "polygon", line: "linestring", point: "point" };
@@ -52,7 +52,8 @@ export function startSession(app, layerId) {
     selected = null, // the terra-draw shape selected for vertex editing
     quiet = false, // true while the session itself adds or removes shapes
     snapping = true,
-    tolerance = 12,
+    // Pixels: how near snapping reaches, and how near a corner or midpoint takes a drag.
+    tolerance = matchMedia("(pointer: coarse)").matches ? 24 : 12,
     ended = false;
   const pending = new Set(); // fids whose shapes changed since they were last read back
 
@@ -93,10 +94,12 @@ export function startSession(app, layerId) {
   const draw = new TerraDraw({
     adapter: new TerraDrawMapLibreGLAdapter({ map, prefixId: "rumb-edit" }),
     modes: [
-      new TerraDrawPolygonMode({ snapping: snap, styles: { ...outline, ...vertex, ...snapStyle, closingPointColor: colors.accent, closingPointOutlineColor: colors.ink } }),
-      new TerraDrawLineStringMode({ snapping: snap, styles: { lineStringColor: colors.accent, lineStringWidth: 3, ...vertex, ...snapStyle, closingPointColor: colors.accent } }),
-      new TerraDrawPointMode({ snapping: snap, styles: { pointColor: colors.accent, pointOutlineColor: colors.ink, pointWidth: 6, pointOutlineWidth: 2, ...snapStyle } }),
+      new TerraDrawPolygonMode({ snapping: snap, pointerDistance: tolerance, styles: { ...outline, ...vertex, ...snapStyle, closingPointColor: colors.accent, closingPointOutlineColor: colors.ink } }),
+      new TerraDrawLineStringMode({ snapping: snap, pointerDistance: tolerance, styles: { lineStringColor: colors.accent, lineStringWidth: 3, ...vertex, ...snapStyle, closingPointColor: colors.accent } }),
+      new TerraDrawPointMode({ snapping: snap, pointerDistance: tolerance, styles: { pointColor: colors.accent, pointOutlineColor: colors.ink, pointWidth: 6, pointOutlineWidth: 2, ...snapStyle } }),
       new TerraDrawSelectMode({
+        // terra-draw's 40 px would take most drags inside a small area as a corner's.
+        pointerDistance: tolerance,
         flags: { polygon: editFlags, linestring: editFlags, point: { feature: { draggable: true } } },
         // Deleting is the session's (whole features); Escape closes the feature.
         keyEvents: { deselect: null, delete: null, rotate: null, scale: null },
@@ -159,7 +162,7 @@ export function startSession(app, layerId) {
       const f = buffer.get(fid);
       if (!f?.geometry) continue;
       for (const s of explode(f.geometry)) {
-        const [result] = quietly(() => draw.addFeatures([{ type: "Feature", geometry: s.geometry, properties: { mode: MODE[kind] } }]));
+        const [result] = quietly(() => draw.addFeatures([{ type: "Feature", geometry: rounded(s.geometry), properties: { mode: MODE[kind] } }]));
         if (!result?.valid) continue;
         open.set(result.id, { fid, part: s.part, ring: s.ring });
         first ??= result.id;
@@ -193,8 +196,8 @@ export function startSession(app, layerId) {
       // A whole shape dragged: its feature's other rings and parts go with it.
       if (ctx.action === "dragFeature") {
         const before = explode(buffer.get(o.fid).geometry).find((s) => s.part === o.part && s.ring === o.ring)?.geometry;
-        const moved = before && translation(before, draw.getSnapshotFeature(id).geometry, 1e-7);
-        if (moved) for (const [other, x] of open) if (other !== id && x.fid === o.fid) draw.updateFeatureGeometry(other, shift(draw.getSnapshotFeature(other).geometry, moved));
+        const moved = before && translation(before, draw.getSnapshotFeature(id).geometry);
+        if (moved) for (const [other, x] of open) if (other !== id && x.fid === o.fid) draw.updateFeatureGeometry(other, rounded(shift(draw.getSnapshotFeature(other).geometry, moved)));
         pending.delete(o.fid);
         syncFid(o.fid, "move feature");
       } else {
@@ -470,9 +473,12 @@ export function startSession(app, layerId) {
       const changes = buffer.changes();
       const wasOpen = [...openFids()];
       closeAll();
+      // The save is a project undo step of its own ("Undo save edits to …").
+      app.autosave?.checkpoint();
       app.store.set({
         layers: app.state.layers.map((l) => (l.id === layerId ? (layer = { ...l, collection: toCollection(features) }) : l)),
       });
+      app.autosave?.checkpoint();
       buffer.commit();
       if (wasOpen.length) openFeatures(wasOpen.filter((fid) => buffer.has(fid)));
       refresh();

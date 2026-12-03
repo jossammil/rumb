@@ -350,12 +350,14 @@ export function positions(geometry) {
 }
 
 /**
- * How far `after` is `before` moved, as [dx, dy], when every position moved
- * by the same amount (a drag of the whole shape); null otherwise.
+ * How far `after` is `before` moved, as [dx, dy] in Web Mercator metres, when
+ * every position moved by the same amount (a drag of the whole shape, which
+ * terra-draw makes on the screen, so in Mercator); null otherwise. `epsilon`
+ * is in metres.
  */
-export function translation(before, after, epsilon = 1e-9) {
-  const a = positions(before),
-    b = positions(after);
+export function translation(before, after, epsilon = 0.01) {
+  const a = positions(before).map(mercator),
+    b = positions(after).map(mercator);
   if (!a.length || a.length !== b.length) return null;
   const dx = b[0][0] - a[0][0],
     dy = b[0][1] - a[0][1];
@@ -376,10 +378,26 @@ export function sameShape(a, b, epsilon = 1e-8) {
   return p.every((x, i) => Math.abs(x[0] - q[i][0]) <= epsilon && Math.abs(x[1] - q[i][1]) <= epsilon);
 }
 
-/** A geometry moved by [dx, dy]. */
+/** A geometry moved by [dx, dy] Web Mercator metres. */
 export function shift(geometry, [dx, dy]) {
-  const move = (c) => (typeof c[0] === "number" ? [c[0] + dx, c[1] + dy, ...c.slice(2)] : c.map(move));
+  const move = (c) => {
+    if (typeof c[0] !== "number") return c.map(move);
+    const [x, y] = mercator(c);
+    return [...unmercator([x + dx, y + dy]), ...c.slice(2)];
+  };
   return { ...geometry, coordinates: move(geometry.coordinates) };
+}
+
+const R = 6378137;
+/** [lon, lat] in Web Mercator metres, and back. */
+export const mercator = ([lon, lat]) => [(lon * Math.PI * R) / 180, R * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360))];
+export const unmercator = ([x, y]) => [(x * 180) / (Math.PI * R), (360 / Math.PI) * Math.atan(Math.exp(y / R)) - 90];
+
+/** A geometry with x and y rounded to `digits` decimals (terra-draw refuses finer ones). */
+export function rounded(geometry, digits = 9) {
+  const k = 10 ** digits;
+  const round = (c) => (typeof c[0] === "number" ? [Math.round(c[0] * k) / k, Math.round(c[1] * k) / k] : c.map(round));
+  return { ...geometry, coordinates: round(geometry.coordinates) };
 }
 
 // ---- Snapping ----------------------------------------------------------------

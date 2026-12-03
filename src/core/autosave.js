@@ -259,6 +259,8 @@ export async function startAutosave(app, { fresh = false } = {}) {
       return () => listeners.delete(fn);
     },
     save,
+    /** Ends the undo step under way now, rather than when changes pause (a save of edits is a step of its own). */
+    checkpoint: commitStep,
     async undo() {
       commitStep();
       const s = undo.undo();

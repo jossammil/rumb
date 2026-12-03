@@ -12,7 +12,9 @@ import {
   fromCollection,
   inferFields,
   invalidSQL,
+  mercator,
   pathsOf,
+  rounded,
   sameShape,
   shift,
   snapPoint,
@@ -21,6 +23,7 @@ import {
   toCollection,
   translation,
   typedProperties,
+  unmercator,
 } from "../src/edit/model.js";
 
 const square = (x, y, d) => [[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]];
@@ -147,14 +150,20 @@ test("explode and assemble round-trip polygons with holes, multipart lines and p
 });
 
 test("translation tells a whole-shape drag from a vertex edit", () => {
-  const a = { type: "Polygon", coordinates: [square(0, 0, 1)] };
-  const moved = shift(a, [0.5, -0.25]);
-  assert.deepEqual(translation(a, moved), [0.5, -0.25]);
+  const a = { type: "Polygon", coordinates: [square(-90, 32, 0.1)] };
+  // terra-draw drags on the screen: the same metres in Mercator, not the same degrees.
+  const moved = shift(a, [500, -250]);
+  assert.deepEqual(translation(a, moved).map((v) => +v.toFixed(6)), [500, -250]);
+  const dLat = moved.coordinates[0].map((q, i) => q[1] - a.coordinates[0][i][1]);
+  assert.ok(Math.abs(dLat[0] - dLat[2]) > 1e-6, "Mercator moves are not even in latitude");
+  // Rounded to terra-draw's nine decimals, still a move.
+  assert.ok(translation(a, rounded(moved)));
+  assert.deepEqual(mercator(unmercator([1234.5, -6789.25])).map((v) => +v.toFixed(6)), [1234.5, -6789.25]);
   const edited = structuredClone(a);
-  edited.coordinates[0][1] = [1.2, 0];
+  edited.coordinates[0][1] = [-89.88, 32];
   assert.equal(translation(a, edited), null);
   assert.equal(translation(a, a), null);
-  assert.equal(translation(a, { type: "Polygon", coordinates: [square(0, 0, 1).slice(1)] }), null);
+  assert.equal(translation(a, { type: "Polygon", coordinates: [square(-90, 32, 0.1).slice(1)] }), null);
 });
 
 test("snapPoint prefers a vertex, then the nearest point on a segment, within the tolerance", () => {
@@ -202,8 +211,15 @@ test("sameShape ignores rounding but not moves or new vertices", () => {
   const a = { type: "Polygon", coordinates: [square(0, 0, 1)] };
   const rounded = { type: "Polygon", coordinates: [square(0, 0, 1).map(([x, y]) => [x + 1e-10, y])] };
   assert.equal(sameShape(a, rounded), true);
-  assert.equal(sameShape(a, shift(a, [1e-6, 0])), false);
+  assert.equal(sameShape(a, shift(a, [1, 0])), false);
   assert.equal(sameShape(a, { type: "Polygon", coordinates: [[...square(0, 0, 1).slice(0, 4), [0, 0.5], [0, 0]]] }), false);
   assert.equal(sameShape(a, { type: "MultiPolygon", coordinates: [[square(0, 0, 1)]] }), false);
   assert.equal(sameShape(null, null), true);
+});
+
+test("rounded keeps nine decimals for terra-draw", () => {
+  assert.deepEqual(rounded({ type: "LineString", coordinates: [[-90.18887241654573, 32.30894425235073, 7], [1, 2]] }), {
+    type: "LineString",
+    coordinates: [[-90.188872417, 32.308944252], [1, 2]],
+  });
 });

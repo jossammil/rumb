@@ -129,6 +129,7 @@ the legend, popups and PNG export agree with what deck draws.
 | Autosave, versions, undo | Main thread; IndexedDB | `src/core/autosave.js`, `src/data/idb.js`, `src/core/projects.js` (loaded after the first map) |
 | Import formats, layer and CRS choices | DuckDB worker (GDAL `ST_Read`, the excel extension) | `src/data/formats.js`, `src/panels/imports.js` (loaded on first import) |
 | Vector exports (GeoPackage, Shapefile, KML, FlatGeobuf) | Main thread; reprojection in the DuckDB worker | `src/data/writers.js`, `src/data/geopackage.js` (sql.js), `src/data/write-vector.js` (loaded on first use) |
+| Editing: digitizing, vertices, snapping, attributes | Main thread; tables in the DuckDB worker | `src/edit/session.js` (terra-draw, loaded on first use), `src/edit/layers.js`, `src/edit/tables.js`, `src/edit/model.js` |
 | Offline caching | Service worker | `public/sw.js`, `src/data/offline.js` |
 | Building | Node.js | `scripts/build.mjs` (esbuild) |
 | Layer stack, looks, labels, popups | Main thread, WebGL | `src/map/layer-specs.js`, `src/map/map.js`, `src/panels/layers.js`, `src/catalog/popup.js` |
@@ -165,6 +166,7 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   ├── report/              the printable report (loaded when used)
 │   ├── web/                 web services: ArcGIS REST, WMS, WMTS, OGC API, XYZ; web layer specs
 │   ├── tools/               the processing toolbox: tool registry, vector SQL builders, running a tool
+│   ├── edit/                editable layers and the edit session (terra-draw); their DuckDB tables
 │   ├── ui/                  h(), toasts, icons, palette, themes, help, status bar
 │   └── styles/              tokens, base, shell, map, panels, themes (CSS)
 ├── scripts/                 build, serve, vendor DuckDB, data preparation, benchmarks
@@ -386,6 +388,10 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `tools/vector.js` | yes | Vector tools as DuckDB SQL builders over temporary tables (longitude/latitude `geom`, `rumb_fid`), measuring in the region's projection; selection SQL; the field calculator and its `$area_sqmi`-style helpers; Delaunay (Bowyer–Watson, in JS) | `buffer`, `dissolve`, `spatialJoin`, `selectByExpression`, `fieldCalculator`, `GEOMETRY_HELPERS`, `delaunay`, … |
 | `tools/run.js` | no | Runs a tool: its layers as temporary tables, the SQL, the result imported as a GeoJSON file (a new table and layer) or applied as a selection; Log and History (lazy) | `runTool`, `layerInfo`, `toolLayers`, `RESULT_LIMIT` |
 | `panels/toolbox.js` | no | The Toolbox panel: search, the tool tree, forms built from the inputs (field and value pickers, helpers), History (lazy) | `createToolbox` |
+| `edit/model.js` | yes | Editable layers: field types and names, typing values, inferring a copy's fields, table names; the session's edit buffer with undo; rings and parts as terra-draw shapes and back; moves in Web Mercator; snapping to vertices and edges; the table's SQL | `createBuffer`, `explode`, `assemble`, `translation`, `snapPoint`, `coerce`, `inferFields`, `createTableSQL` |
+| `edit/tables.js` | no | Keeps each editable layer's DuckDB table in step with its features (made again after a save, an undo or an opened project; dropped with the layer) | `watchEditableTables` |
+| `edit/layers.js` | no | The New layer and Make an editable copy dialogs (lazy) | `newLayer`, `editableCopy`, `copyProblem` |
+| `edit/session.js` | no | The edit session: terra-draw in the map, the edit bar, the attribute form, clicks that open features, snapping, copy and paste, save (with `ST_IsValid`) or discard (lazy) | `startSession` |
 | `panels/browser.js` | no | The Browser panel: connections, presets, the service tree, adding and downloading (lazy) | `createBrowser` |
 | `panels/imports.js` | no | Unzipping, the layer and CRS choosers, mapping imports (lazy) | `importFiles` |
 | `panels/projects.js` | no | Projects on this device, Version history (lazy) | `openProjects`, `openVersions` |
@@ -625,6 +631,11 @@ font downloads only when a theme uses it.
   separator and `@panels`, `@layouts`, `@bookmarks` for lists the menu bar
   fills in. A command's optional `short` label is used in menus. A menu with
   no items is hidden. F10 focuses the bar.
+- While a layer is edited, `app.editing.key(e)` takes Delete, Backspace,
+  Escape and Ctrl/⌘ C and V first, and Undo and Redo (with their menu
+  labels) go to the session's own undo; a save then becomes one step of the
+  project's undo (`app.autosave.checkpoint()` closes the step before and
+  after it).
 - The toolbar (`#toolbar` in `index.html`) runs commands by `data-command`
   and picks the map tool by `data-mode` (pan, identify, select, measure;
   `atlas.setMode`).
@@ -700,7 +711,8 @@ says so.
     the app next starts.
 - **`.rumb` project** (a stored ZIP):
   - `project.json`: `{ format: "rumb", version: 2, state, files }`; the state
-    includes query layers (GeoJSON), settings, comparisons, results,
+    includes query layers (GeoJSON), editable layers (their features, with
+    `editable: { table, geometry, fields }`), settings, comparisons, results,
     bookmarks and the camera. Each entry of `files` is an import:
     `{ table, main, reader, label, choices, files: [{ name, path, size }] }`.
     Version 1 projects (one file per import) still open.
@@ -730,6 +742,7 @@ least two weeks old.
 | @zip.js/zip.js | 2.8.11 | BSD-3-Clause | Project files, unzipping imports (zip, KMZ), zipping Shapefile exports |
 | sql.js | 1.16.0 | MIT | SQLite for GeoPackage exports (`data/geopackage.js`); its wasm is `vendor/sqljs-1.16.0/`, both loaded on first use |
 | flatgeobuf | 4.6.0 | BSD-3-Clause | FlatGeobuf exports, a lazy chunk; brings its own flatbuffers 25.9.23 (Apache-2.0), slice-source and @repeaterjs/repeater (MIT) |
+| terra-draw, terra-draw-maplibre-gl-adapter | 1.40.0, 1.5.0 | MIT | Drawing and editing (point, line and polygon modes; select mode for corners, midpoints and moves), a lazy chunk with `edit/session.js`. It has no holes or multipart shapes, so the session gives it each ring or part as its own shape; it refuses coordinates finer than nine decimals and moves shapes in Web Mercator, so `edit/model.js` rounds and measures moves there |
 | hyparquet | 1.32.0 | MIT | Parquet tables and tile-layer values, a lazy chunk |
 | gsap (with ScrambleTextPlugin) | 3.15.1 | GSAP Standard "no charge" licence (not OSI open source; free for this use) | Animated readouts, a lazy chunk loaded only with motion allowed |
 | pmtiles (with fflate) | 4.5.0 | BSD-3-Clause (MIT) | Vector tiles from one file by range requests, a lazy chunk |
@@ -916,6 +929,15 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       and an error that adds nothing (`field-calculator`); History reopening
       a run, undo, and the history kept with the project
       (`tool-history-rerun`);
+    - **editing:** an area drawn, its attribute form checking types, a
+      bowtie refused at save, and the saved table's types
+      (`digitize-polygon`); a corner dragged, a midpoint added and a corner
+      deleted, undo and redo, and the whole area moved (`vertex-edit`);
+      snapping to a station and to a tract's edge, and not with snapping
+      off (`snap`); the attribute form and a table cell of an editable copy
+      (`attribute-edit`); Discard, the stop dialog, and the project's undo
+      of a save (`discard`); saved edits and their typed table after a
+      reload, unsaved ones gone (`edits-survive-reload`);
     - **sharing and output:** share links in a second browser; exports
       (CSV, GeoJSON, GeoParquet read back; `export-formats`: GeoPackage,
       Shapefile, FlatGeobuf in projected systems and KML, each imported back

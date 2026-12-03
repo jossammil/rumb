@@ -228,6 +228,8 @@ async function check(name, fn) {
     console.log(`FAIL  ${name}: ${lines[0]}`);
     // Playwright's call log says what a timed-out action was waiting for.
     for (const line of lines.slice(1, 8)) if (line.trim()) console.log("      " + line.trim());
+    const at = error.stack?.split("\n").find((l) => l.includes("e2e.mjs:"));
+    if (at) console.log("      " + at.trim());
     if (shots) {
       await page
         ?.screenshot({ path: path.join(shots, `${which}-FAIL-${name}.png`) })
@@ -2969,6 +2971,341 @@ await check("tool-history-rerun", async () => {
   await p.reload();
   await ready(p);
   await p.waitForFunction(() => window.rumb.state.toolRuns?.length === 1 && window.rumb.state.layers.some((l) => l.name === "Fire stations buffer 1 mi"));
+  await p.context().close();
+});
+
+// ---- Editing (edit/session.js) ----------------------------------------------
+/** A map position on the page, for the mouse. */
+const pageXY = (p, lonlat) =>
+  p.evaluate((ll) => {
+    const q = window.rumb.map.project(ll),
+      r = window.rumb.map.getCanvas().getBoundingClientRect();
+    return [r.left + q.x, r.top + q.y];
+  }, lonlat);
+/** The map's center on the page, offset by [dx, dy] pixels. */
+const mapPoint = (p, dx = 0, dy = 0) =>
+  p.evaluate(([dx, dy]) => {
+    const r = window.rumb.map.getCanvas().getBoundingClientRect();
+    return [r.left + r.width / 2 + dx, r.top + r.height / 2 + dy];
+  }, [dx, dy]);
+const lonlatAt = (p, [x, y]) =>
+  p.evaluate(([x, y]) => {
+    const r = window.rumb.map.getCanvas().getBoundingClientRect();
+    return window.rumb.map.unproject([x - r.left, y - r.top]).toArray();
+  }, [x, y]);
+/** A click on the map that is not a double-click. */
+const clickMap = async (p, [x, y], options = {}) => {
+  await p.mouse.move(x, y, { steps: 2 });
+  await p.mouse.click(x, y, options);
+  await p.waitForTimeout(350);
+};
+const dragMap = async (p, [x, y], [dx, dy]) => {
+  await p.mouse.move(x, y, { steps: 2 });
+  await p.mouse.down();
+  await p.mouse.move(x + dx, y + dy, { steps: 14 });
+  await p.mouse.up();
+  await p.waitForTimeout(250);
+};
+const editStatus = (p, text) => p.waitForFunction((t) => document.querySelector("#edit-status")?.textContent.includes(t), text);
+const editedFeatures = (p) => p.evaluate(() => window.rumb.app.editing.features());
+/** Settles the map at a place and zoom. */
+const viewAt = async (p, center, zoom) => {
+  await p.evaluate(([c, z]) => window.rumb.map.jumpTo({ center: c, zoom: z }), [center, zoom]);
+  await p.waitForFunction(() => window.rumb.map.loaded() && !window.rumb.map.isMoving());
+  await p.waitForTimeout(300);
+};
+/** Layer ▸ New layer: name, kind (polygon, line or point) and fields ([name, type]); the session starts. */
+async function newEditLayer(p, name, kind, fields = []) {
+  await p.click('.menubar-item[data-menu="layer"]');
+  await p.locator('.menu-item[data-command="new-layer"]').click();
+  await p.fill("#new-layer-name", name);
+  await p.check("#new-layer-kind-" + kind);
+  // The dialog starts with a text field "name"; this list replaces it.
+  await p.locator("#new-layer-fields li button").click();
+  for (const [field, type] of fields) {
+    await p.click("#new-layer-add-field");
+    await p.locator("#new-layer-fields li input").last().fill(field);
+    await p.locator("#new-layer-fields li select").last().selectOption(type);
+  }
+  await p.click("#new-layer-create");
+  await p.locator("#edit-bar").waitFor();
+  return p.evaluate(() => window.rumb.app.editing.layerId);
+}
+const tableRowsOf = (p, sql) => p.evaluate(async (q) => (await (await window.rumb.app.ws.db()).query(q)).rows, sql);
+/** Fire stations, then an editable copy of them, being edited. */
+async function editableStations(p) {
+  await addLibrary(p, "fire_stations_2020");
+  await p.click('.menubar-item[data-menu="layer"]');
+  await p.locator('.menu-item[data-command="editable-copy"]').click();
+  expect((await p.inputValue("#copy-layer-name")) === "Fire stations (editable)", "copy name");
+  await p.click("#copy-layer-go");
+  await p.waitForFunction(() => window.rumb.state.layers.some((l) => l.name === "Fire stations (editable)" && l.collection.features.length === 1043));
+  await p.click("#edit-toggle");
+  await p.locator("#edit-bar").waitFor();
+  return p.evaluate(() => window.rumb.app.editing.layerId);
+}
+
+await check("digitize-polygon", async () => {
+  const p = await openPage();
+  await newEditLayer(p, "Survey areas", "polygon", [["name", "text"], ["visits", "integer"]]);
+  await viewAt(p, [-90.18, 32.3], 12);
+  await p.click("#edit-tool-add");
+  const corners = [await mapPoint(p, -90, -70), await mapPoint(p, 90, -70), await mapPoint(p, 90, 70), await mapPoint(p, -90, 70)];
+  for (const c of corners) await clickMap(p, c);
+  await clickMap(p, corners[0]);
+  // The attribute form checks each field's type.
+  await p.locator("#edit-field-name").waitFor();
+  await p.fill("#edit-field-name", "North lot");
+  await p.fill("#edit-field-visits", "three");
+  await p.click("#edit-attributes-save");
+  await waitText(".edit-attributes .form-error", "not a number", p);
+  await p.fill("#edit-field-visits", "3");
+  await p.click("#edit-attributes-save");
+  await editStatus(p, "1 feature added, not saved");
+  // A shape whose edges cross is not saved.
+  const bow = [await mapPoint(p, 120, 100), await mapPoint(p, 220, 180), await mapPoint(p, 220, 100), await mapPoint(p, 120, 180)];
+  for (const c of bow) await clickMap(p, c);
+  await clickMap(p, bow[0]);
+  await p.locator("#edit-field-name").waitFor();
+  await p.locator(".edit-attributes button", { hasText: "Skip" }).click();
+  await editStatus(p, "2 features added");
+  await p.click("#edit-save");
+  await waitText("#toast", "not valid (fid 2)", p);
+  expect((await p.evaluate(() => window.rumb.state.layers.find((l) => l.editable).collection.features.length)) === 0, "an invalid shape was saved");
+  // Undo takes the bowtie back; Save keeps the rest.
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("ControlOrMeta+z");
+  await editStatus(p, "1 feature added");
+  await p.click("#edit-save");
+  await editStatus(p, "1 feature, no changes");
+  const saved = await p.evaluate(() => window.rumb.state.layers.find((l) => l.editable).collection.features);
+  expect(saved.length === 1 && saved[0].geometry.type === "Polygon" && saved[0].geometry.coordinates[0].length === 5, "saved shape " + JSON.stringify(saved[0]?.geometry).slice(0, 80));
+  expect(saved[0].properties.name === "North lot" && saved[0].properties.visits === 3, "saved attributes " + JSON.stringify(saved[0].properties));
+  // Each corner is where it was clicked, or snapped to a tract within the tolerance.
+  const placed = await Promise.all(saved[0].geometry.coordinates[0].slice(0, 4).map((c) => pageXY(p, c)));
+  expect(corners.every((c) => placed.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) <= 12)), "corners not where they were clicked: " + JSON.stringify([corners, placed]));
+  // Its table has the fields' types, for Data and SQL.
+  await p.waitForFunction(async () => (await window.rumb.app.ws.db()).tables().some((t) => t.name === "survey_areas" && t.rows === 1));
+  const [row] = await tableRowsOf(p, "SELECT fid, name, visits, typeof(visits) AS t, ST_GeometryType(geometry) AS g FROM survey_areas");
+  expect(row.fid === 1 && row.name === "North lot" && row.visits === 3 && row.t === "BIGINT" && row.g === "POLYGON", "table row " + JSON.stringify(row));
+  await openPanel(p, "data");
+  await waitText("#table-list", "Editable layer · Survey areas", p);
+  await shot("digitize-polygon", p);
+  await p.context().close();
+});
+
+await check("vertex-edit", async () => {
+  const p = await openPage();
+  const id = await newEditLayer(p, "Parcels", "polygon");
+  await viewAt(p, [-90.18, 32.3], 12);
+  await p.click("#edit-tool-add");
+  const corners = [await mapPoint(p, -80, -80), await mapPoint(p, 80, -80), await mapPoint(p, 80, 80), await mapPoint(p, -80, 80)];
+  for (const c of corners) await clickMap(p, c);
+  await clickMap(p, corners[0]);
+  await editStatus(p, "1 feature added");
+  await p.click("#edit-save");
+  await editStatus(p, "1 feature, no changes");
+  // Edit: a click on the area opens it; its corners take a drag.
+  await p.click("#edit-tool-edit");
+  await clickMap(p, await mapPoint(p, 10, 10));
+  await p.waitForFunction(() => window.rumb.app.editing.openFids.length === 1);
+  const ring = async () => (await editedFeatures(p))[0].geometry.coordinates[0];
+  const before = await ring();
+  const corner = await pageXY(p, before[1]);
+  await dragMap(p, corner, [60, 0]);
+  await editStatus(p, "1 feature changed");
+  const moved = await ring();
+  const target = await lonlatAt(p, [corner[0] + 60, corner[1]]);
+  expect(Math.abs(moved[1][0] - target[0]) < 2e-4 && Math.abs(moved[1][1] - before[1][1]) < 2e-4, "the corner did not follow: " + JSON.stringify([before[1], moved[1], target]));
+  expect(moved.length === 5, "corners " + moved.length);
+  // A midpoint dragged becomes a new vertex; a right-click on one deletes it.
+  const mid = await pageXY(p, [(moved[2][0] + moved[3][0]) / 2, (moved[2][1] + moved[3][1]) / 2]);
+  await dragMap(p, mid, [0, 40]);
+  await p.waitForFunction(() => window.rumb.app.editing.features()[0].geometry.coordinates[0].length === 6);
+  const added = (await ring()).find((q) => !moved.some((m) => Math.abs(m[0] - q[0]) < 1e-9 && Math.abs(m[1] - q[1]) < 1e-9));
+  await clickMap(p, await pageXY(p, added), { button: "right" });
+  await p.waitForFunction(() => window.rumb.app.editing.features()[0].geometry.coordinates[0].length === 5);
+  // Undo and redo step through the session.
+  await p.keyboard.press("ControlOrMeta+z");
+  await p.waitForFunction(() => window.rumb.app.editing.features()[0].geometry.coordinates[0].length === 6);
+  await p.evaluate(() => window.rumb.runCommand("redo"));
+  await p.waitForFunction(() => window.rumb.app.editing.features()[0].geometry.coordinates[0].length === 5);
+  // Dragging inside the area moves all of it.
+  const whole = await ring();
+  await dragMap(p, await mapPoint(p, -20, 0), [0, 50]);
+  await p.waitForFunction(() => window.rumb.app.editing.undoLabel === "move feature");
+  const shifted = await ring();
+  // Every corner the same way down on the screen (a drag is even in Mercator, not in
+  // degrees; terra-draw takes the drag's first pixels as its start).
+  const from = await Promise.all(whole.map((q) => pageXY(p, q))),
+    to = await Promise.all(shifted.map((q) => pageXY(p, q)));
+  const down = to[0][1] - from[0][1];
+  expect(down > 35 && to.every((q, i) => Math.abs(q[1] - from[i][1] - down) < 0.5 && Math.abs(q[0] - from[i][0]) < 0.5), "not moved as one: " + JSON.stringify([from, to]));
+  await p.click("#edit-save");
+  await editStatus(p, "1 feature, no changes");
+  const [row] = await tableRowsOf(p, "SELECT ST_NPoints(geometry) AS n FROM parcels");
+  expect(Number(row.n) === 5, "saved vertices " + row.n);
+  expect(Math.abs((await p.evaluate((id) => window.rumb.app.layerById(id).collection.features[0].geometry.coordinates[0][0][1], id)) - shifted[0][1]) < 1e-9, "saved shape is not the moved one");
+  await shot("vertex-edit", p);
+  await p.context().close();
+});
+
+await check("snap", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await newEditLayer(p, "Hydrants", "point");
+  const station = await p.evaluate(() => window.rumb.app.layerById("fire_stations_2020").collection.features[0].geometry.coordinates);
+  await viewAt(p, station, 15);
+  await p.click("#edit-tool-add");
+  const at = await pageXY(p, station);
+  // 6 px off: the point lands on the station.
+  await clickMap(p, [at[0] + 5, at[1] + 3]);
+  await editStatus(p, "1 feature added");
+  let [snapped] = await editedFeatures(p);
+  expect(snapped.geometry.coordinates[0] === station[0] && snapped.geometry.coordinates[1] === station[1], "not snapped: " + JSON.stringify([snapped.geometry.coordinates, station]));
+  // With snapping off it lands where it was clicked.
+  await p.click("#edit-snap");
+  expect((await p.getAttribute("#edit-snap", "aria-pressed")) === "false", "snapping still on");
+  await clickMap(p, [at[0] + 5, at[1] + 3]);
+  await editStatus(p, "2 features added");
+  const loose = await pageXY(p, (await editedFeatures(p))[1].geometry.coordinates);
+  // At the click (WebKit truncates the mouse to whole pixels: up to √2 px off), not on the station.
+  expect(Math.hypot(loose[0] - at[0] - 5, loose[1] - at[1] - 3) < 1.5 && Math.hypot(loose[0] - at[0], loose[1] - at[1]) > 4, "snapped with snapping off: " + JSON.stringify([loose, at]));
+  // Snapping to an edge: a line's end lands on a tract boundary.
+  await p.click("#edit-snap");
+  const edge = await p.evaluate((s) => {
+    const app = window.rumb.app;
+    const tract = app.layerById(app.ws.ref.id).collection.features.find((f) => f.geometry.type === "Polygon");
+    const [a, b] = tract.geometry.coordinates[0];
+    return { a, b, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], center: s };
+  }, station);
+  await viewAt(p, edge.mid, 16);
+  const mid = await pageXY(p, edge.mid);
+  await clickMap(p, [mid[0] + 2, mid[1] - 4]);
+  await editStatus(p, "3 features added");
+  const onEdge = (await editedFeatures(p))[2].geometry.coordinates;
+  // The distance from the point to the segment a–b, in degrees.
+  const { a, b } = edge;
+  const t = ((onEdge[0] - a[0]) * (b[0] - a[0]) + (onEdge[1] - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
+  const off = Math.hypot(a[0] + t * (b[0] - a[0]) - onEdge[0], a[1] + t * (b[1] - a[1]) - onEdge[1]);
+  expect(off < 1e-7, "not on the tract's edge: " + off);
+  await p.context().close();
+});
+
+await check("attribute-edit", async () => {
+  const p = await openPage();
+  await editableStations(p);
+  const first = await p.evaluate(() => window.rumb.app.editing.features()[0]);
+  // A click on a station while editing opens it for editing, not a popup.
+  await viewAt(p, first.geometry.coordinates, 14);
+  await clickMap(p, await pageXY(p, first.geometry.coordinates));
+  await p.waitForFunction((fid) => window.rumb.app.editing.openFids.includes(fid), first.fid);
+  expect(!(await p.locator(".maplibregl-popup").count()), "identify opened while editing");
+  // The attribute form of the open feature.
+  await p.click("#edit-attributes");
+  await p.fill("#edit-field-city", "Gulfport");
+  await p.click("#edit-attributes-save");
+  await editStatus(p, "1 feature changed");
+  // A cell of the attribute table changes on a double-click.
+  await p.click('#toolbar [data-command="attribute-table"]');
+  await p.locator(".grid-row").first().waitFor();
+  // The table is long: search brings the station's row into view.
+  await p.fill("#table-search", first.properties.name);
+  // The search applies after a pause in typing: wait for the table to show only that row.
+  await p.waitForFunction((fid) => {
+    const rows = document.querySelectorAll(".grid-row");
+    return rows.length === 1 && rows[0].dataset.fid === String(fid);
+  }, first.fid);
+  const col = await p.evaluate(() => [...document.querySelectorAll(".grid-head-cell")].findIndex((c) => c.dataset.col === "name"));
+  expect(col >= 0, "no name column");
+  await p.locator(`.grid-row[data-fid="${first.fid}"] .grid-cell[data-col="${col}"]`).dblclick();
+  await p.locator(".grid-input").fill("Station One");
+  await p.keyboard.press("Enter");
+  await p.waitForFunction((fid) => window.rumb.app.editing.features().find((f) => f.fid === fid).properties.name === "Station One", first.fid);
+  await p.fill("#table-search", "Station One");
+  await waitText(`.grid-row[data-fid="${first.fid}"]`, "Station One", p);
+  await editStatus(p, "1 feature changed");
+  await p.click("#edit-save");
+  await editStatus(p, "1,043 features, no changes");
+  const [row] = await tableRowsOf(p, "SELECT name, city FROM fire_stations_editable WHERE fid = " + first.fid);
+  expect(row.name === "Station One" && row.city === "Gulfport", "saved row " + JSON.stringify(row));
+  // The library layer itself is as it was.
+  expect((await p.evaluate(() => window.rumb.app.layerById("fire_stations_2020").collection.features[0].properties.name)) === first.properties.name, "the library layer changed");
+  await shot("attribute-edit", p);
+  await p.context().close();
+});
+
+await check("discard", async () => {
+  const p = await openPage();
+  const id = await editableStations(p);
+  const count = () => p.evaluate((id) => window.rumb.app.layerById(id).collection.features.length, id);
+  const fid = await p.evaluate(() => window.rumb.app.editing.features()[4].fid);
+  const remove = async () => {
+    await p.evaluate((fid) => window.rumb.app.editing.open([fid]), fid);
+    await p.locator("#map canvas").focus();
+    await p.keyboard.press("Delete");
+    await editStatus(p, "1 feature deleted");
+  };
+  await remove();
+  expect((await editedFeatures(p)).length === 1042 && (await count()) === 1043, "deleting reached the layer before saving");
+  await p.click("#edit-discard");
+  await editStatus(p, "1,043 features, no changes");
+  // Stopping with unsaved edits asks: Discard keeps the layer as it was…
+  await remove();
+  await p.click("#edit-stop");
+  await p.click("#edit-stop-discard");
+  await p.waitForFunction(() => !window.rumb.app.editing && !document.querySelector("#edit-bar"));
+  expect((await count()) === 1043, "discarded edits were kept");
+  // …Save keeps the edits, and the project's undo takes them back.
+  await p.click("#edit-toggle");
+  await p.locator("#edit-bar").waitFor();
+  await remove();
+  await p.click("#edit-stop");
+  await p.click("#edit-stop-save");
+  await p.waitForFunction(() => !window.rumb.app.editing);
+  expect((await count()) === 1042, "saved edits were lost");
+  await p.waitForFunction(async () => (await window.rumb.app.ws.db()).tables().some((t) => t.name === "fire_stations_editable" && t.rows === 1042));
+  await autosaved(p);
+  await p.click('.menubar-item[data-menu="edit"]');
+  await waitText('.menu-item[data-command="undo"]', "Undo save edits to Fire stations (editable)", p);
+  await p.locator('.menu-item[data-command="undo"]').click();
+  await p.waitForFunction((id) => window.rumb.app.layerById(id)?.collection.features.length === 1043, id);
+  await p.waitForFunction(async () => (await window.rumb.app.ws.db()).tables().some((t) => t.name === "fire_stations_editable" && t.rows === 1043));
+  await p.context().close();
+});
+
+await check("edits-survive-reload", async () => {
+  const p = await openPage();
+  const id = await newEditLayer(p, "Trails", "line", [["trail", "text"], ["opened", "date"]]);
+  await viewAt(p, [-89.6, 31.3], 12);
+  await p.click("#edit-tool-add");
+  const pts = [await mapPoint(p, -100, 40), await mapPoint(p, 0, -30), await mapPoint(p, 100, 20)];
+  for (const c of pts) await clickMap(p, c);
+  await clickMap(p, pts[2]);
+  await p.fill("#edit-field-trail", "Longleaf");
+  await p.fill("#edit-field-opened", "2026-04-18");
+  await p.click("#edit-attributes-save");
+  await p.click("#edit-save");
+  await editStatus(p, "1 feature, no changes");
+  // An unsaved line is not kept.
+  const more = [await mapPoint(p, -60, 80), await mapPoint(p, 60, 80)];
+  for (const c of more) await clickMap(p, c);
+  await clickMap(p, more[1]);
+  await p.locator(".edit-attributes button", { hasText: "Skip" }).click();
+  await editStatus(p, "1 feature added, not saved");
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await p.waitForFunction((id) => window.rumb.app.layerById(id)?.collection.features.length === 1, id, { timeout: 60000 });
+  const f = await p.evaluate((id) => window.rumb.app.layerById(id).collection.features[0], id);
+  expect(f.geometry.type === "LineString" && f.geometry.coordinates.length === 3 && f.properties.trail === "Longleaf" && f.properties.opened === "2026-04-18", "kept feature " + JSON.stringify(f).slice(0, 160));
+  // Its table comes back when the database opens, with the date typed.
+  await p.waitForFunction(async () => (await window.rumb.app.ws.db()).tables().some((t) => t.name === "trails" && t.rows === 1), null, { timeout: 60000 });
+  const [row] = await tableRowsOf(p, "SELECT trail, typeof(opened) AS t, CAST(opened AS VARCHAR) AS d FROM trails");
+  expect(row.trail === "Longleaf" && row.t === "DATE" && row.d === "2026-04-18", "table " + JSON.stringify(row));
+  // Editing again picks up where the saved layer is.
+  await p.evaluate((id) => window.rumb.app.startEditing(id), id);
+  await editStatus(p, "1 feature, no changes");
   await p.context().close();
 });
 
