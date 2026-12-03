@@ -34,6 +34,18 @@ const relation = (name, label) => ({
   ],
   default: "intersects",
 });
+const SELECT_MODE = {
+  name: "mode",
+  kind: "enum",
+  label: "Selection",
+  options: [
+    ["new", "Create a new selection"],
+    ["add", "Add to the selection"],
+    ["remove", "Remove from the selection"],
+    ["within", "Select within the selection"],
+  ],
+  default: "new",
+};
 const nearDistance = { name: "distance", kind: "distance", label: "Distance", default: { value: 1, unit: "mi" }, when: (p) => p.predicate === "near" };
 
 /** `name(p)` names the new layer; `p` holds the form's values (layers by name). */
@@ -235,6 +247,24 @@ const VECTOR_TOOLS = [
     sql: vector.extractByLocation,
   },
   {
+    id: "select-expression",
+    label: "Select by expression",
+    group: "Vector selection and joins",
+    help: 'Selects the features where a condition holds, written as a SQL WHERE clause, such as "poverty_pct" > 30. The layer becomes the current layer.',
+    inputs: [{ ...anyLayer("layer", "Select from"), whole: true }, { name: "expression", kind: "expression", of: "layer", label: "Condition" }, SELECT_MODE],
+    select: true,
+    sql: vector.selectByExpression,
+  },
+  {
+    id: "select-location",
+    label: "Select by location",
+    group: "Vector selection and joins",
+    help: "Selects the features that meet (or do not meet) any feature of another layer. The layer becomes the current layer.",
+    inputs: [{ ...anyLayer("layer", "Select from"), whole: true }, relation("predicate", "Where features"), nearDistance, anyLayer("overlay", "Features of"), SELECT_MODE],
+    select: true,
+    sql: vector.selectByLocation,
+  },
+  {
     id: "grid",
     label: "Create grid",
     group: "Vector creation",
@@ -281,6 +311,20 @@ const VECTOR_TOOLS = [
     run: "delaunay",
   },
   {
+    id: "field-calculator",
+    label: "Field calculator",
+    group: "Vector table",
+    help: "A new field, or an existing one recomputed, from a DuckDB expression over the layer's fields. $area_sqmi, $length_mi, $x, $y and the like measure each feature in the region's projection. The result is a new layer; the original stays as it was.",
+    inputs: [
+      anyLayer("layer"),
+      { name: "field", kind: "text", label: "Field name (new, or one to replace)" },
+      { name: "type", kind: "enum", label: "Type", options: Object.entries(vector.FIELD_TYPES).map(([v, t]) => [v, t.label]), default: "auto" },
+      { name: "expression", kind: "expression", of: "layer", label: "Expression", helpers: true },
+    ],
+    name: (p) => p.layer.name + " with " + p.field,
+    sql: vector.fieldCalculator,
+  },
+  {
     id: "geometry-fields",
     label: "Add geometry fields",
     group: "Vector table",
@@ -318,6 +362,19 @@ const OWN_TOOLS = [
 
 export const TOOLS = [...VECTOR_TOOLS, ...OWN_TOOLS];
 export const toolById = (id) => TOOLS.find((t) => t.id === id) || null;
+
+/** A selection after a select tool found `found`: new, add, remove or within. */
+export function combineSelection(current, found, mode = "new") {
+  const now = new Set(current.map(String));
+  const hits = found.map(String);
+  if (mode === "add") return [...new Set([...now, ...hits])];
+  if (mode === "remove") {
+    const drop = new Set(hits);
+    return [...now].filter((id) => !drop.has(id));
+  }
+  if (mode === "within") return hits.filter((id) => now.has(id));
+  return [...new Set(hits)];
+}
 
 /** A tool's inputs that apply, given the form's values so far. */
 export const activeInputs = (tool, values = {}) => (tool.inputs || []).filter((i) => !i.when || i.when(values));

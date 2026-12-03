@@ -37,7 +37,7 @@ const collection = (features) => ({ type: "FeatureCollection", features });
  *     setCompare, select, visibleIds, camera, graticule, retheme }
  * `layer` in onSelect is a rumb layer id, or "cmp" while Compare is showing.
  */
-export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPointer = () => {} }) {
+export function initMap({ region, regionPath, onSelect, onBox = () => {}, onLasso = () => {}, onPointer = () => {} }) {
   workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
   maplibregl.setWorkerUrl(workerUrl);
   const map = new maplibregl.Map({
@@ -181,8 +181,10 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
   // A tool (measuring, drawing, placing) can take the map's clicks and moves.
   let captured = null;
   // The map tool: "identify" (a click opens a feature), "select" (clicks add
-  // to the selection, a drag draws a box) or "pan" (clicks pick nothing).
+  // to the selection, a drag draws a box), "lasso" (clicks add, a drag draws
+  // a freehand shape) or "pan" (clicks pick nothing).
   let mode = "identify";
+  const selecting = () => mode === "select" || mode === "lasso";
   map.on("click", (e) => {
     if (captured) return captured.click?.(e.lngLat.toArray(), e);
     if (mode === "pan") return;
@@ -207,7 +209,7 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
       found.push({ layer, id: pickedId(f) });
     }
     if (found.length)
-      onSelect({ ...found[0], hits: found, lngLat: e.lngLat, additive: e.originalEvent?.shiftKey || mode === "select" });
+      onSelect({ ...found[0], hits: found, lngLat: e.lngLat, additive: e.originalEvent?.shiftKey || selecting() });
   });
 
   // The select tool's box: a drag on the map selects the features it covers.
@@ -218,13 +220,25 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
     return [e.clientX - r.left, e.clientY - r.top];
   };
   container.addEventListener("pointerdown", (e) => {
-    if (mode !== "select" || captured || e.button > 0) return;
-    box = { from: local(e), to: null, el: null, pointer: e.pointerId, additive: e.shiftKey };
+    if (!selecting() || captured || e.button > 0) return;
+    box = { from: local(e), to: null, el: null, pointer: e.pointerId, additive: e.shiftKey, path: mode === "lasso" ? [local(e)] : null };
   });
   addEventListener("pointermove", (e) => {
     if (!box || e.pointerId !== box.pointer) return;
     const [x, y] = local(e);
     if (!box.el && Math.hypot(x - box.from[0], y - box.from[1]) < 5) return;
+    if (box.path) {
+      // A freehand lasso: the path drawn as an SVG outline over the map.
+      if (!box.el) {
+        box.el = container.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+        box.el.setAttribute("class", "select-lasso");
+        box.el.append(document.createElementNS("http://www.w3.org/2000/svg", "polygon"));
+      }
+      const last = box.path.at(-1);
+      if (Math.hypot(x - last[0], y - last[1]) >= 3) box.path.push([x, y]);
+      box.el.firstChild.setAttribute("points", box.path.map((p) => p.join(",")).join(" "));
+      return;
+    }
     box.el ||= container.appendChild(Object.assign(document.createElement("div"), { className: "select-box" }));
     box.to = [x, y];
     Object.assign(box.el.style, {
@@ -240,6 +254,10 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
     box = null;
     if (!done.el) return;
     done.el.remove();
+    if (done.path) {
+      if (done.path.length >= 3) onLasso({ ring: done.path.map((p) => map.unproject(p).toArray()), additive: done.additive });
+      return;
+    }
     const { from, to } = done;
     const ids = interactiveLayers().filter((id) => map.getLayer(id));
     const features = ids.length
@@ -269,7 +287,7 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
       return;
     }
     map.getCanvas().style.cursor =
-      mode === "pan" ? "" : hits(e.point).length || deckHit(e.point) ? "pointer" : mode === "select" ? "crosshair" : "";
+      mode === "pan" ? "" : hits(e.point).length || deckHit(e.point) ? "pointer" : selecting() ? "crosshair" : "";
     onPointer(e.lngLat);
   });
   map.getCanvasContainer().addEventListener("mouseleave", () => onPointer(null));
@@ -302,13 +320,13 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
       if (handlers) map.doubleClickZoom.disable();
       else map.doubleClickZoom.enable();
     },
-    /** Sets the map tool: "identify", "select" or "pan". */
+    /** Sets the map tool: "identify", "select", "lasso" or "pan". */
     setMode(next) {
       mode = next;
       box?.el?.remove();
       box = null;
-      for (const handler of [map.dragPan, map.boxZoom]) next === "select" ? handler.disable() : handler.enable();
-      map.getCanvas().style.cursor = next === "select" ? "crosshair" : "";
+      for (const handler of [map.dragPan, map.boxZoom]) selecting() ? handler.disable() : handler.enable();
+      map.getCanvas().style.cursor = selecting() ? "crosshair" : "";
     },
     get mode() {
       return mode;

@@ -222,19 +222,38 @@ export function attributeJoin({ layer, table, key, tableKey }) {
   return `SELECT ${[attrs("a"), ...b].join(", ")}, a.geom AS geom FROM ${layer.rel} AS a LEFT JOIN ${table.rel} AS b ON ${k("a", key)} = ${k("b", tableKey)} QUALIFY row_number() OVER (PARTITION BY a.rumb_fid) = 1`;
 }
 
-/** Features where a SQL condition holds (a DuckDB WHERE clause on the layer's fields). */
-export function extractByExpression({ layer, expression }) {
+/** A WHERE condition from a form: one, without semicolons. */
+function condition(expression) {
   const where = String(expression || "").trim();
   if (!where) throw new Error("Enter a condition, such as population > 1000.");
   if (/;/.test(where)) throw new Error("Enter one condition, without semicolons.");
-  return `SELECT ${attrs(layer.rel)}, geom FROM ${layer.rel} WHERE (${where})`;
+  return where;
+}
+/** Whether a feature (alias a) meets any feature of another layer. */
+function meets(overlay, predicate, distance, crs) {
+  const on = predicateSQL(predicate === "disjoint" ? "intersects" : predicate, distance, crs)("a.geom", "b.geom");
+  const exists = `EXISTS (SELECT 1 FROM ${overlay.rel} AS b WHERE ${on})`;
+  return predicate === "disjoint" ? "NOT " + exists : exists;
+}
+
+/** Features where a SQL condition holds (a DuckDB WHERE clause on the layer's fields). */
+export function extractByExpression({ layer, expression }) {
+  return `SELECT ${attrs(layer.rel)}, geom FROM ${layer.rel} WHERE (${condition(expression)})`;
 }
 
 /** Features that meet any feature of another layer. */
 export function extractByLocation({ layer, overlay, predicate = "intersects", distance = null }, { crs }) {
-  const on = predicateSQL(predicate === "disjoint" ? "intersects" : predicate, distance, crs)("a.geom", "b.geom");
-  const exists = `EXISTS (SELECT 1 FROM ${overlay.rel} AS b WHERE ${on})`;
-  return `SELECT ${attrs("a")}, a.geom AS geom FROM ${layer.rel} AS a WHERE ${predicate === "disjoint" ? "NOT " + exists : exists}`;
+  return `SELECT ${attrs("a")}, a.geom AS geom FROM ${layer.rel} AS a WHERE ${meets(overlay, predicate, distance, crs)}`;
+}
+
+/** The ids of features where a condition holds, to select them. */
+export function selectByExpression({ layer, expression }) {
+  return `SELECT rumb_fid FROM ${layer.rel} WHERE (${condition(expression)})`;
+}
+
+/** The ids of features that meet another layer, to select them. */
+export function selectByLocation({ layer, overlay, predicate = "intersects", distance = null }, { crs }) {
+  return `SELECT a.rumb_fid FROM ${layer.rel} AS a WHERE ${meets(overlay, predicate, distance, crs)}`;
 }
 
 // ---- Generators -----------------------------------------------------------------
@@ -355,4 +374,55 @@ export function delaunay(points) {
     for (const e of edges.values()) if (e) tris.push({ v: [e[0], e[1], i], ...circum(e[0], e[1], i) });
   }
   return tris.filter((t) => t.v.every((v) => v < n)).map((t) => t.v);
+}
+
+// ---- Field calculator ------------------------------------------------------------
+
+/** Names an expression can use for a feature's geometry, measured in the region's projection. */
+export const GEOMETRY_HELPERS = {
+  $area_sqmi: { help: "area in square miles", sql: (P) => `(ST_Area(${P("geom")}) / ${AREA_UNITS.sqmi.sqm})` },
+  $area_km2: { help: "area in square kilometres", sql: (P) => `(ST_Area(${P("geom")}) / 1e6)` },
+  $area_acres: { help: "area in acres", sql: (P) => `(ST_Area(${P("geom")}) / ${AREA_UNITS.acres.sqm})` },
+  $length_mi: { help: "length (or perimeter) in miles", sql: (P) => `(CASE WHEN ST_Dimension(geom) = 2 THEN ST_Perimeter(${P("geom")}) ELSE ST_Length(${P("geom")}) END / ${UNITS.mi.metres})` },
+  $length_km: { help: "length (or perimeter) in kilometres", sql: (P) => `(CASE WHEN ST_Dimension(geom) = 2 THEN ST_Perimeter(${P("geom")}) ELSE ST_Length(${P("geom")}) END / 1000)` },
+  $x: { help: "x of the center, in the projection's metres", sql: (P) => `ST_X(${P("ST_Centroid(geom)")})` },
+  $y: { help: "y of the center, in the projection's metres", sql: (P) => `ST_Y(${P("ST_Centroid(geom)")})` },
+  $lon: { help: "longitude of the center", sql: () => "ST_X(ST_Centroid(geom))" },
+  $lat: { help: "latitude of the center", sql: () => "ST_Y(ST_Centroid(geom))" },
+};
+export const FIELD_TYPES = {
+  auto: { label: "As the expression gives", sql: null },
+  number: { label: "Decimal number", sql: "DOUBLE" },
+  integer: { label: "Whole number", sql: "BIGINT" },
+  text: { label: "Text", sql: "VARCHAR" },
+  date: { label: "Date", sql: "DATE" },
+};
+
+/** An expression with its geometry helpers ($area_sqmi…) written out as SQL. */
+export function expandHelpers(expression, crs) {
+  const { P } = projection(crs);
+  return String(expression).replace(/\$[a-z0-9_]+\b/gi, (name) => {
+    const helper = GEOMETRY_HELPERS[name.toLowerCase()];
+    if (!helper) throw new Error("Unknown helper " + name + ". Use one of " + Object.keys(GEOMETRY_HELPERS).join(", ") + ".");
+    return helper.sql(P);
+  });
+}
+
+/**
+ * A field computed for every feature: a new one at the end, or an existing
+ * one replaced where it stands. `type` casts the result (TRY_CAST, so a value
+ * that does not convert is empty).
+ */
+export function fieldCalculator({ layer, field, type = "auto", expression }, { crs }) {
+  const name = String(field || "").trim();
+  if (!name) throw new Error("Name the field.");
+  if (/^(geom|rumb_fid)$/i.test(name)) throw new Error(name + " is a name rumb uses; choose another.");
+  const raw = String(expression || "").trim();
+  if (!raw) throw new Error("Enter an expression, such as round(\"pop\" / $area_sqmi, 1).");
+  if (/;/.test(raw)) throw new Error("Enter one expression, without semicolons.");
+  const t = FIELD_TYPES[type] || FIELD_TYPES.auto;
+  const value = t.sql ? `TRY_CAST((${expandHelpers(raw, crs)}) AS ${t.sql})` : `(${expandHelpers(raw, crs)})`;
+  const existing = layer.fields.find((f) => f.toLowerCase() === name.toLowerCase());
+  if (existing) return `SELECT * EXCLUDE (rumb_fid) REPLACE (${value} AS ${ident(existing)}) FROM ${layer.rel}`;
+  return `SELECT * EXCLUDE (rumb_fid), ${value} AS ${ident(name)} FROM ${layer.rel}`;
 }

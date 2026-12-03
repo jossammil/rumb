@@ -282,7 +282,7 @@ export function createTable(app) {
             type: "button",
             id: "table-select-shown",
             "aria-label": "Select the rows shown",
-            title: "Select the rows shown (up to 2,000)",
+            title: "Select the rows shown (up to 50,000)",
             disabled: !rows.length,
             onclick: () => selectShown(),
           },
@@ -437,8 +437,7 @@ export function createTable(app) {
 
   function selectShown() {
     if (!isCurrent()) app.focusLayer(layer.id);
-    app.selectMany(rows.slice(0, 2000).map((i) => featureId(features[i])));
-    if (rows.length > 2000) app.notify("Selected the first 2,000 rows shown.");
+    app.selectMany(rows.map((i) => featureId(features[i])));
   }
 
   function zoomTo(list) {

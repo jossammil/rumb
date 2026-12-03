@@ -149,3 +149,28 @@ test("forms: defaults, inputs that apply, checks and history labels", () => {
   );
   assert.equal(toolById("buffer").name({ layer: layers.s, distance: { value: 2, unit: "km" } }), "Stations buffer 2 km");
 });
+
+test("select tools: ids from SQL, combined with the selection", async () => {
+  const { combineSelection } = await import("../src/tools/registry.js");
+  assert.deepEqual(combineSelection(["1", "2"], ["2", "3"], "new"), ["2", "3"]);
+  assert.deepEqual(combineSelection(["1", "2"], ["2", "3"], "add"), ["1", "2", "3"]);
+  assert.deepEqual(combineSelection(["1", "2"], ["2", "3"], "remove"), ["1"]);
+  assert.deepEqual(combineSelection(["1", "2"], ["2", "3"], "within"), ["2"]);
+  assert.deepEqual(combineSelection([], [1, 1, 2]), ["1", "2"]);
+  assert.equal(vector.selectByExpression({ layer: rel("a"), expression: "pop > 5" }), 'SELECT rumb_fid FROM "a" WHERE (pop > 5)');
+  assert.match(vector.selectByLocation({ layer: rel("a"), overlay: rel("b"), predicate: "within" }, { crs: ms }), /^SELECT a\.rumb_fid FROM "a" AS a WHERE EXISTS \(SELECT 1 FROM "b" AS b WHERE ST_Within\(a\.geom, b\.geom\)\)$/);
+  for (const id of ["select-expression", "select-location"]) assert.ok(toolById(id).select && toolById(id).inputs[0].whole, id);
+});
+
+test("field calculator: new fields at the end, existing ones replaced in place, geometry helpers", () => {
+  const layer = rel("a", ["name", "Pop"]);
+  const added = vector.fieldCalculator({ layer, field: "density", type: "number", expression: '"Pop" / $area_sqmi' }, { crs: ms });
+  assert.match(added, /^SELECT \* EXCLUDE \(rumb_fid\), TRY_CAST\(\("Pop" \/ \(ST_Area\(ST_Transform\(geom, 'EPSG:4326', 'EPSG:3814', always_xy := true\)\) \/ 2589988\.110336\)\) AS DOUBLE\) AS "density" FROM "a"$/);
+  const replaced = vector.fieldCalculator({ layer, field: "pop", expression: '"Pop" * 2' }, { crs: ms });
+  assert.equal(replaced, 'SELECT * EXCLUDE (rumb_fid) REPLACE (("Pop" * 2) AS "Pop") FROM "a"');
+  assert.match(vector.expandHelpers("$lon + $LAT", ms), /^ST_X\(ST_Centroid\(geom\)\) \+ ST_Y\(ST_Centroid\(geom\)\)$/);
+  assert.throws(() => vector.expandHelpers("$volume", ms), /Unknown helper \$volume/);
+  assert.throws(() => vector.fieldCalculator({ layer, field: "geom", expression: "1" }, { crs: ms }), /a name rumb uses/);
+  assert.throws(() => vector.fieldCalculator({ layer, field: "x", expression: "1; DROP TABLE a" }, { crs: ms }), /one expression/);
+  assert.throws(() => vector.fieldCalculator({ layer, field: " ", expression: "1" }, { crs: ms }), /Name the field/);
+});

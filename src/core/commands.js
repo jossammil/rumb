@@ -29,6 +29,7 @@ export const TOOL_COMMANDS = [
   ["voronoi", "Voronoi polygons…", "Voronoi polygons around points"],
   ["delaunay", "Delaunay triangulation…", "Delaunay triangles between points"],
   ["geometry-fields", "Add geometry fields…", "Add area, length or coordinate fields"],
+  ["field-calculator", "Field calculator…", "Field calculator: a new or recomputed field from an expression"],
 ].map(([id, short, label]) => ({ id: "tool:" + id, label: label + "…", short, group: "Vector" }));
 
 /** { id, label, short?, group } in palette order; `short` names it in menus. Handlers are bound in main.js. */
@@ -47,6 +48,12 @@ export const COMMANDS = [
   { id: "tool-pan", label: "Pan tool: drag the map, clicks pick nothing", short: "Pan", group: "Tools" },
   { id: "tool-identify", label: "Identify tool: click a feature for its values", short: "Identify", group: "Tools" },
   { id: "tool-select", label: "Select tool: click features or drag a box", short: "Select features", group: "Tools" },
+  { id: "tool-select-freehand", label: "Freehand select tool: click features or draw around them", short: "Select freehand", group: "Tools" },
+  { id: "tool-select-polygon", label: "Select features in a polygon you draw", short: "Select in a polygon", group: "Tools" },
+  { id: "tool-select-radius", label: "Select features within a radius (click the center, then the edge)", short: "Select within a radius", group: "Tools" },
+  { id: "select-expression", label: "Select features by expression…", short: "Select by expression…", group: "Select" },
+  { id: "select-location", label: "Select features by location…", short: "Select by location…", group: "Select" },
+  { id: "invert-selection", label: "Invert the selection", group: "Select" },
   { id: "layers", label: "Show layers", short: "Layers panel", group: "Map" },
   { id: "add-layer", label: "Add a layer from the library…", group: "Map" },
   { id: "browser", label: "Show the Browser (library and web services)", short: "Browser panel", group: "Web" },
@@ -151,7 +158,20 @@ export const MENUS = [
   {
     id: "select",
     label: "Select",
-    items: ["tool-select", "-", "select-all", "clear-selection", "zoom-selection"],
+    items: [
+      "tool-select",
+      "tool-select-freehand",
+      "tool-select-polygon",
+      "tool-select-radius",
+      "-",
+      "select-expression",
+      "select-location",
+      "-",
+      "select-all",
+      "invert-selection",
+      "clear-selection",
+      "zoom-selection",
+    ],
   },
   {
     id: "vector",
@@ -184,6 +204,7 @@ export const MENUS = [
       "tool:voronoi",
       "tool:delaunay",
       "-",
+      "tool:field-calculator",
       "tool:geometry-fields",
       "count-points",
       "-",

@@ -5,7 +5,7 @@
 // kept in the project's tool history. Loaded with the Toolbox panel.
 import { featureId } from "../core/features.js";
 import { crsSQL } from "../geo/filter-sql.js";
-import { activeInputs, describeRun, resolveParams } from "./registry.js";
+import { activeInputs, combineSelection, describeRun, resolveParams } from "./registry.js";
 import { delaunay, extentSQL } from "./vector.js";
 
 /** The most features a tool's result holds (the map's cap). */
@@ -103,7 +103,7 @@ export async function runTool(app, tool, values) {
   const params = resolveParams(tool, values, find);
   const ctx = { crs: app.catalog.region.projection };
   const made = [];
-  const name = tool.name(params);
+  const name = tool.select ? null : tool.name(params);
   let sql = "";
   try {
     for (const i of activeInputs(tool, values)) {
@@ -111,6 +111,19 @@ export async function runTool(app, tool, values) {
       else if (i.kind === "layers") params[i.name] = await Promise.all(params[i.name].map((l) => relationOf(app, db, l, made)));
     }
     app.status(tool.label + ": working…", "running");
+    if (tool.select) {
+      sql = tool.sql(params, ctx);
+      const ids = await db.toolIds(sql);
+      const l = params.layer;
+      if (app.state.active !== l.id) app.focusLayer(l.id);
+      const before = app.selection();
+      app.atlas.closePopup();
+      const n = app.selectMany(combineSelection(before, ids, values.mode));
+      record(app, tool, values, null);
+      app.log?.add(tool.label + " SQL:\n" + sql);
+      app.notify(n ? "Selected " + n.toLocaleString("en-US") + " " + (n === 1 ? "feature" : "features") + " of " + l.name + "." : "No feature of " + l.name + " is selected.");
+      return { selected: n, sql };
+    }
     if (tool.prepare === "extent") params.extent = (await db.query(extentSQL(params.layer, ctx), { limit: 1 })).rows[0];
     if (tool.run === "delaunay") sql = await delaunaySQL(db, params.layer, ctx, made);
     else sql = tool.sql(params, ctx);
@@ -122,14 +135,23 @@ export async function runTool(app, tool, values) {
     await importFiles(app, [file], { label: "Toolbox: " + tool.label, name, quiet: true });
     record(app, tool, values, name);
     app.log?.add(tool.label + " SQL:\n" + sql);
-    app.notify(name + ": " + features.length.toLocaleString("en-US") + " features, added to the map.");
     return { name, features: features.length, sql };
   } catch (error) {
     if (sql) app.log?.add(tool.label + " SQL:\n" + sql, true);
-    throw error;
+    throw new Error(readable(error));
   } finally {
     for (const t of made) await db.dropTemp(t).catch(() => {});
   }
+}
+
+/**
+ * An error for the reader: DuckDB's first line (its caret diagram names
+ * rumb's temporary tables), the full SQL being in the Log.
+ */
+function readable(error) {
+  const text = String(error?.message || error);
+  const first = text.split(/\n\s*\n|\nLINE \d+:/)[0].trim();
+  return /Error:/.test(first) ? first + " (the SQL is in the Log)" : first;
 }
 
 /** Delaunay triangles, worked out in the page in the region's projection. */

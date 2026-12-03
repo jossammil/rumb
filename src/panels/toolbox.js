@@ -7,7 +7,19 @@ import { rankItems } from "../ui/palette.js";
 import { $, h, icon } from "../ui/dom.js";
 import { activeInputs, defaults, GROUPS, toolById, TOOLS } from "../tools/registry.js";
 import { layerFields, RESULT_LIMIT, runTool, selectionOf, toolLayers } from "../tools/run.js";
-import { UNITS } from "../tools/vector.js";
+import { GEOMETRY_HELPERS, UNITS } from "../tools/vector.js";
+
+// Functions the field calculator offers to insert (DuckDB's own; any other works too).
+// [what is inserted, its button, what it does]
+const FUNCTIONS = [
+  ["round( , 1)", "round()", "round(x, 1): to one decimal"],
+  ["coalesce( , 0)", "coalesce()", "coalesce(x, 0): 0 where x is empty"],
+  ["nullif( , 0)", "nullif()", "nullif(x, 0): empty where x is 0, to divide by it"],
+  ["CASE WHEN  THEN  ELSE  END", "CASE WHEN…", "a value by condition"],
+  ["concat( , ' ', )", "concat()", "text joined together"],
+  ["upper( )", "upper()", "text in capitals"],
+  ["substr( , 1, 5)", "substr()", "part of a text"],
+];
 
 export function createToolbox(app) {
   const mount = $("toolbox-panel");
@@ -120,7 +132,7 @@ export function createToolbox(app) {
       case "layer": {
         const layers = toolLayers(app).filter((l) => !i.geometry || i.geometry.includes(l.geometry));
         if (!layers.length) return h("p", { class: "subtle", text: "No " + (i.geometry ? i.geometry.join(" or ") + " " : "") + "layer is on the map." });
-        const selectedCount = v?.id ? selectionOf(app, v.id).length : 0;
+        const selectedCount = v?.id && !i.whole ? selectionOf(app, v.id).length : 0;
         return h(
           "div",
           { class: "tool-layer" },
@@ -209,13 +221,36 @@ export function createToolbox(app) {
       case "boolean":
         return h("label", { class: "check" }, h("input", { id, type: "checkbox", name: i.name, checked: !!v, onchange: (e) => set(e.target.checked) }), " " + i.label);
       case "expression": {
-        const area = h("textarea", { id, name: i.name, rows: 3, spellcheck: false, placeholder: "\"population\" > 1000", text: v || "", oninput: (e) => set(e.target.value, false) });
+        const area = h("textarea", {
+          id,
+          name: i.name,
+          rows: 3,
+          spellcheck: false,
+          placeholder: i.helpers ? 'round("pop" / $area_sqmi, 1)' : '"population" > 1000',
+          text: v || "",
+          oninput: (e) => set(e.target.value, false),
+        });
         const insert = (text) => {
           const at = area.selectionStart ?? area.value.length;
           area.value = area.value.slice(0, at) + text + area.value.slice(area.selectionEnd ?? at);
           area.focus();
           area.selectionStart = area.selectionEnd = at + text.length;
           set(area.value, false);
+        };
+        // A field's values, to insert after it: a sample of up to 12, sorted.
+        const samples = h("div", { class: "tool-fields tool-values", "aria-label": "Values: click to insert", hidden: true });
+        const showValues = (field) => {
+          const l = app.layerById(values[i.of]?.id ?? values[i.of]);
+          const seen = new Set();
+          for (const f of l?.collection?.features || []) {
+            const x = f.properties?.[field];
+            if (x != null && x !== "") seen.add(x);
+            if (seen.size >= 200) break;
+          }
+          const list = [...seen].sort((a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b)))).slice(0, 12);
+          const literal = (x) => (typeof x === "number" ? String(x) : "'" + String(x).replaceAll("'", "''") + "'");
+          samples.hidden = !list.length;
+          samples.replaceChildren(...list.map((x) => h("button", { type: "button", class: "tool-field", text: literal(x), onclick: () => insert(literal(x)) })));
         };
         return h(
           "div",
@@ -224,8 +259,26 @@ export function createToolbox(app) {
           h(
             "div",
             { class: "tool-fields", "aria-label": "Fields: click to insert" },
-            fieldsOf(i.of).map((f) => h("button", { type: "button", class: "tool-field", text: f, onclick: () => insert('"' + f.replaceAll('"', '""') + '"') })),
+            fieldsOf(i.of).map((f) =>
+              h("button", {
+                type: "button",
+                class: "tool-field",
+                text: f,
+                onclick: () => {
+                  insert('"' + f.replaceAll('"', '""') + '"');
+                  showValues(f);
+                },
+              }),
+            ),
           ),
+          samples,
+          i.helpers &&
+            h(
+              "div",
+              { class: "tool-fields tool-helpers", "aria-label": "Geometry and functions: click to insert" },
+              Object.entries(GEOMETRY_HELPERS).map(([name, x]) => h("button", { type: "button", class: "tool-field", text: name, title: x.help, onclick: () => insert(name) })),
+              FUNCTIONS.map(([text, label, help]) => h("button", { type: "button", class: "tool-field", text: label, title: help, onclick: () => insert(text) })),
+            ),
         );
       }
       default:
@@ -248,7 +301,7 @@ export function createToolbox(app) {
       ),
       h("p", { class: "subtle toolbox-help", text: tool.help }),
       ...rows,
-      h("p", { class: "subtle", text: "The result is a new layer and table (up to " + RESULT_LIMIT.toLocaleString("en-US") + " features)." }),
+      h("p", { class: "subtle", text: tool.select ? "The layer's features are selected; the Table and Identify show them." : "The result is a new layer and table (up to " + RESULT_LIMIT.toLocaleString("en-US") + " features)." }),
       h("div", { class: "toolbox-actions" }, run),
     );
     form.onsubmit = (e) => {
