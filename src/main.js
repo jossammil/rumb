@@ -59,6 +59,7 @@ import { countPoints } from "./geo/counts.js";
 import { applyFilter, projectedIndex } from "./geo/filter.js";
 import { formatPosition } from "./core/settings.js";
 import { createWorkbench } from "./panels/workbench.js";
+import { watchEditableTables } from "./edit/tables.js";
 import { $, addIcons, h, on, report, toast } from "./ui/dom.js";
 import { setupDrop } from "./ui/drop.js";
 import { openHelp } from "./ui/help.js";
@@ -124,7 +125,10 @@ async function start() {
   $("brand-region").setAttribute("aria-label", catalog.region.name + ": change state");
   const ws = createWorkspace(catalog, {
     status: (m) => status(m, "loading"),
-    onDatabase: (s) => app.statusbar?.database(s),
+    onDatabase: (s) => {
+      app.statusbar?.database(s);
+      if (s === "ready") app.syncEditable?.();
+    },
     // Tile layers need the PMTiles reader, a lazy chunk.
     onTiles: () => import("./map/tiles.js").then((m) => m.registerTiles(app.atlas.addProtocol)),
   });
@@ -303,7 +307,7 @@ async function start() {
     layer: () => app.layerById(store.state.active),
     /** A layer's geometry kind: "polygon", "point", "line" or "mixed". */
     kindOf: (l) =>
-      l.web?.raster ? "raster" : l.meta?.geometry || l.web?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
+      l.web?.raster ? "raster" : l.editable?.geometry || l.meta?.geometry || l.web?.geometry || (l.id === ws.ref.id ? "polygon" : kindOf(l.collection.features)),
     /** Changes the focus layer's stack entry (its look or label) and redraws. */
     setLook(patch) {
       const { stack, active } = store.state;
@@ -526,7 +530,7 @@ async function start() {
                 ? " cells · kernel density surface"
                 : l.flows
                   ? " flows · from the imported table " + l.flows
-                  : " features · " + (l.reference ? ref.name : l.source ? (l.source.startsWith("Toolbox: ") ? "Made by " + l.source.slice(9) : "Imported " + l.source) : "Local query layer")),
+                  : " features · " + (l.reference ? ref.name : l.editable ? "editable layer" : l.source ? (l.source.startsWith("Toolbox: ") ? "Made by " + l.source.slice(9) : "Imported " + l.source) : "Local query layer")),
             credit: l.name,
             context: l.name,
           },
@@ -1021,6 +1025,7 @@ async function start() {
   app.inspector = createInspector(app);
   app.analysis = createAnalysis(app);
   app.bench = createWorkbench(app);
+  app.syncEditable = watchEditableTables(app);
   app.compare = createCompare(app);
   app.files = createFiles(app);
   app.statusbar = createStatusbar(app);
@@ -1405,6 +1410,8 @@ function wire(app) {
       return app.toolbox.load().then((t) => t.history(), report);
     },
     ...Object.fromEntries(COMMANDS.filter((c) => c.id.startsWith("tool:")).map((c) => [c.id, () => app.toolbox.open(c.id.slice(5))])),
+    "new-layer": () => import("./edit/layers.js").then((m) => m.newLayer(app)),
+    "editable-copy": () => import("./edit/layers.js").then((m) => m.editableCopy(app, app.layer())),
     "add-service": () => {
       app.docks.show("browser");
       return app.browser.load().then((b) => b.focus(), report);

@@ -58,6 +58,8 @@ export const COMMANDS = [
   { id: "add-layer", label: "Add a layer from the library…", group: "Map" },
   { id: "browser", label: "Show the Browser (library and web services)", short: "Browser panel", group: "Web" },
   { id: "add-service", label: "Add a web service (ArcGIS, WMS, WMTS, OGC API, XYZ)…", short: "Add a web service…", group: "Web" },
+  { id: "new-layer", label: "New editable layer (points, lines or areas)…", short: "New layer…", group: "Editing" },
+  { id: "editable-copy", label: "Make an editable copy of the current layer", short: "Make an editable copy", group: "Editing" },
   { id: "layer-down", label: "Make the layer below current", group: "Map" },
   { id: "layer-up", label: "Make the layer above current", group: "Map" },
   { id: "roads-position", label: "Draw roads above or below areas", group: "Map" },
@@ -154,7 +156,7 @@ export const MENUS = [
       "theme-next",
     ],
   },
-  { id: "layer", label: "Layer", items: ["add-layer", "add-service", "import", "-", "layers", "style", "attribute-table", "-", "layer-up", "layer-down", "roads-position"] },
+  { id: "layer", label: "Layer", items: ["add-layer", "add-service", "import", "new-layer", "-", "editable-copy", "-", "layers", "style", "attribute-table", "-", "layer-up", "layer-down", "roads-position"] },
   {
     id: "select",
     label: "Select",

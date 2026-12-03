@@ -58,11 +58,13 @@ export function createWorkbench(app) {
     );
   // The reference layer, its attribute tables (once the database has them) and imports.
   const attributeTables = () => (app.ws.databaseOpen ? app.ws.sqlTables() : []);
-  const tables = () => [ref.id, ...attributeTables().map((t) => t.name), ...app.ws.inputs.keys()];
+  const editable = () => app.state.layers.filter((l) => l.editable);
+  const tables = () => [ref.id, ...attributeTables().map((t) => t.name), ...app.ws.inputs.keys(), ...editable().map((l) => l.editable.table)];
   const tableTitle = (t) =>
     t === ref.id
       ? app.catalog.region.name + " " + (ref.nouns || "features")
-      : attributeTables().find((x) => x.name === t)?.title || (app.ws.inputs.has(t) ? specLabel(app.ws.inputs.get(t)) : t);
+      : attributeTables().find((x) => x.name === t)?.title ||
+        (app.ws.inputs.has(t) ? specLabel(app.ws.inputs.get(t)) : editable().find((l) => l.editable.table === t) ? "Editable layer · " + editable().find((l) => l.editable.table === t).name : t);
   const idText = () => app.catalog.region.name + " " + noun + " " + ref.idField;
 
   function showTables() {

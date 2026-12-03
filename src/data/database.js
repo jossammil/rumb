@@ -8,6 +8,7 @@ import {
 } from "@duckdb/duckdb-wasm";
 import { baseName, detectXY, layerTableName, MissingCRS, specOf, stemOf } from "./formats.js";
 import { ident, sqlString } from "./sql.js";
+import { createTableSQL, invalidSQL, tableRows } from "../edit/model.js";
 
 const appURL = (path) => new URL(path, document.baseURI).href;
 const geoTypes = new Set(["GEOMETRY", "WKB_BLOB"]);
@@ -388,7 +389,7 @@ export async function openDatabase({ reference }) {
   async function dropTable(name) {
     const info = sources.get(name);
     if (!info || name === refTable) return;
-    await conn.query("DROP VIEW IF EXISTS " + ident(name));
+    await conn.query((info.editable ? "DROP TABLE IF EXISTS " : "DROP VIEW IF EXISTS ") + ident(name));
     for (const p of info.paths) await engine.dropFile(p).catch(() => {});
     sources.delete(name);
   }
@@ -657,6 +658,33 @@ export async function openDatabase({ reference }) {
       await engine.dropFile(file).catch(() => {});
     }
   }
+  // ---- Editable layers (edit/tables.js) --------------------------------------
+  /** Runs fn(path) with features written as a rows file for the editable-table SQL. */
+  async function withRows(features, fields, fn) {
+    const path = "rumb_edit_" + crypto.randomUUID() + ".json";
+    await engine.registerFileBuffer(path, new TextEncoder().encode(JSON.stringify(tableRows(features, fields))));
+    try {
+      return await fn(path);
+    } finally {
+      await engine.dropFile(path).catch(() => {});
+    }
+  }
+  /** The fids of features ({ fid, properties, geometry }) whose shapes are not valid. */
+  async function invalidShapes(features, fields) {
+    return withRows(features, fields, async (path) => (await execute(invalidSQL(fields, path))).map((r) => Number(r.fid)));
+  }
+  /**
+   * An editable layer's table, made again from its features: a table of its
+   * own (not a view over a file), with each field's type, fid and geometry.
+   */
+  async function setEditable(name, features, fields) {
+    if (name === refTable) throw new Error("That name is taken.");
+    if (sources.has(name) && !sources.get(name).editable) await dropTable(name);
+    await withRows(features, fields, (path) => conn.query(createTableSQL(name, fields, path)));
+    const columns = await describe("SELECT * FROM " + ident(name));
+    sources.set(name, { paths: [], columns, geometry: "geometry", rows: features.length, editable: true });
+    return inspect(name);
+  }
   // ---- The toolbox (tools/run.js) ----------------------------------------------
   /**
    * A layer's features (a GeoJSON collection in longitude and latitude, each
@@ -753,6 +781,8 @@ export async function openDatabase({ reference }) {
       addFeatures: serial(addFeatures),
       addQuery: serial(addQuery),
       dropTemp: serial(dropTemp),
+      invalidShapes: serial(invalidShapes),
+      setEditable: serial(setEditable),
       tables,
       toolFeatures: serial(toolFeatures),
       /** A select tool's ids (its SELECT's rumb_fid column), as text. */

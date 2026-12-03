@@ -289,6 +289,8 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
   return {
     catalog,
     ref,
+    /** Whether the database has been asked for (it opens on first use). */
+    opened: () => !!databasePromise,
     asset,
     loadDisplay,
     neighbors,

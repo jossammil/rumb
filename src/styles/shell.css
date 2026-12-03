@@ -803,3 +803,44 @@ button.project-name:hover {
   margin: 4px 0 0;
   font-size: 0.95em;
 }
+
+/* Editable layers (edit/layers.js): the New layer and copy dialogs */
+.dialog-body label.stack {
+  display: block;
+  margin: 12px 0 4px;
+  color: var(--text2);
+  font-size: 0.82rem;
+}
+.dialog-body > input[type="text"] {
+  width: 100%;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius, 4px);
+  cursor: pointer;
+}
+.choice:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.field-rows {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.field-rows li {
+  display: grid;
+  grid-template-columns: 1fr 11rem auto;
+  gap: 6px;
+  align-items: center;
+}
+.form-error {
+  color: var(--sem-error);
+  min-height: 1.2em;
+}
