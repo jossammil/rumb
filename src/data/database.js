@@ -362,6 +362,28 @@ export async function openDatabase({ reference }) {
     return addSource(spec, name, { ...spec.choices, ...choices });
   }
   const importFile = (file, preferredName) => importSource(file, preferredName);
+  /**
+   * GeoJSON geometries in longitude and latitude, reprojected to a CRS by
+   * PROJ, in the same order (null stays null).
+   */
+  async function reproject(geometries, code) {
+    const path = "rumb_reproject_" + crypto.randomUUID() + ".geojson";
+    const collection = {
+      type: "FeatureCollection",
+      features: geometries.map((geometry, i) => ({ type: "Feature", properties: { rumb_i: i }, geometry })),
+    };
+    await engine.registerFileBuffer(path, new TextEncoder().encode(JSON.stringify(collection)));
+    try {
+      const rows = await execute(
+        "SELECT rumb_i, ST_AsGeoJSON(ST_Transform(geom, 'EPSG:4326', " + sqlString(code) + ", always_xy:=true))::VARCHAR AS g FROM ST_Read(" + sqlString(path) + ")",
+      );
+      const out = new Array(geometries.length).fill(null);
+      for (const r of rows) out[r.rumb_i] = r.g ? JSON.parse(r.g) : null;
+      return out;
+    } finally {
+      await engine.dropFile(path).catch(() => {});
+    }
+  }
   /** Drops an imported table and its files. */
   async function dropTable(name) {
     const info = sources.get(name);
@@ -407,10 +429,10 @@ export async function openDatabase({ reference }) {
   }
   /**
    * Streams a query's rows as GeoJSON features, up to `limit` rows and the
-   * geometry budget. `simplify` (degrees) simplifies geometry for display.
-   * `truncated` is false, "rows" or "bytes".
+   * geometry budget (`maxBytes`). `simplify` (degrees) simplifies geometry
+   * for display. `truncated` is false, "rows" or "bytes".
    */
-  async function mapQuery(input, { idColumn = idField, limit = 50000, simplify = 0 } = {}) {
+  async function mapQuery(input, { idColumn = idField, limit = 50000, simplify = 0, maxBytes = geometryLimit } = {}) {
     safeLimit(limit, 50000);
     const sql = await selectStatement(input);
     const columns = await describe("SELECT * FROM (" + sql + ") AS described");
@@ -459,7 +481,7 @@ export async function openDatabase({ reference }) {
         const row = plain(arrowRow.toJSON());
         const raw = row[gname];
         bytes += raw?.length || 0;
-        if (++seen > limit || bytes > geometryLimit) {
+        if (++seen > limit || bytes > maxBytes) {
           truncated = seen > limit ? "rows" : "bytes";
           break;
         }
@@ -658,6 +680,7 @@ export async function openDatabase({ reference }) {
       probe: serial(probe),
       dropTable: serial(dropTable),
       extentOf: serial(extentOf),
+      reproject: serial(reproject),
       addTable: serial(addTable),
       query: serial(query),
       mapQuery: serial(mapQuery),

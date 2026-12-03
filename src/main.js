@@ -379,6 +379,8 @@ async function start() {
       if (store.state.view === "compare") status($("cmp-count").textContent);
       else status(number(app.records().length, 0) + " features · " + app.layer().name);
     },
+    /** Whether a file or query operation is running. */
+    busy: () => locked,
     /** Runs one file or query operation at a time, reporting its error. */
     async perform(button, operation) {
       if (locked) {

@@ -661,7 +661,9 @@ least two weeks old.
 | @duckdb/duckdb-wasm | 1.32.0 | MIT | SQL, spatial joins and Parquet in the browser |
 | @geoda/lisa | 0.0.25 | MIT | GeoDaLib observed Local Moran on binary weights (everything else is rumb's own code) |
 | jsts | 2.12.1 | EDL-1.0 / EPL-1.0 | DE-9IM contiguity for imported polygons |
-| @zip.js/zip.js | 2.8.11 | BSD-3-Clause | Project files |
+| @zip.js/zip.js | 2.8.11 | BSD-3-Clause | Project files, unzipping imports (zip, KMZ), zipping Shapefile exports |
+| sql.js | 1.16.0 | MIT | SQLite for GeoPackage exports (`data/geopackage.js`); its wasm is `vendor/sqljs-1.16.0/`, both loaded on first use |
+| flatgeobuf | 4.6.0 | BSD-3-Clause | FlatGeobuf exports, a lazy chunk; brings its own flatbuffers 25.9.23 (Apache-2.0), slice-source and @repeaterjs/repeater (MIT) |
 | hyparquet | 1.32.0 | MIT | Parquet tables and tile-layer values, a lazy chunk |
 | gsap (with ScrambleTextPlugin) | 3.15.1 | GSAP Standard "no charge" licence (not OSI open source; free for this use) | Animated readouts, a lazy chunk loaded only with motion allowed |
 | pmtiles (with fflate) | 4.5.0 | BSD-3-Clause (MIT) | Vector tiles from one file by range requests, a lazy chunk |

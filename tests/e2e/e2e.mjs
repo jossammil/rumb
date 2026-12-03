@@ -1254,6 +1254,59 @@ await check("import-crs-prompt", async () => {
   await p.context().close();
 });
 
+await check("export-formats", async () => {
+  const p = await openPage();
+  // One file in, and the import finished (each toast reads the same).
+  const imported = async (file) => {
+    const n = await p.evaluate(() => window.rumb.state.stack.length);
+    await p.setInputFiles("#file-picker", file);
+    await p.waitForFunction((n) => window.rumb.state.stack.length === n + 1 && !window.rumb.app.busy(), n);
+  };
+  await imported(fixture("counties.fgb"));
+  // The current layer, its feature count and whether every coordinate is in Mississippi.
+  const current = () =>
+    p.evaluate(() => {
+      const l = window.rumb.app.layerById(window.rumb.state.active);
+      const out = [];
+      const walk = (c) => (typeof c[0] === "number" ? out.push(c) : c.forEach(walk));
+      for (const f of l.collection.features) walk(f.geometry.coordinates);
+      return { name: l.name, source: l.source, n: l.collection.features.length, ok: out.length > 0 && out.every(([x, y]) => x > -92 && x < -88 && y > 30 && y < 35.1) };
+    });
+  const exported = async (format, crs) => {
+    await p.keyboard.press("w");
+    await p.locator("#export-go").waitFor();
+    await p.selectOption("#export-format", format);
+    if (crs) await p.selectOption("#export-crs", crs);
+    return download("#export-go", p);
+  };
+  // Each file goes out in a projected system and comes back where it was;
+  // each export is of the layer the previous one brought back.
+  const runs = [
+    ["gpkg", "EPSG:3814", "rt_gpkg.gpkg", "GeoPackage"],
+    ["shp", "EPSG:2254", "rt_shp.zip", "Shapefile"],
+    ["fgb", "EPSG:5070", "rt_fgb.fgb", "FlatGeobuf"],
+    ["kml", null, "rt_kml.kml", "KML"],
+  ];
+  for (const [format, crs, name, source] of runs) {
+    const from = (await current()).name;
+    const bytes = await exported(format, crs);
+    expect(lastDownloadName.startsWith(from + "."), format + " named " + lastDownloadName);
+    await imported({ name, mimeType: "application/octet-stream", buffer: bytes });
+    const got = await current();
+    expect(got.n === 12 && got.source === source && got.ok, format + " round trip " + JSON.stringify(got));
+  }
+  // KML is always longitude and latitude.
+  await p.keyboard.press("w");
+  await p.selectOption("#export-format", "kml");
+  expect(await p.isDisabled("#export-crs"), "KML offers a coordinate system");
+  await p.click("#dialog .dialog-close");
+  // CSV of points in a projected system: x and y in feet.
+  await imported(fixture("stations.xlsx"));
+  const csv = csvRows(await exported("csv", "EPSG:2254"));
+  expect(csv.length === 25 && csv.every((r) => Math.abs(Number(r.x)) > 1000 && Number(r.y) > 1000 && !("lon" in r)), "CSV x and y " + JSON.stringify(csv[0]));
+  await p.context().close();
+});
+
 await check("mobile", async () => {
   const p = await openPage({ width: 390, height: 844 });
   // One panel at a time, picked along the foot.
@@ -2136,6 +2189,7 @@ await check("exports", async () => {
   // CSV of what the filter keeps, with distances and the drawn color.
   await p.keyboard.press("w");
   expect((await p.inputValue("#export-scope")) === "filtered", "filtered by default");
+  await p.selectOption("#export-format", "csv");
   const csv = csvRows(await download("#export-go", p));
   expect(csv.length === ref.stations25.length, "CSV rows " + csv.length);
   expect(JSON.stringify(csv.map((r) => r.id).sort()) === JSON.stringify(ref.stations25), "CSV ids");
