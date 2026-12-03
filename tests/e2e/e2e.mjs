@@ -3219,6 +3219,10 @@ await check("attribute-edit", async () => {
   const col = await p.evaluate(() => [...document.querySelectorAll(".grid-head-cell")].findIndex((c) => c.dataset.col === "name"));
   expect(col >= 0, "no name column");
   await p.locator(`.grid-row[data-fid="${first.fid}"] .grid-cell[data-col="${col}"]`).dblclick();
+  await p.locator(".grid-input").fill("Station");
+  // The edit session redraws the table as it changes: an open cell keeps its box and what was typed.
+  await p.evaluate(() => window.rumb.app.table.render());
+  expect((await p.inputValue(".grid-input")) === "Station", "the cell's box lost what was typed");
   await p.locator(".grid-input").fill("Station One");
   await p.keyboard.press("Enter");
   await p.waitForFunction((fid) => window.rumb.app.editing.features().find((f) => f.fid === fid).properties.name === "Station One", first.fid);

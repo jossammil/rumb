@@ -118,6 +118,7 @@ export function createTable(app) {
       return;
     }
     lastWindow = key;
+    const resume = takeEdit();
     windowEl.style.transform = "translateY(" + first * ROW + "px)";
     const out = [];
     for (let k = first; k < last; k++) {
@@ -146,6 +147,7 @@ export function createTable(app) {
       );
     }
     windowEl.replaceChildren(...out);
+    reopenEdit(resume);
   }
 
   function headCell(c, j) {
@@ -209,7 +211,17 @@ export function createTable(app) {
     );
   }
 
+  /**
+   * Redraws the table. A cell being edited survives it: the edit session
+   * redraws on every change, and one can land while a cell's box is open.
+   */
   function render() {
+    const resume = takeEdit();
+    drawTable();
+    reopenEdit(resume);
+  }
+
+  function drawTable() {
     if (!app.docks?.isVisible("table")) return;
     const before = layer?.id,
       top = scroller?.scrollTop || 0;
@@ -380,8 +392,35 @@ export function createTable(app) {
     drawRows();
   }
 
+  // The cell whose box is open: { fid, field, input, drop() }.
+  let activeEdit = null;
+
+  /** Takes the open cell box out of the table before a redraw: what was typed, and where. */
+  function takeEdit() {
+    if (!activeEdit) return null;
+    const { fid, field, input, original, drop } = activeEdit;
+    activeEdit = null;
+    drop();
+    return { fid, field, text: input.value, focused: document.activeElement === input, value: original };
+  }
+
+  /** Opens the box again in the redrawn cell; when its row is gone, keeps what was typed. */
+  function reopenEdit(resume) {
+    if (!resume) return;
+    const j = columns.findIndex((c) => c.field === resume.field && c.edit);
+    const row = j < 0 || !windowEl ? null : [...windowEl.children].find((r) => Number(features[rows[Number(r.dataset.k)]]?.properties.fid) === resume.fid);
+    const cell = row?.querySelector(`.grid-cell[data-col="${j}"]`);
+    if (cell && session()) return editCell(cell, row, columns[j], resume);
+    if (resume.text !== resume.value)
+      try {
+        session()?.setValue(resume.fid, resume.field, resume.text);
+      } catch (err) {
+        toast(resume.field + ": " + err.message, { error: true });
+      }
+  }
+
   /** A cell as a text box: Enter (or leaving it) keeps the value, Esc puts it back. */
-  function editCell(cell, row, c) {
+  function editCell(cell, row, c, resume = null) {
     const f = features[rows[Number(row.dataset.k)]];
     const fid = Number(f.properties.fid);
     const value = f.properties[c.field];
@@ -391,19 +430,26 @@ export function createTable(app) {
       value: value == null ? "" : String(value),
       "aria-label": c.field + " of feature " + fid,
     });
+    const original = value == null ? "" : String(value);
+    if (resume) input.value = resume.text;
     let done = false;
+    const edit = { fid, field: c.field, input, original, drop: () => (done = true) };
     const finish = (keep) => {
       if (done) return;
-      if (keep && input.value !== (value == null ? "" : String(value))) {
+      // Setting the value redraws the table, which removes the box (a blur): it is closed first.
+      done = true;
+      if (activeEdit === edit) activeEdit = null;
+      if (keep && input.value !== original) {
         try {
           session().setValue(fid, c.field, input.value);
         } catch (err) {
           toast(c.field + ": " + err.message, { error: true });
+          done = false;
+          activeEdit = edit;
           input.focus();
           return;
         }
       }
-      done = true;
       lastWindow = "";
       drawRows();
       scroller.focus({ preventScroll: true });
@@ -415,8 +461,10 @@ export function createTable(app) {
     });
     input.addEventListener("blur", () => finish(true));
     cell.replaceChildren(input);
+    activeEdit = edit;
+    if (resume && !resume.focused) return;
     input.focus();
-    input.select();
+    if (!resume) input.select();
   }
 
   /** Redraws after a change of filters or sort, keeping focus where it was. */
