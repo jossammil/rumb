@@ -979,3 +979,8 @@
 #fields-table {
   overflow-x: auto;
 }
+.field-error {
+  margin: 6px 0 0;
+  color: var(--sem-error);
+  font-size: 0.78rem;
+}

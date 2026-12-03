@@ -7,6 +7,7 @@
 // Format: "1." + base64url(deflate-raw(JSON)), or "0." + base64url(JSON)
 // where the browser cannot compress. Pure apart from CompressionStream.
 import { normalizeFilter } from "../geo/filter.js";
+import { normalizeLabelStyle } from "../map/labels.js";
 import { normalizeRules } from "../map/rules.js";
 import { normalizeFieldConfig } from "./fields.js";
 import { METHODS } from "../stats/methods.js";
@@ -68,6 +69,7 @@ export function shareState(state, { camera, isShared, reference }) {
       if (e.label) out.l = e.label;
       if (e.name) out.nm = e.name;
       if (e.fields) out.fd = e.fields;
+      if (e.labelStyle) out.ls = e.labelStyle;
       if (e.group && groups.some((g) => g.id === e.group)) out.g = groups.findIndex((g) => g.id === e.group);
       if (e.counts?.length) out.n = e.counts.filter(isShared);
       if (e.derived?.length)
@@ -232,6 +234,7 @@ export function readShare(data, { known, palettes, region }) {
       ...(str(e.l) && { label: e.l }),
       ...(str(e.nm, 80) && { name: e.nm }),
       ...(normalizeFieldConfig(e.fd) && { fields: normalizeFieldConfig(e.fd) }),
+      ...(normalizeLabelStyle(e.ls) && { labelStyle: normalizeLabelStyle(e.ls) }),
       ...(Number.isInteger(e.g) && groups[e.g] && { group: groups[e.g].id }),
       ...(Array.isArray(e.n) && { counts: e.n.filter((x) => typeof x === "string" && known(x)) }),
       ...(Array.isArray(e.dv) && {

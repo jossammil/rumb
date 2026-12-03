@@ -415,7 +415,8 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
     setStyle(id, style) {
       const l = layers.get(id);
       if (!l) return;
-      const before = specShape(l.specs);
+      const before = specShape(l.specs),
+        prev = new Map(l.specs.map((s) => [s.id, s.spec]));
       l.style = style;
       l.specs = specsFor(id);
       if (specShape(l.specs) !== before) {
@@ -435,8 +436,13 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
         return;
       }
       for (const s of l.specs) {
+        const old = prev.get(s.id) || {};
+        // Properties the new look leaves out go back to MapLibre's defaults.
+        for (const prop of Object.keys(old.paint || {})) if (!(prop in (s.spec.paint || {}))) map.setPaintProperty(s.id, prop, undefined);
+        for (const prop of Object.keys(old.layout || {})) if (!(prop in (s.spec.layout || {}))) map.setLayoutProperty(s.id, prop, undefined);
         for (const [prop, value] of Object.entries(s.spec.paint || {})) map.setPaintProperty(s.id, prop, value);
-        for (const [prop, value] of Object.entries(s.spec.layout || {})) map.setLayoutProperty(s.id, prop, value);
+        for (const [prop, value] of Object.entries(s.spec.layout || {})) if (prop !== "visibility") map.setLayoutProperty(s.id, prop, value);
+        if (old.minzoom !== s.spec.minzoom || old.maxzoom !== s.spec.maxzoom) map.setLayerZoomRange(s.id, s.spec.minzoom ?? 0, s.spec.maxzoom ?? 24);
       }
     },
     /**

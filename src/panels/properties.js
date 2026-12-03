@@ -5,6 +5,8 @@
 import { number, plural } from "../catalog/format.js";
 import { QUALITATIVE } from "../map/classify.js";
 import { normalizeFieldConfig } from "../core/fields.js";
+import { mapColors } from "../map/basemap-style.js";
+import { fillTemplate, LABEL_DEFAULTS, normalizeLabelStyle, templateFields } from "../map/labels.js";
 import { describeRule, normalizeRules, OPS } from "../map/rules.js";
 import { $, h, options } from "../ui/dom.js";
 
@@ -188,6 +190,96 @@ export function createProperties(app) {
     );
   }
 
+  // ---- Labels -------------------------------------------------------------------
+
+  function renderLabels() {
+    const l = app.layer(),
+      kind = app.kindOf(l),
+      e = entry();
+    const ls = e.labelStyle || {};
+    const on = !!(e.label || ls.text);
+    const set = (patch) => setEntry({ labelStyle: normalizeLabelStyle({ ...ls, ...patch }) });
+    const fields = fieldsOf(l);
+    const first = l.collection.features.find((f) => f.properties)?.properties || {};
+    const field = (label, control) => [h("label", { for: control.id, text: label }), control];
+    const number = (id, key, min, max, step, value, placeholder) =>
+      h("input", {
+        id,
+        type: "number",
+        min,
+        max,
+        step,
+        value: value ?? "",
+        placeholder: placeholder ?? "",
+        onchange: (ev) => set({ [key]: ev.target.value === "" ? undefined : Number(ev.target.value) }),
+      });
+    const theme = mapColors();
+    $("label-options").replaceChildren(
+      h(
+        "div",
+        { class: "look-grid" },
+        ...field(
+          "Text",
+          h("input", {
+            id: "label-text",
+            type: "text",
+            value: ls.text || "",
+            placeholder: e.label ? "{" + e.label + "}" : "{name} ({city})",
+            title: "Fields in braces, other text as it is",
+            onchange: (ev) => set({ text: ev.target.value }),
+          }),
+        ),
+        ...field("Size", number("label-size", "size", 6, 32, 1, ls.size ?? LABEL_DEFAULTS.size)),
+        ...field("Color", h("input", { id: "label-color", type: "color", value: ls.color || theme.label, onchange: (ev) => set({ color: ev.target.value }) })),
+        ...field("Halo", h("input", { id: "label-halo", type: "color", value: ls.halo || theme.halo, onchange: (ev) => set({ halo: ev.target.value }) })),
+        ...field("Halo width", number("label-halo-width", "haloWidth", 0, 4, 0.1, ls.haloWidth ?? LABEL_DEFAULTS.haloWidth)),
+        ...field(
+          "Placement",
+          h(
+            "select",
+            { id: "label-placement", onchange: (ev) => set({ placement: ev.target.value }) },
+            options(
+              [
+                ["auto", kind === "line" ? "Along the line" : kind === "point" ? "Below the point" : "Over the area"],
+                ["point", "Over each feature"],
+                ["line", "Along lines"],
+              ],
+              ls.placement || "auto",
+            ),
+          ),
+        ),
+        ...field("Show from zoom", number("label-minzoom", "minZoom", 0, 22, 1, ls.minZoom, kind === "point" ? "8" : "5")),
+        ...field("Hide past zoom", number("label-maxzoom", "maxZoom", 0, 22, 1, ls.maxZoom, "any")),
+        ...field(
+          "Priority",
+          h(
+            "select",
+            { id: "label-priority", title: "Where labels collide, larger values win", onchange: (ev) => set({ priority: ev.target.value }) },
+            options([["", "None"], ...fields.filter((f) => numeric(l, f)).map((f) => [f, app.label(f, l)])], ls.priority || ""),
+          ),
+        ),
+      ),
+      h(
+        "label",
+        { class: "checkbox" },
+        h("input", { type: "checkbox", id: "label-overlap", checked: !!ls.overlap, onchange: (ev) => set({ overlap: ev.target.checked }) }),
+        "Draw every label, even where they overlap",
+      ),
+      on &&
+        h("p", {
+          class: "subtle",
+          id: "label-preview",
+          text: "First feature: " + (ls.text ? fillTemplate(ls.text, first) : String(first[e.label] ?? "")),
+        }),
+      !on && h("p", { class: "subtle", text: "Pick a field above, or type a text with {fields}, to label the features." }),
+      (e.labelStyle || e.label) &&
+        h("button", { class: "plain-btn", type: "button", text: "No labels", onclick: () => setEntry({ label: null, labelStyle: undefined }) }),
+    );
+    // Unknown template fields get a warning.
+    const missing = templateFields(ls.text || "").filter((f) => !fields.includes(f));
+    if (missing.length) $("label-options").append(h("p", { class: "field-error", text: "Not a field of this layer: " + missing.join(", ") }));
+  }
+
   // ---- Rendering: the zoom range ----------------------------------------------
 
   const zoomInput = (id, key) =>
@@ -358,7 +450,8 @@ export function createProperties(app) {
     if (!l) return;
     $("prop-layer").textContent = l.name;
     renderRules();
-    if (tab === "rendering") renderRendering();
+    if (tab === "labels") renderLabels();
+    else if (tab === "rendering") renderRendering();
     else if (tab === "fields") renderFields();
     else if (tab === "source") renderSource();
   }

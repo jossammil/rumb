@@ -12,6 +12,8 @@
 // only their id. Its colors, filter fading, hatching and selection are
 // feature-state, set by id (map.js), instead of GeoJSON properties.
 
+import { labelSpec } from "./labels.js";
+
 export const ANCHORS = { area: "anchor-areas", point: "anchor-points", label: "anchor-labels" };
 
 /** The MapLibre source id for a rumb layer. */
@@ -36,6 +38,7 @@ export const DEFAULT_STYLE = {
   pointStrokeWidth: 1,
   shape: "circle",
   label: null, // a field name to label features with
+  labelStyle: null, // how labels look (map/labels.js)
   hatch: false, // true: hatch polygons whose estimate is unreliable (properties.__rumb_unreliable)
   faded: false, // true while a filter dims what it leaves out (data-driven opacity)
   minZoom: null, // the layer shows from this zoom (null: always)
@@ -47,6 +50,7 @@ export const DEFAULT_STYLE = {
 export function entryStyle(entry, kind) {
   const look = entry?.style || {},
     out = { label: entry?.label || null };
+  if (entry?.labelStyle) out.labelStyle = entry.labelStyle;
   if (look.opacity != null) {
     out.fillOpacity = look.opacity;
     out.pointOpacity = look.opacity;
@@ -97,7 +101,7 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
   // The zoom range applies to every MapLibre layer of the rumb layer (labels keep their own floor).
   const range = (spec) => {
     const min = Math.max(spec.minzoom ?? 0, st.minZoom ?? 0),
-      max = st.maxZoom ?? 24;
+      max = Math.min(spec.maxzoom ?? 24, st.maxZoom ?? 24);
     return { ...(min > 0 && { minzoom: min }), ...(max < 24 && { maxzoom: Math.max(max, min) }) };
   };
   const add = (suffix, band, interactive, spec) =>
@@ -197,28 +201,8 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
         },
       });
   }
-  if (st.label) {
-    const points = kind === "point";
-    add("label", "label", false, {
-      type: "symbol",
-      minzoom: points ? 8 : 5,
-      layout: {
-        "text-field": ["to-string", ["get", st.label]],
-        "text-font": ["Arial"],
-        "text-size": 11,
-        "text-padding": 3,
-        "text-max-width": 9,
-        "text-optional": true,
-        ...(points && { "text-offset": [0, 0.9], "text-anchor": "top" }),
-      },
-      paint: {
-        "text-color": colors.label,
-        "text-halo-color": colors.halo,
-        "text-halo-width": 1.3,
-        "text-opacity": fade(1, 0.3),
-      },
-    });
-  }
+  if (st.label || st.labelStyle?.text)
+    add("label", "label", false, { type: "symbol", ...labelSpec(st.label, st.labelStyle || {}, kind, colors, fade(1, 0.3)) });
   return out;
 }
 
