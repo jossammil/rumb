@@ -1,0 +1,1 @@
+{"currentVersion":11.3,"folders":["Utilities"],"services":[{"name":"USGSHydroCached","type":"MapServer"},{"name":"USGSImageryOnly","type":"MapServer"},{"name":"USGSShadedReliefOnly","type":"MapServer"},{"name":"USGSTopo","type":"MapServer"}]}

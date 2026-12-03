@@ -1,0 +1,52 @@
+{
+ "layers": [
+  {
+   "layerId": 0,
+   "layerName": "States",
+   "layerType": "Feature Layer",
+   "minScale": 42000,
+   "maxScale": 1001,
+   "legend": [
+    {
+     "label": "",
+     "url": "d2eb312d701feb7f51ab5e275f029076",
+     "imageData": "iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAYklEQVQ4je2RwQkAIQwEN5BqLOhKSE9agv2c7eyRn/g4iOQjOM+FDMtGa61EIpopc67wwA0fERlzQLIA6FtCERlm9s5Za82l2w3D6NlCksU3SxMC6H8P2BGG0fjJFS6kb/gBpFIYYl8qKQ0AAAAASUVORK5CYII=",
+     "contentType": "image/png",
+     "groupId": "0",
+     "height": 20,
+     "width": 20
+    }
+   ],
+   "legendGroups": [
+    {
+     "id": "0",
+     "heading": ""
+    }
+   ]
+  },
+  {
+   "layerId": 1,
+   "layerName": "Counties",
+   "layerType": "Feature Layer",
+   "minScale": 42000,
+   "maxScale": 1001,
+   "legend": [
+    {
+     "label": "",
+     "url": "f3c7d652f95a442824bffbecd636a30e",
+     "imageData": "iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAWklEQVQ4jWOZOXPmfwYqAhZqGjZ0DVzNwMBwjUj9oQwMDFqEDLyWnp7eQIxpM2fOBFH1hAykCLCMGkgxYKHcCFQwaiAYhEJzADFAi5gw1ELPTqQAFnI1Dl0DAeQXDOP8rND7AAAAAElFTkSuQmCC",
+     "contentType": "image/png",
+     "groupId": "0",
+     "height": 20,
+     "width": 20
+    }
+   ],
+   "legendGroups": [
+    {
+     "id": "0",
+     "heading": ""
+    }
+   ]
+  }
+ ]
+}

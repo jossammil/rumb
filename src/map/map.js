@@ -350,18 +350,23 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
     },
     /**
      * Adds a layer's source and MapLibre layers (once); kind from layer-specs
-     * KINDS. `tiled` ({ url, sourceLayer, idField, minzoom, maxzoom }) makes the
-     * source vector tiles, with features identified by idField.
+     * KINDS. `source` for a tile layer ({ url, sourceLayer, idField, minzoom,
+     * maxzoom }) makes it vector tiles, with features identified by idField;
+     * for a "raster" layer it is the raster source ({ tiles, tileSize, … }).
      */
-    addLayer(id, kind, style = {}, tiled = null) {
+    addLayer(id, kind, style = {}, source = null) {
       if (layers.has(id)) return;
+      const raster = kind === "raster" ? source : null,
+        tiled = raster ? null : source;
       map.addSource(
         sourceId(id),
-        tiled
-          ? { type: "vector", url: tiled.url, promoteId: tiled.idField, minzoom: tiled.minzoom, maxzoom: tiled.maxzoom }
-          : { type: "geojson", data: collection([]) },
+        raster
+          ? { ...raster, type: "raster" }
+          : tiled
+            ? { type: "vector", url: tiled.url, promoteId: tiled.idField, minzoom: tiled.minzoom, maxzoom: tiled.maxzoom }
+            : { type: "geojson", data: collection([]) },
       );
-      const l = { kind, style, specs: [], byId: new Map(), visible: true, tiled, picked: { selected: [], neighbor: [] } };
+      const l = { kind, style, specs: [], byId: new Map(), visible: true, tiled, raster, picked: { selected: [], neighbor: [] } };
       layers.set(id, l);
       l.specs = specsFor(id);
       for (const s of l.specs) {
@@ -390,6 +395,8 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
       if (had) pushDeck();
     },
     has: (id) => layers.has(id),
+    /** The raster source a layer was added with (null for other layers). */
+    rasterOf: (id) => layers.get(id)?.raster || null,
     /**
      * Features must carry properties.__rumb_id and __rumb_color. A tile layer
      * takes them as feature-state (color, out, unreliable), replacing every
@@ -398,6 +405,7 @@ export function initMap({ region, regionPath, onSelect, onBox = () => {}, onPoin
     setData(id, features) {
       const l = layers.get(id);
       if (!l) return;
+      if (l.raster) return; // pictures from a server: no features
       l.byId = new Map(features.map((f) => [String(f.properties.__rumb_id), f]));
       if (!l.tiled) return map.getSource(sourceId(id)).setData(collection(features));
       map.removeFeatureState({ source: sourceId(id), sourceLayer: l.tiled.sourceLayer });

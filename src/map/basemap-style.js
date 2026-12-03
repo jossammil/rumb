@@ -114,6 +114,8 @@ export function buildStyle(region, regionPath, c = mapColors()) {
       { id: "world-land", type: "fill", source: "world", paint: paint["world-land"] },
       { id: "land", type: "fill", source: "context", filter: kind("land"), paint: paint.land },
       { id: "lakes", type: "fill", source: "context", filter: kind("lakes"), paint: paint.lakes },
+      // Raster basemaps from web services draw here, over the land and water.
+      anchor("anchor-basemap"),
       {
         id: "rivers",
         type: "line",
