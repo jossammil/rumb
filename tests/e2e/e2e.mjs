@@ -1853,6 +1853,8 @@ await check("class-edits", async () => {
   // One class's color, its legend label and whether it is drawn.
   await p.locator('[aria-label="Color for class 2"]').fill("#ff0000");
   await p.waitForFunction(() => window.rumb.app.style.drawn("tracts").some((f) => f.properties.__rumb_color === "#ff0000"));
+  // Kept once the color input commits (as closing the picker does), before the next edit.
+  await p.waitForFunction(() => Object.values(window.rumb.state.classEdits?.colors || {}).includes("#ff0000"));
   expect((await drawn({ key: "__rumb_class", value: 2 })) === (await drawn({ key: "__rumb_color", value: "#ff0000" })), "class 2 recolored");
   await p.fill('[aria-label="Legend label for class 1"]', "Lowest fifth");
   await p.press('[aria-label="Legend label for class 1"]', "Tab");
