@@ -1794,6 +1794,10 @@ function wire(app) {
   look("look-shape", "shape");
   look("look-outline", "outline", Number);
   look("look-outline-color", "outlineColor");
+  look("look-outline-opacity", "outlineOpacity", Number);
+  look("look-dash", "dash", (v) => (v === "solid" ? undefined : v));
+  look("look-cap", "cap", (v) => (v === "round" ? undefined : v));
+  look("look-rotation", "rotation", (v) => Number(v) || undefined);
   on("look-label", "change", (ev) => app.setLook({ label: ev.target.value || null }));
   // Point layers drawn as hexagons or a heatmap (map/point-looks.js).
   look("look-render", "render", (v) => (v === "points" || v === "lines" ? undefined : v));

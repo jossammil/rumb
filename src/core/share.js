@@ -10,6 +10,8 @@
 import { normalizeFilter } from "../geo/filter.js";
 import { normalizeLabelStyle } from "../map/labels.js";
 import { normalizeRules } from "../map/rules.js";
+import { CAPS, DASHES } from "../map/layer-specs.js";
+import { SHAPES } from "../map/shapes.js";
 import { MAX_CLASSES, METHODS as CLASS_METHODS } from "../map/classify.js";
 import { normalizeSymbology, SYMBOLOGY_KEYS } from "../map/symbology.js";
 import { normalizeFieldConfig } from "./fields.js";
@@ -25,7 +27,7 @@ const VIEW_KEYS = [
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
 ];
 const LOOK_KEYS = [
-  "color", "opacity", "size", "shape", "outline", "outlineColor", "hatch",
+  "color", "opacity", "size", "shape", "rotation", "outline", "outlineColor", "outlineOpacity", "dash", "cap", "hatch",
   "render", "hexMiles", "extrude", "height", "heatRadius", "minZoom", "maxZoom",
 ];
 
@@ -242,9 +244,13 @@ export function readShare(data, { known, palettes, region }) {
         color: color(st.color),
         opacity: num(st.opacity, 0.05, 1),
         size: num(st.size, 1, 15),
-        shape: ["circle", "square", "triangle", "diamond"].includes(st.shape) ? st.shape : undefined,
+        shape: SHAPES.includes(st.shape) ? st.shape : undefined,
+        rotation: num(st.rotation, 0, 359),
         outline: num(st.outline, 0, 5),
         outlineColor: color(st.outlineColor),
+        outlineOpacity: num(st.outlineOpacity, 0, 1),
+        dash: Object.hasOwn(DASHES, st.dash) && st.dash !== "solid" ? st.dash : undefined,
+        cap: CAPS.includes(st.cap) && st.cap !== "round" ? st.cap : undefined,
         hatch: st.hatch === true ? true : undefined,
         render: ["hexbin", "heatmap", "arcs"].includes(st.render) ? st.render : undefined,
         hexMiles: num(st.hexMiles, 0.5, 50),

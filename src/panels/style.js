@@ -7,6 +7,8 @@ import { featureId } from "../core/features.js";
 import { layerViewDefaults } from "../core/state.js";
 import { isShown } from "../core/stack.js";
 import { neutralColors } from "../map/basemap-style.js";
+import { CAP_NAMES, CAPS, DASH_NAMES } from "../map/layer-specs.js";
+import { SHAPE_NAMES, SHAPES } from "../map/shapes.js";
 import {
   categories,
   CATEGORY_SHOWN,
@@ -133,7 +135,11 @@ export function createStyle(app) {
               ? render === w
               : w === "columns"
                 ? render === "hexbin" && !!look.extrude
-                : w === kind || (kind === "mixed" && w !== "point");
+                : w === "rotate"
+                  ? shows("dots") && !!look.shape && look.shape !== "circle"
+                  : w === "lines"
+                    ? kind === "mixed" || (kind === "line" && render !== "arcs")
+                    : w === kind || (kind === "mixed" && w !== "point");
     for (const el of document.querySelectorAll("#sec-style [data-look]")) el.hidden = !el.dataset.look.split(" ").some(shows);
     // Points can be hexagons or a heatmap; lines (flows) can be arcs.
     $("look-render").replaceChildren(
@@ -151,9 +157,13 @@ export function createStyle(app) {
     $("look-color").value = uniformOf(l);
     $("look-opacity").value = String(look.opacity ?? (kind === "point" || kind === "raster" ? 1 : 0.94));
     $("look-size").value = String(look.size ?? (kind === "line" ? 3 : 5));
-    $("look-shape").value = look.shape || "circle";
-    $("look-outline").value = String(look.outline ?? 0.75);
-    $("look-outline-color").value = look.outlineColor || mapColors().outline;
+    $("look-shape").replaceChildren(...options(SHAPES.map((s) => [s, SHAPE_NAMES[s]]), look.shape || "circle"));
+    $("look-rotation").value = String(look.rotation ?? 0);
+    $("look-outline").value = String(look.outline ?? (kind === "point" ? 1 : 0.75));
+    $("look-outline-color").value = look.outlineColor || (kind === "point" ? mapColors().pointStroke : mapColors().outline);
+    $("look-outline-opacity").value = String(look.outlineOpacity ?? (look.outline == null ? 0.68 : 0.9));
+    $("look-dash").replaceChildren(...options(Object.entries(DASH_NAMES), look.dash || "solid"));
+    $("look-cap").replaceChildren(...options(CAPS.map((c) => [c, CAP_NAMES[c]]), look.cap || "round"));
     $("look-label").replaceChildren(
       ...options([["", "No labels"], ...labelChoices(l).map((f) => [f, app.label(f)])], entry.label || ""),
     );

@@ -104,7 +104,7 @@ test("shared data is checked on the way in", async () => {
     v: 1,
     r: "ms",
     a: "nowhere",
-    s: [{ i: "nowhere" }, { i: "tracts", st: { color: "red", opacity: 9, shape: "star", size: 4 } }, { i: "fire_stations_2020", h: 1 }],
+    s: [{ i: "nowhere" }, { i: "tracts", st: { color: "red", opacity: 9, shape: "blob", dash: "toString", rotation: 400, size: 4 } }, { i: "fire_stations_2020", h: 1 }],
     w: { palette: "Neon", classification: "magic", count: 99, measure: "poverty_pct", land: "yes" },
     f: { kind: "radius", center: [-90, 200], miles: 5 },
     m: [10, 99, 3],

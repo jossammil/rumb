@@ -428,6 +428,38 @@ test("a layer's look becomes MapLibre paint, shapes and labels", async () => {
   assert.notEqual(specShape(plain), specShape(points));
 });
 
+test("strokes, dashes, caps and rotation reach MapLibre", async () => {
+  const { entryStyle, layerSpecs, DASHES } = await import("../src/map/layer-specs.js");
+  const colors = { outline: "#000", pointStroke: "#fff", label: "#ccc", halo: "#111" };
+  const spec = (kind, style, suffix) => layerSpecs("x", kind, colors, entryStyle({ style }, kind)).find((s) => s.id === "lyr-x-" + suffix).spec;
+  // Polygon outlines: opacity, dash and round caps for dots.
+  const outline = spec("polygon", { outlineOpacity: 0.4, dash: "dot", outline: 1.5 }, "outline");
+  assert.equal(outline.paint["line-opacity"], 0.4);
+  assert.deepEqual(outline.paint["line-dasharray"], DASHES.dot);
+  assert.equal(outline.layout["line-cap"], "round");
+  const plain = spec("polygon", {}, "outline");
+  assert.equal(plain.paint["line-opacity"], 0.68);
+  assert.equal(plain.layout, undefined);
+  assert.equal(plain.paint["line-dasharray"], undefined);
+  assert.equal(spec("polygon", { outline: 2 }, "outline").paint["line-opacity"], 0.9);
+  // Lines: dash and cap.
+  const line = spec("line", { dash: "dash", cap: "butt" }, "line");
+  assert.deepEqual(line.paint["line-dasharray"], DASHES.dash);
+  assert.equal(line.layout["line-cap"], "butt");
+  assert.equal(spec("line", { dash: "dashdot", cap: "butt" }, "line").layout["line-cap"], "round");
+  // Points: the outline is the stroke; shapes rotate.
+  const circle = spec("point", { outline: 2.5, outlineColor: "#ff0000" }, "point");
+  assert.equal(circle.paint["circle-stroke-width"], 2.5);
+  assert.equal(circle.paint["circle-stroke-color"], "#ff0000");
+  const star = spec("point", { shape: "star", rotation: 45, outline: 0 }, "shape");
+  assert.equal(star.layout["icon-image"], "rumb-shape-star");
+  assert.equal(star.layout["icon-rotate"], 45);
+  assert.equal(star.paint["icon-halo-width"], 0);
+  assert.equal(spec("point", { shape: "star" }, "shape").layout["icon-rotate"], undefined);
+  // Unknown values are ignored.
+  assert.equal(entryStyle({ style: { dash: "constructor", cap: "toString" } }, "line").dash, undefined);
+});
+
 test("exported features carry their fields, look and distance", async () => {
   const { exportFeatures, featuresCSV, featuresGeoJSON, exportName } = await import("../src/data/export.js");
   const features = [

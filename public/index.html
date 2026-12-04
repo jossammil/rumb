@@ -232,12 +232,9 @@
               <label for="look-size" data-look="dots line">Size</label
               ><input type="range" id="look-size" min="1" max="15" step="1" data-look="dots line" />
               <label for="look-shape" data-look="dots">Shape</label
-              ><select id="look-shape" data-look="dots">
-                <option value="circle">Circle</option>
-                <option value="square">Square</option>
-                <option value="triangle">Triangle</option>
-                <option value="diamond">Diamond</option>
-              </select>
+              ><select id="look-shape" data-look="dots"></select>
+              <label for="look-rotation" data-look="rotate">Rotation</label
+              ><input type="range" id="look-rotation" min="0" max="355" step="5" data-look="rotate" />
             </div>
             <button class="plain-btn" id="look-reset">Reset look</button>
           </details>
@@ -250,10 +247,16 @@
           <div class="look-grid">
             <label for="look-opacity">Opacity</label
             ><input type="range" id="look-opacity" min="0.1" max="1" step="0.05" />
-            <label for="look-outline" data-look="polygon">Outline</label
-            ><input type="range" id="look-outline" min="0" max="5" step="0.25" data-look="polygon" />
-            <label for="look-outline-color" data-look="polygon">Outline color</label
-            ><input type="color" id="look-outline-color" data-look="polygon" />
+            <label for="look-outline" data-look="polygon dots">Outline</label
+            ><input type="range" id="look-outline" min="0" max="5" step="0.25" data-look="polygon dots" />
+            <label for="look-outline-color" data-look="polygon dots">Outline color</label
+            ><input type="color" id="look-outline-color" data-look="polygon dots" />
+            <label for="look-outline-opacity" data-look="polygon">Outline opacity</label
+            ><input type="range" id="look-outline-opacity" min="0" max="1" step="0.05" data-look="polygon" />
+            <label for="look-dash" data-look="polygon lines">Line style</label
+            ><select id="look-dash" data-look="polygon lines"></select>
+            <label for="look-cap" data-look="lines">Line ends</label
+            ><select id="look-cap" data-look="lines"></select>
             <label for="look-minzoom">Show from zoom</label
             ><input type="number" id="look-minzoom" min="0" max="22" step="1" placeholder="any" />
             <label for="look-maxzoom">Hide past zoom</label
