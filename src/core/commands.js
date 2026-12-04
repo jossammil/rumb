@@ -120,6 +120,7 @@ export const COMMANDS = [
   { id: "delete-features", label: "Delete features", group: "Editing" },
   { id: "export", label: "Export the map as PNG", group: "File" },
   { id: "share", label: "Copy a share link", group: "File" },
+  { id: "publish", label: "Publish: a viewer link and code to embed the map…", short: "Publish…", group: "File" },
   { id: "export-data", label: "Export layer data (CSV, GeoJSON, GeoParquet)…", group: "File" },
   { id: "print-layout", label: "Print layout: templates you adjust, saved as PDF or PNG…", short: "Print layout…", group: "File" },
   { id: "report", label: "Quick report: a printable page of the map and its analysis…", short: "Quick report…", group: "File" },
@@ -140,7 +141,7 @@ export const MENUS = [
   {
     id: "project",
     label: "Project",
-    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "report", "share", "-", "regions", "offline"],
+    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "report", "share", "publish", "-", "regions", "offline"],
   },
   {
     id: "edit",

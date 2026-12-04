@@ -8,6 +8,7 @@
 import { build, context } from "esbuild";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 const debug = process.env.RUMB_DEBUG === "1";
@@ -187,6 +188,49 @@ async function writeDeck() {
   await cp("node_modules/@deck.gl/core/LICENSE", `dist/${deckFolder}/LICENSE`);
 }
 
+// 3d. The viewer of a web map package (src/viewer/: MapLibre and PMTiles, no
+//     DuckDB) is its own bundle in a content-hashed vendor folder, with its
+//     page and licences. Project ▸ Publish copies the folder into each package;
+//     the app finds it by __VIEWER_FOLDER__ and loads it only then.
+const viewerBuild = await build({
+  entryPoints: { viewer: "src/viewer/viewer.js" },
+  bundle: true,
+  format: "esm",
+  outdir: "viewer-out",
+  write: false,
+  platform: "browser",
+  target,
+  minify: !debug && !watch,
+  legalComments: "none",
+  logLevel: "warning",
+  plugins: [mapWorker],
+});
+const viewerFiles = {
+  "viewer.js": viewerBuild.outputFiles.find((f) => f.path.endsWith("viewer.js")).contents,
+  "viewer.css": viewerBuild.outputFiles.find((f) => f.path.endsWith("viewer.css")).contents,
+  "index.html": await readFile("src/viewer/index.html"),
+};
+{
+  const notices = ["The viewer of this map includes these third-party components.", ""];
+  for (const name of ["maplibre-gl", "pmtiles", "fflate"]) {
+    const info = JSON.parse(await readFile(`node_modules/${name}/package.json`, "utf8"));
+    // The package's own licence file, or (pmtiles ships none) where to read it.
+    const file = ["LICENSE", "LICENSE.txt", "LICENSE.md"].map((f) => `node_modules/${name}/${f}`).find(existsSync);
+    const repo = String(info.repository?.url || info.repository || info.homepage || "").replace(/^git\+/, "");
+    const text = file ? (await readFile(file, "utf8")).trim() : `${info.license}; the full text is in the package's repository, ${repo}.`;
+    notices.push(`---- ${name} ${info.version} (${info.license}) ----`, "", text, "");
+  }
+  viewerFiles["THIRD-PARTY.txt"] = notices.join("\n");
+}
+const viewerHash = createHash("sha256");
+for (const [name, bytes] of Object.entries(viewerFiles)) viewerHash.update(name).update(bytes);
+const viewerFolder = "vendor/viewer-" + viewerHash.digest("hex").slice(0, 10);
+options.define.__VIEWER_FOLDER__ = JSON.stringify(viewerFolder);
+async function writeViewer() {
+  await mkdir("dist/" + viewerFolder, { recursive: true });
+  for (const [name, bytes] of Object.entries(viewerFiles)) await writeFile(`dist/${viewerFolder}/${name}`, bytes);
+}
+
 async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -213,6 +257,7 @@ if (watch) {
   };
   const ctx = await context({ ...options, plugins: [...options.plugins, recopy] });
   await writeDeck();
+  await writeViewer();
   await ctx.watch();
   await (await context(bootOptions)).watch();
   await import("./serve.mjs");
@@ -220,6 +265,7 @@ if (watch) {
 } else {
   const result = await build(options);
   await writeDeck();
+  await writeViewer();
   const bootBytes = (await build(bootOptions)).metafile.outputs["dist/boot.js"].bytes;
   if (!debug && bootBytes > BOOT_LIMIT)
     throw new Error(`dist/boot.js is ${bootBytes} bytes; the boot screen must stay under ${BOOT_LIMIT}.`);

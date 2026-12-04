@@ -13,17 +13,24 @@ export function createShare(app) {
   // The reference layer, library layers and generated layers (rebuilt from their specs) can travel.
   const isShared = (id) => id === ws.ref.id || !!ws.meta(id) || store.state.layers.some((l) => l.id === id && (l.generated || l.web));
 
-  /** Makes a link for the current map and shows it, copying it when the browser allows. */
-  async function copyLink() {
+  /** The current map as share text: { text, trimmed (what was cut to fit), local (whether some of it cannot travel) }. */
+  async function current() {
     await ws.library().catch(() => null);
     const { state } = app;
     const data = shareState(state, { camera: app.atlas.camera(), isShared, reference: ws.ref.id });
     const { text, trimmed } = await encodeShare(data);
+    const local = state.layers.some((l) => !l.generated && !l.web) || state.stack.some((e) => !isShared(e.id)) || !isShared(state.active);
+    return { text, trimmed, local };
+  }
+
+  /** Makes a link for the current map and shows it, copying it when the browser allows. */
+  async function copyLink() {
+    const { state } = app;
+    const { text, trimmed, local } = await current();
     const url = shareUrl(location, text);
     const me = app.tools.located?.lonlat;
     const fromMe =
       me && state.filter?.kind === "radius" && Math.abs(state.filter.center[0] - me[0]) < 1e-9 && Math.abs(state.filter.center[1] - me[1]) < 1e-9;
-    const local = state.layers.some((l) => !l.generated && !l.web) || state.stack.some((e) => !isShared(e.id)) || !isShared(state.active);
     const input = h("input", { id: "share-link", type: "text", readonly: true, value: url, "aria-label": "Share link" });
     let copied = false;
     try {
@@ -117,7 +124,8 @@ export function createShare(app) {
     app.renderAll();
     app.setView(store.state.view, true);
     if (camera) app.atlas.map.jumpTo(camera);
-    history.replaceState(null, "", location.pathname + location.search);
+    // The app takes the map out of its address once open; a viewer keeps it, so a reload shows the same map.
+    if (!app.viewer) history.replaceState(null, "", location.pathname + location.search);
     const hosts = [...new Set(web.map((l) => hostOf(l.web)))];
     app.notify(
       "Opened a shared map." +
@@ -131,5 +139,5 @@ export function createShare(app) {
     const text = shareFromHash(location.hash);
     if (text) await app.perform(null, () => open(text));
   }
-  return { copyLink, open, fromAddress };
+  return { copyLink, open, fromAddress, current, currentText: async () => (await current()).text };
 }

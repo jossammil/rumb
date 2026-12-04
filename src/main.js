@@ -10,6 +10,7 @@ import "./styles/docks.css";
 import "./styles/themes.css";
 import "./styles/print.css";
 import "./styles/layout-editor.css";
+import "./styles/viewer.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
@@ -68,6 +69,7 @@ import { openHelp } from "./ui/help.js";
 import { createPalette, rankItems } from "./ui/palette.js";
 import { createStatusbar } from "./ui/statusbar.js";
 import { createDocks } from "./ui/docks.js";
+import { VIEWER_COMMANDS, viewerOptions } from "./core/viewer.js";
 import { normalizeLayout, PANEL_IDS, PANELS, placed, PRESETS } from "./ui/layout-tree.js";
 import { openMenu } from "./ui/menu.js";
 import { createMenubar } from "./ui/menubar.js";
@@ -115,6 +117,9 @@ async function fetchJSON(path) {
 const bootLog = (stage, text) => dispatchEvent(new CustomEvent("rumb:boot", { detail: { stage, text } }));
 
 async function start() {
+  // ?viewer=1: only the map, its legend, layers and popups (Project ▸ Publish).
+  const viewer = viewerOptions(location.search);
+  document.documentElement.classList.toggle("viewer", !!viewer);
   applySettings();
   addIcons();
   status("Opening map…", "loading");
@@ -123,7 +128,7 @@ async function start() {
     chooseRegion(index, { search: location.search, stored: loadPref("region") }),
   );
   bootLog("catalog", catalog.region.name + " · " + catalog.layers.length + (catalog.layers.length === 1 ? " layer" : " layers"));
-  savePref("region", catalog.region.id);
+  if (!viewer) savePref("region", catalog.region.id);
   $("brand-region").textContent = catalog.region.id.toUpperCase();
   $("brand-region").setAttribute("aria-label", catalog.region.name + ": change state");
   const ws = createWorkspace(catalog, {
@@ -140,6 +145,8 @@ async function start() {
   const featureIndex = new WeakMap();
   const app = {
     version: VERSION,
+    /** The viewer's options ({ legend, layers }) on a ?viewer=1 page, else null. */
+    viewer,
     store,
     ws,
     catalog,
@@ -148,7 +155,9 @@ async function start() {
     get state() {
       return store.state;
     },
-    notify: (message, options = {}) => toast(message, options === true ? { error: true } : options),
+    // A viewer keeps quiet unless something went wrong.
+    notify: (message, options = {}) =>
+      (!viewer || options === true || options.error) && toast(message, options === true ? { error: true } : options),
     /** Whether the data index lists a region. */
     hasRegion: (id) => listed(catalog.index, id),
     /** Reloads the app in another region, with an optional #fragment and query additions. */
@@ -976,15 +985,17 @@ async function start() {
               h("dd", null, r.href ? h("a", { href: r.href, target: "_blank", rel: "noopener", text: r.text }) : r.text),
             ]),
           ),
-        h("button", {
-          class: "plain-btn",
-          text: "Focus this layer",
-          onclick: () => {
-            app.atlas.closePopup();
-            focusLayer(layerId);
-            app.selectFeature(id);
-          },
-        }),
+        // A viewer has no layers to focus: its popups only show.
+        !viewer &&
+          h("button", {
+            class: "plain-btn",
+            text: "Focus this layer",
+            onclick: () => {
+              app.atlas.closePopup();
+              focusLayer(layerId);
+              app.selectFeature(id);
+            },
+          }),
       ),
     );
   }
@@ -1028,10 +1039,11 @@ async function start() {
     store: $("panel-store"),
     switcher: $("switcher"),
     panels: Object.fromEntries(Object.entries(PANEL_BODIES).map(([id, body]) => [id, { body: $(body) }])),
-    tree: normalizeLayout(loadPref("layout")).tree,
-    onTree: (tree) => savePref("layout", { tree, known: PANEL_IDS }),
+    tree: viewer ? PRESETS.minimal.tree() : normalizeLayout(loadPref("layout")).tree,
+    // A viewer's layout is the map alone, and the visitor's own layout is left as it was.
+    onTree: (tree) => !viewer && savePref("layout", { tree, known: PANEL_IDS }),
     onShow: (visible, added) => panelsShown(visible, added),
-    phone: matchMedia("(max-width: 760px)"),
+    phone: matchMedia(viewer ? "not all" : "(max-width: 760px)"),
   });
   app.docks.render();
   app.atlas = initMap({
@@ -1047,7 +1059,7 @@ async function start() {
       }
       // The topmost feature wins: the focus layer's opens the inspector; any other a popup.
       app.atlas.closePopup();
-      if (layer !== store.state.active) showPopup(layer, id, lngLat);
+      if (viewer || layer !== store.state.active) showPopup(layer, id, lngLat);
       else if (additive) app.togglePick(id);
       else app.selectFeature(id);
     },
@@ -1143,6 +1155,8 @@ async function start() {
   if (/^#state=/.test(location.hash)) share();
   window.addEventListener("hashchange", () => /^#state=/.test(location.hash) && share().then((s) => s.fromAddress()));
   app.loadShare = share;
+  // Project ▸ Publish (a viewer link and embed code) loads on first use.
+  app.loadPublish = () => import("./panels/publish.js").then((m) => (app.publish ??= m.createPublish(app)));
   const offline = createOffline({
     region: catalog.region.id,
     status,
@@ -1162,6 +1176,8 @@ async function start() {
     if (keys.has("graticule")) app.atlas.graticule(state.graticule);
   });
   renderAll();
+  // The viewer's layer list and its way into rumb (a lazy chunk, viewers only).
+  if (viewer) import("./panels/viewer.js").then((m) => (app.viewerControls = m.createViewer(app)), report);
   // Panels the saved layout shows at load (Compare, SQL) start now that the app is ready.
   const shown = new Set(PANEL_IDS.filter(app.docks.isVisible));
   panelsShown(shown, [...shown]);
@@ -1203,6 +1219,8 @@ async function start() {
   function startAutosave() {
     if (autosaveStarted) return;
     autosaveStarted = true;
+    // A viewer shows a map without keeping it: nothing is saved in the visitor's browser.
+    if (viewer) return autosaveIs(null);
     loaded
       .then(() => import("./core/autosave.js"))
       .then((m) => m.startAutosave(app, { fresh: shared || pending }))
@@ -1575,6 +1593,7 @@ function wire(app) {
     "filter-clear": () => app.filter.clear(),
     "count-points": () => toggleCounts(app),
     share: () => app.perform(null, async () => (await app.loadShare()).copyLink()),
+    publish: () => app.perform(null, async () => (await app.loadPublish()).open()),
     "export-data": () => import("./panels/exports.js").then((m) => m.openExport(app)),
     report: () =>
       app.perform(null, async () => {
@@ -1867,13 +1886,15 @@ function wire(app) {
     if ($("dialog").open) return;
     if ($("dialog").contains(document.activeElement)) document.activeElement.blur();
   });
-  setupDrop((files) =>
-    app.perform(null, () =>
-      files.length === 1 && /\.(rumb|bgis)$/i.test(files[0].name)
-        ? app.files.restoreProject(files[0])
-        : app.files.importFiles(files),
-    ),
-  );
+  // A viewer takes no files.
+  if (!app.viewer)
+    setupDrop((files) =>
+      app.perform(null, () =>
+        files.length === 1 && /\.(rumb|bgis)$/i.test(files[0].name)
+          ? app.files.restoreProject(files[0])
+          : app.files.importFiles(files),
+      ),
+    );
   document.addEventListener("keydown", (e) => {
     // A drawing tool takes Enter, Backspace and Esc first, then the edit session.
     if (!$("dialog").open && !palette.isOpen && !isTyping(e.target) && (app.tools.key(e) || app.editing?.key(e))) {
@@ -1888,7 +1909,7 @@ function wire(app) {
     }
     if ($("dialog").open || palette.isOpen) return;
     const id = shortcutFor(e);
-    if (!id) return;
+    if (!id || (app.viewer && !VIEWER_COMMANDS.has(id))) return;
     e.preventDefault();
     Promise.resolve()
       .then(() => runCommand(id))
