@@ -649,6 +649,20 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
         });
       return style;
     },
+    /**
+     * A tiled layer's colours as feature state (a style cannot hold them), for
+     * a web map package: { sourceLayer, states: { featureId: { color, out, unreliable } } }, or null.
+     */
+    tileStates(id) {
+      const l = layers.get(id);
+      if (!l?.tiled) return null;
+      const states = {};
+      for (const [fid, f] of l.byId) {
+        const p = f.properties;
+        states[fid] = { color: p.__rumb_color, out: p.__rumb_out === true, unreliable: p.__rumb_unreliable === true };
+      }
+      return { sourceLayer: l.tiled.sourceLayer, states };
+    },
     /** What deck.gl draws now, in stack order (descriptions as map/deck.js takes them). */
     deckList() {
       const list = [];
