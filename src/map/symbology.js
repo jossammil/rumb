@@ -148,3 +148,36 @@ export function setCategoryEdit(style, key, value, x) {
   }
   return normalizeSymbology({ categoryStyle: next }).categoryStyle || null;
 }
+
+/** How many finite values fall in each class (classOf over the cuts). */
+export function classCounts(values, cuts) {
+  const counts = new Array(cuts.length + 1).fill(0);
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue;
+    let k = 0;
+    while (k < cuts.length && v >= cuts[k]) k++;
+    counts[k]++;
+  }
+  return counts;
+}
+
+/** Counts of finite values in n equal bins from lo to hi (the last bin includes hi). */
+export function histogramBins(values, n, lo, hi) {
+  const counts = new Array(n).fill(0),
+    span = hi - lo;
+  for (const v of values) {
+    if (!Number.isFinite(v) || v < lo || v > hi) continue;
+    counts[span > 0 ? Math.min(n - 1, Math.floor(((v - lo) / span) * n)) : 0]++;
+  }
+  return counts;
+}
+
+/**
+ * A break the reader dragged or typed, rounded to a few significant digits
+ * of the data's range so it reads cleanly (12.3456 in a 0–100 range → 12.3).
+ */
+export function roundBreak(v, lo, hi) {
+  const span = Math.abs(hi - lo) || Math.abs(v) || 1;
+  const step = 10 ** (Math.floor(Math.log10(span)) - 3);
+  return Number((Math.round(v / step) * step).toFixed(Math.max(0, -Math.floor(Math.log10(step)))));
+}

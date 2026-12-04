@@ -14,10 +14,9 @@ import {
   classify,
   classOf,
   continuousColor,
+  MAX_CLASSES,
   methodNote,
-  paletteKind,
-  PALETTE_NAMES,
-  palettes,
+  METHODS,
   ramp,
   UNIFORM_COLOR,
 } from "../map/classify.js";
@@ -60,23 +59,31 @@ export function createStyle(app) {
     return Object.keys(props).filter((k) => !k.startsWith("__") && ["string", "number"].includes(typeof props[k]));
   }
 
+  /** The renderer a view uses: single, categorized, graduated or rules (QGIS's names). */
+  const rendererOf = (view) => (view.symbolRules ? "rules" : view.category ? "categorized" : view.measure ? "graduated" : "single");
+
   function renderControls(fields) {
     const { state } = app;
     const l = app.layer(),
       kind = app.kindOf(l);
-    const measure = $("measure");
     const cats = categoryChoices(l);
-    measure.replaceChildren(
-      ...app.fieldGroups(l).map((g) => h("optgroup", { label: g.label }, options(g.fields.map((f) => [f, app.label(f)])))),
-      ...(cats.length
-        ? [h("optgroup", { label: "Category" }, options(cats.map((f) => ["category:" + f, app.label(f)])))]
-        : []),
-      ...options([
-        ["", fields.length ? "Single color" : "Uniform style"],
-        ["rules", "Rule-based…"],
-      ]),
-    );
-    measure.value = state.symbolRules ? "rules" : state.category ? "category:" + state.category : state.measure || "";
+    const renderer = rendererOf(state);
+    const rendererSelect = $("renderer");
+    rendererSelect.value = renderer;
+    for (const o of rendererSelect.options)
+      o.disabled = (o.value === "graduated" && !fields.length) || (o.value === "categorized" && !cats.length);
+    rendererSelect.options[0].textContent = fields.length || cats.length ? "Single symbol" : "Uniform style";
+    // The value select lists what the renderer can use: numbers to grade, fields to categorize.
+    const measure = $("measure");
+    if (renderer === "graduated")
+      measure.replaceChildren(
+        ...app.fieldGroups(l).map((g) => h("optgroup", { label: g.label }, options(g.fields.map((f) => [f, app.label(f)])))),
+      );
+    else if (renderer === "categorized")
+      measure.replaceChildren(...options(cats.map((f) => ["category:" + f, app.label(f)])));
+    else measure.replaceChildren();
+    measure.value = renderer === "categorized" ? "category:" + state.category : renderer === "graduated" ? state.measure : "";
+    $("field-row").hidden = renderer === "single" || renderer === "rules";
     // Polygon layers can count the map's point layers in each area.
     const entry = state.stack.find((e) => e.id === l.id);
     const pointsShown = state.stack.some((e) => isShown(e, state.groups) && e.id !== l.id && app.kindOf(app.layerById(e.id)) === "point");
@@ -84,7 +91,7 @@ export function createStyle(app) {
     $("count-points").textContent = entry?.counts?.length
       ? "Stop counting " + (l.countedFrom || []).join(", ")
       : "Count points in each area";
-    const classed = !!state.measure && !state.category && !state.symbolRules;
+    const classed = renderer === "graduated";
     $("classes-row").hidden = $("palette-row").hidden = !classed;
     // Rates with counts can be smoothed; polygons can hatch unreliable estimates.
     $("smooth-rate").hidden = !app.fieldList(l).some((f) => poolOf(app.fieldMeta(l, f))?.denominator);
@@ -95,30 +102,15 @@ export function createStyle(app) {
     $("flows-tool").hidden = !app.ws.inputs.size;
     $("look-hatch").checked = !!entry?.style?.hatch;
     renderLook(l, kind);
-    $("classification").value = state.classification;
-    $("class-count").value = String(state.count);
-    $("class-count").disabled = state.classification === "manual";
-    $("manual-row").hidden = !classed || state.classification !== "manual";
-    if (document.activeElement !== $("manual-breaks")) $("manual-breaks").value = (state.breaks || []).join(", ");
-    $("palettes").replaceChildren(
-      ...Object.entries(palettes).map(([name, stops]) =>
-        h(
-          "button",
-          {
-            "aria-label": (PALETTE_NAMES[name] || name) + " palette",
-            title: (PALETTE_NAMES[name] || name) + (paletteKind(name) === "diverging" ? " (diverging)" : ""),
-            class: paletteKind(name),
-            "aria-pressed": String(state.palette === name),
-            "data-palette": name,
-            onclick: () => {
-              app.store.set({ palette: name });
-              app.renderAll();
-            },
-          },
-          stops.map((c) => h("span", { style: { background: c } })),
-        ),
-      ),
+    $("classification").replaceChildren(...options(Object.entries(METHODS), state.classification));
+    $("class-count").replaceChildren(
+      ...options(Array.from({ length: MAX_CLASSES - 1 }, (_, i) => [String(i + 2), String(i + 2)]), String(state.count)),
     );
+    // Manual breaks and unclassed colors set the classes themselves.
+    $("class-count").disabled = state.classification === "manual" || !!state.continuous;
+    $("classification").disabled = !!state.continuous;
+    $("manual-row").hidden = !classed || state.classification !== "manual" || !!state.continuous;
+    if (document.activeElement !== $("manual-breaks")) $("manual-breaks").value = (state.breaks || []).join(", ");
   }
 
   /** The look controls, filled from the focus layer's stack entry. */
@@ -455,6 +447,7 @@ export function createStyle(app) {
     const { data, cuts, colors, cats, clustered, clusterColor, method, classes, uniform, na, suppressed, gaps, hatched } =
       drawnFocus;
     lastCuts = cuts;
+    app.symbology?.render(drawnFocus);
 
     const legend = $("legend");
     const action = state.result
@@ -568,6 +561,8 @@ export function createStyle(app) {
 
   return {
     renderControls,
+    rendererOf,
+    categoryChoices,
     draw,
     values,
     /** Legend entries as drawn, for the PNG export. */

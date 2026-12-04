@@ -153,7 +153,8 @@ export function categories(values, opts = 7) {
       value: "Other",
       color: colors?.[OTHER_KEY] || OTHER_COLOR,
       count: rest,
-      label: labels?.[OTHER_KEY] || "Other",
+      // A field with its own value "Other" names the merged class apart from it.
+      label: labels?.[OTHER_KEY] || (counts.has("Other") ? "Other values" : "Other"),
       other: true,
       ...(hide.has(OTHER_KEY) && { hidden: true }),
     });

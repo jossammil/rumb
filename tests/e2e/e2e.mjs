@@ -249,6 +249,16 @@ const expect = (ok, message) => {
 };
 const shot = (name, p = page) =>
   shots ? p.screenshot({ path: path.join(shots, `${which}-${name}.png`) }) : null;
+/** Picks a color ramp in Properties ▸ Symbology (the picker folds away after a pick). */
+const pickRamp = async (p, name) => {
+  await p.evaluate(() => (document.getElementById("ramp-picker").open = true));
+  await p.click(`[data-palette="${name}"]`);
+};
+/** Picks a renderer, then (optionally) its field: QGIS-style Symbology. */
+const symbolize = async (p, renderer, value) => {
+  await p.selectOption("#renderer", renderer);
+  if (value) await p.selectOption("#measure", value);
+};
 const waitText = async (selector, text, p = page) => {
   await revealFor(p, selector);
   return p.locator(selector).filter({ hasText: text }).first().waitFor();
@@ -1524,7 +1534,7 @@ await check("symbology", async () => {
   };
   await add("law_enforcement_2017", "Law enforcement sites");
   // Color by category: the catalog's type field comes first.
-  await p.selectOption("#measure", "category:type");
+  await symbolize(p, "categorized", "category:type");
   await waitText("#legend", "Police station", p);
   // Shape, size and labels rebuild the layer as symbols.
   await p.click("#look summary");
@@ -1652,12 +1662,12 @@ await check("categorized", async () => {
   await p.click('[data-library="law_enforcement_2017"]');
   await waitText("#toast", "Added Law enforcement sites", p);
   // Categorized: Okabe–Ito colors by type.
-  await p.selectOption("#measure", "category:type");
+  await symbolize(p, "categorized", "category:type");
   await waitText("#legend", "Police station", p);
   const okabe = await p.evaluate(() => window.rumb.app.style.drawn("law_enforcement_2017").some((f) => f.properties.__rumb_color === "#e69f00"));
   expect(okabe, "Okabe–Ito category colors");
   // Rule-based: a starter rule and everything else, then edit the rule.
-  await p.selectOption("#measure", "rules");
+  await symbolize(p, "rules");
   await p.waitForSelector("#rules-editor .rule-row");
   await p.selectOption('[aria-label="Field for rule 1"]', "type");
   await p.selectOption('[aria-label="Test for rule 1"]', "contains");
@@ -1815,7 +1825,7 @@ await check("classes", async () => {
   // Standard deviations on a diverging palette: the middle class is the neutral color.
   await p.selectOption("#class-count", "5");
   await p.selectOption("#classification", "sd");
-  await p.click('[data-palette="RdBu"]');
+  await pickRamp(p, "RdBu");
   await p.waitForFunction(() => document.querySelectorAll("#legend .legend-bar i").length === 5);
   expect((await bar())[2] === "rgb(247, 247, 247)", "diverging middle " + (await bar())[2]);
   // Manual breaks start from the map's breaks and accept typed ones.
@@ -2044,7 +2054,7 @@ await check("share", async () => {
   await p.click("#look summary");
   await p.selectOption("#look-shape", "diamond");
   await p.click('[data-layer="tracts"]');
-  await p.click('[data-palette="Viridis"]');
+  await pickRamp(p, "Viridis");
   await p.selectOption("#classification", "jenks");
   await p.evaluate(() => window.rumb.app.filter.set({ kind: "radius", center: [-90.18, 32.3], miles: 25 }));
   await p.evaluate((id) => window.rumb.app.selectFeature(id), ids[0]);
@@ -2120,7 +2130,7 @@ await check("regions", async () => {
   await ready(p);
   await waitText("#toast", "No data for the region", p);
   // A Delaware link opened where Mississippi is open reopens the app in Delaware.
-  await p.click('[data-palette="Viridis"]');
+  await pickRamp(p, "Viridis");
   await p.keyboard.press("u");
   await p.locator("#share-link").waitFor();
   const url = (await p.inputValue("#share-link")).replace(/^https?:\/\/[^/]+/, origin);

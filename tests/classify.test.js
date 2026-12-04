@@ -178,6 +178,8 @@ test("categories list up to 50 values with the reader's colors, labels, hidden a
   assert.equal(categories(["x", "y"], { hidden: [OTHER_KEY], max: 1 }).items.length, 2);
   assert.equal(categories(["x", "y", "z"], { hidden: [OTHER_KEY], max: 1 }).hiddenOf("z"), true);
   assert.equal(categories(["x", "y", "z"], { max: 1 }).colorOf("z"), OTHER_COLOR);
+  // A real value "Other" keeps its name; the merged class is "Other values".
+  assert.deepEqual(categories(["Other", "Other", "y", "z"], { max: 1 }).items.map((x) => x.label), ["Other", "Other values"]);
   // Whole numbers with few values can be categories; decimals cannot.
   const features = [
     { properties: { code: 1, share: 0.5, kind: "a" } },
