@@ -3672,9 +3672,20 @@ const shownLayout = (p) => p.evaluate(async () => (await window.rumb.app.loadPri
 const layoutItem = async (p, id) => (await shownLayout(p)).items.find((i) => i.id === id);
 /** CSS px per mm of the page on screen. */
 const pageScale = async (p) => (await p.locator("#print-page").boundingBox()).width / (await p.evaluate(async () => (await window.rumb.print()).pageSize((await window.rumb.app.loadPrint()).layout().page).w));
+// The panel redraws its items when a selection or the layout changes, so an
+// element found a moment ago can be replaced (WebKit on CI caught a resize
+// handle between two draws): wait until it shows, and ask again if it went.
 const middleOf = async (p, selector) => {
-  const b = await p.locator(selector).boundingBox();
-  return [b.x + b.width / 2, b.y + b.height / 2];
+  for (let i = 0; i < 20; i++) {
+    const at = p.locator(selector).first();
+    await at.waitFor({ state: "visible", timeout: 10000 }).catch((e) => {
+      throw new Error(selector + " is not shown: " + e.message.split("\n")[0]);
+    });
+    const b = await at.boundingBox();
+    if (b) return [b.x + b.width / 2, b.y + b.height / 2];
+    await p.waitForTimeout(50);
+  }
+  throw new Error(selector + " never settled on the page");
 };
 async function dragBy(p, selector, dx, dy, { alt = false, during } = {}) {
   const [x, y] = await middleOf(p, selector);
