@@ -13,7 +13,8 @@
 //   { op: "frame", id, x, y, w, h }   a map frame's picture (item id)
 //   { op: "image", src, x, y, w, h }  a picture fitted inside the box
 import { formatScale } from "../geo/scale.js";
-import { northRotation, outsidePage, pageSize, scaleBar, UNITS } from "./layout.js";
+import { northRotation, outsidePage, pageSize, PX_PER_MM, scaleBar, UNITS } from "./layout.js";
+import { nestedCircles } from "../map/proportional.js";
 import { INK } from "./paper.js";
 import { wrapText } from "./text.js";
 
@@ -114,6 +115,12 @@ function legend(ops, env, item, warn) {
     if (spec.ramp) rows.push({ type: "ramp", colors: spec.ramp, h: sh + lineH });
     for (const x of spec.items) rows.push({ type: "entry", kind: spec.kind, ...x, h: lineH });
     if (spec.more > 0) rows.push({ type: "sub", text: "+ " + spec.more.toLocaleString("en-US") + " more", h: lineH });
+    // Proportional symbols: nested circles at their size on the map (CSS pixels to millimetres).
+    if (spec.sizes?.items.length) {
+      rows.push({ type: "sub", text: "Size: " + spec.sizes.title, h: lineH });
+      const nest = nestedCircles(spec.sizes.items, 8);
+      rows.push({ type: "sizes", nest, texts: spec.sizes.items.map((x) => x.text), h: nest.height / PX_PER_MM + pt * 0.5 });
+    }
   }
   const cols = Math.max(1, item.columns || 1),
     gap = 3;
@@ -140,7 +147,14 @@ function legend(ops, env, item, warn) {
     if (row.type === "heading") put(row.text, x, at, colW, style(true, size + 2));
     else if (row.type === "layer") put(row.text, x, at, colW, style(true));
     else if (row.type === "sub") put(row.text, x, at, colW, style(false), INK.muted);
-    else if (row.type === "ramp") {
+    else if (row.type === "sizes") {
+      const k = 1 / PX_PER_MM;
+      row.nest.circles.forEach((c, i) => {
+        ops.push({ op: "circle", x: x + c.cx * k, y: at + c.cy * k, r: c.r * k, fill: null, stroke: INK.ink, width: 0.2 });
+        ops.push({ op: "line", x1: x + c.cx * k, y1: at + c.top * k, x2: x + (c.x2 - 2) * k, y2: at + c.y * k, stroke: INK.muted, width: 0.12 });
+        put(row.texts[i], x + c.x2 * k, at + c.y * k - pt * 0.45, colW - c.x2 * k, style(false, size - 1));
+      });
+    } else if (row.type === "ramp") {
       const n = row.colors.length,
         w = Math.min(colW, 40) / n;
       row.colors.forEach((c, i) => ops.push({ op: "rect", x: x + i * w, y: at, w: w + 0.02, h: sh, fill: c }));

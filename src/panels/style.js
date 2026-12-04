@@ -23,8 +23,9 @@ import {
   UNIFORM_COLOR,
 } from "../map/classify.js";
 import { legendNumber } from "../map/symbology.js";
+import { SIZE_DEFAULTS, SIZE_SCALE_NAMES, sizeLegend as sizeSteps, sizer, sizeSettings, symbolPoint } from "../map/proportional.js";
 import { mapColors } from "../map/basemap-style.js";
-import { classItems, renderLegend, renderOthers } from "../map/legend.js";
+import { classItems, renderLegend, renderOthers, sizeLegend } from "../map/legend.js";
 import { HEX_MILES } from "../map/hexbin.js";
 import { describeRule, ruleOf } from "../map/rules.js";
 import { fillLegends } from "./layers.js";
@@ -61,19 +62,29 @@ export function createStyle(app) {
     return Object.keys(props).filter((k) => !k.startsWith("__") && ["string", "number"].includes(typeof props[k]));
   }
 
-  /** The renderer a view uses: single, categorized, graduated or rules (QGIS's names). */
-  const rendererOf = (view) => (view.symbolRules ? "rules" : view.category ? "categorized" : view.measure ? "graduated" : "single");
+  /**
+   * The renderer a view uses: single, categorized, graduated, proportional or
+   * rules (QGIS's names). Proportional is a single color sized by a field (look.sizeField).
+   */
+  const rendererOf = (view, look = null) =>
+    view.symbolRules ? "rules" : view.category ? "categorized" : view.measure ? "graduated" : look?.sizeField ? "proportional" : "single";
+  /** Layers whose features can be sized by a field: points and areas drawn from GeoJSON. */
+  const sizable = (l, kind) => !l.meta?.tiled && (kind === "polygon" || kind === "mixed" || (kind === "point" && renderOf(app.state.stack.find((e) => e.id === l.id)?.style || {}, kind) === "points"));
 
   function renderControls(fields) {
     const { state } = app;
     const l = app.layer(),
       kind = app.kindOf(l);
     const cats = categoryChoices(l);
-    const renderer = rendererOf(state);
+    const look = state.stack.find((e) => e.id === l.id)?.style;
+    const renderer = rendererOf(state, look);
     const rendererSelect = $("renderer");
     rendererSelect.value = renderer;
     for (const o of rendererSelect.options)
-      o.disabled = (o.value === "graduated" && !fields.length) || (o.value === "categorized" && !cats.length);
+      o.disabled =
+        (o.value === "graduated" && !fields.length) ||
+        (o.value === "categorized" && !cats.length) ||
+        (o.value === "proportional" && (!fields.length || !sizable(l, kind)));
     rendererSelect.options[0].textContent = fields.length || cats.length ? "Single symbol" : "Uniform style";
     // The value select lists what the renderer can use: numbers to grade, fields to categorize.
     const measure = $("measure");
@@ -83,8 +94,10 @@ export function createStyle(app) {
       );
     else if (renderer === "categorized")
       measure.replaceChildren(...options(cats.map((f) => ["category:" + f, app.label(f)])));
+    else if (renderer === "proportional") measure.replaceChildren(...options(fields.map((f) => ["size:" + f, app.label(f)])));
     else measure.replaceChildren();
-    measure.value = renderer === "categorized" ? "category:" + state.category : renderer === "graduated" ? state.measure : "";
+    measure.value =
+      renderer === "categorized" ? "category:" + state.category : renderer === "graduated" ? state.measure : renderer === "proportional" ? "size:" + look.sizeField : "";
     $("field-row").hidden = renderer === "single" || renderer === "rules";
     // Polygon layers can count the map's point layers in each area.
     const entry = state.stack.find((e) => e.id === l.id);
@@ -137,6 +150,8 @@ export function createStyle(app) {
                 ? render === "hexbin" && !!look.extrude
                 : w === "rotate"
                   ? shows("dots") && !!look.shape && look.shape !== "circle"
+                  : w === "sizeby" || w === "sized"
+                  ? sizable(l, kind) && app.fieldList(l).length > 0 && (w === "sizeby" || !!look.sizeField)
                   : w === "lines"
                     ? kind === "mixed" || (kind === "line" && render !== "arcs")
                     : w === kind || (kind === "mixed" && w !== "point");
@@ -164,6 +179,12 @@ export function createStyle(app) {
     $("look-outline-opacity").value = String(look.outlineOpacity ?? (look.outline == null ? 0.68 : 0.9));
     $("look-dash").replaceChildren(...options(Object.entries(DASH_NAMES), look.dash || "solid"));
     $("look-cap").replaceChildren(...options(CAPS.map((c) => [c, CAP_NAMES[c]]), look.cap || "round"));
+    $("look-size-field").replaceChildren(
+      ...options([["", "Nothing (one size)"], ...app.fieldList(l).map((f) => [f, app.label(f, l)])], look.sizeField || ""),
+    );
+    $("look-size-min").value = String(look.sizeMin ?? SIZE_DEFAULTS.sizeMin);
+    $("look-size-max").value = String(look.sizeMax ?? SIZE_DEFAULTS.sizeMax);
+    $("look-size-scale").replaceChildren(...options(Object.entries(SIZE_SCALE_NAMES), look.sizeScale || SIZE_DEFAULTS.sizeScale));
     $("look-label").replaceChildren(
       ...options([["", "No labels"], ...labelChoices(l).map((f) => [f, app.label(f)])], entry.label || ""),
     );
@@ -241,7 +262,12 @@ export function createStyle(app) {
     const { na, ns } = neutralColors();
     const clusterColor = (key) => (key === "NS" ? ns : key === "NA" ? na : classes[key]?.[1] ?? na);
     const uniform = uniformOf(l);
-    const hatching = !!app.state.stack.find((e) => e.id === l.id)?.style?.hatch && !!measure;
+    const look = app.state.stack.find((e) => e.id === l.id)?.style;
+    const hatching = !!look?.hatch && !!measure;
+    // Proportional symbols: a number field sets each feature's size.
+    const sizing = sizeSettings(look);
+    const sizeData = sizing ? features.map((f) => f.properties?.[sizing.field]) : null;
+    const sizes = sizing ? sizer(sizeData, sizing) : null;
     const rule = hatching ? reliabilityRule(l, measure) : null;
     let unreliable = 0;
     const annotated = features.map((f, i) => {
@@ -287,6 +313,7 @@ export function createStyle(app) {
           __rumb_class: cls,
           __rumb_unreliable: flagged,
           ...(hidden && { __rumb_hidden: true }),
+          ...(sizes && { __rumb_size: sizes.size(sizeData[i]) }),
         },
       };
     });
@@ -315,7 +342,40 @@ export function createStyle(app) {
       suppressed,
       gaps,
       hatched: rule ? { count: unreliable, note: rule.note } : null,
+      sized: sizes
+        ? {
+            title: app.label(sizing.field, l),
+            color: !measure && !category && !rules && !clustered ? uniform : null,
+            items: sizeSteps(sizes).map((x) => ({ ...x, text: number(x.value) })),
+          }
+        : null,
     };
+  }
+
+  /** Where each area's circle goes, kept with its geometry. */
+  const symbolPoints = new WeakMap();
+  /** Centre points for a sized polygon layer's features, carrying their color, size and fading. */
+  function centrePoints(features) {
+    const out = [];
+    for (const f of features) {
+      const p = f.properties;
+      if (p.__rumb_size == null || !f.geometry) continue;
+      if (!symbolPoints.has(f.geometry)) symbolPoints.set(f.geometry, symbolPoint(f.geometry));
+      const at = symbolPoints.get(f.geometry);
+      if (!at) continue;
+      out.push({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: at },
+        properties: {
+          __rumb_id: p.__rumb_id,
+          __rumb_color: p.__rumb_color,
+          __rumb_size: p.__rumb_size,
+          __rumb_centroid: true,
+          ...(p.__rumb_out && { __rumb_out: true }),
+        },
+      });
+    }
+    return out;
   }
 
   /** Legend entries for rule-based colors, with "No rule" when some features match none. */
@@ -418,15 +478,16 @@ export function createStyle(app) {
           : features.map((f) =>
               kept.has(f.properties.__rumb_id) ? f : { ...f, properties: { ...f.properties, __rumb_out: true } },
             );
-      app.atlas.setData(e.id, features);
       // A point layer may be drawn as hexagons or a heatmap (deck.gl) instead.
       const kind = app.kindOf(l);
+      app.atlas.setData(e.id, drawn.sized && kind === "polygon" ? features.concat(centrePoints(features)) : features);
       const look =
         kind === "point" ? pointLook(e.id, features, e.style, viewOf(l)) : kind === "line" ? lineLook(e.id, features, e.style, viewOf(l)) : null;
       app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
       // Access links an access spec asks for (main.js accessDecks).
       app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
       const row = rowLegend(l, drawn, look);
+      if (drawn.sized && !look) row.sizes = drawn.sized;
       // Print lists a hexagon look's classes (the Layers panel shows its ramp).
       if (look?.render === "hexbin") row.classes = classItems(look.legend.colors, look.legend.cuts, null).filter((x) => !x.missing);
       legends.set(e.id, row);
@@ -536,6 +597,13 @@ export function createStyle(app) {
         action,
       });
     }
+    // Proportional symbols add their sizes, above any action.
+    if (drawnFocus.sized && !focusLook) {
+      const sizes = sizeLegend(drawnFocus.sized),
+        button = legend.querySelector(":scope > button");
+      if (button) button.before(sizes);
+      else legend.append(sizes);
+    }
     renderOthers(legend, others);
     rowLegends = legends;
     fillLegends(app, legends);
@@ -567,7 +635,17 @@ export function createStyle(app) {
         if (lg.gradient) ramp = lg.gradient;
         else if (!items.length && lg.colors?.length > 1) ramp = lg.colors;
         else if (!items.length && lg.colors?.length === 1) items = [{ color: lg.colors[0], text: l.name }];
-        return { id: e.id, name: l.name, kind, title: lg.title && lg.title !== l.name ? lg.title : null, items, ramp, more: lg.more || 0, credit: l.meta?.credit || null };
+        return {
+          id: e.id,
+          name: l.name,
+          kind,
+          title: lg.title && lg.title !== l.name ? lg.title : null,
+          items,
+          ramp,
+          more: lg.more || 0,
+          ...(lg.sizes && { sizes: lg.sizes }),
+          credit: l.meta?.credit || null,
+        };
       });
   }
 

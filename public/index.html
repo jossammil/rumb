@@ -137,6 +137,7 @@
                 <option value="single">Single symbol</option>
                 <option value="categorized">Categorized</option>
                 <option value="graduated">Graduated</option>
+                <option value="proportional">Proportional symbols</option>
                 <option value="rules">Rule-based</option>
               </select>
             </div>
@@ -235,6 +236,14 @@
               ><select id="look-shape" data-look="dots"></select>
               <label for="look-rotation" data-look="rotate">Rotation</label
               ><input type="range" id="look-rotation" min="0" max="355" step="5" data-look="rotate" />
+              <label for="look-size-field" data-look="sizeby">Size by</label
+              ><select id="look-size-field" data-look="sizeby"></select>
+              <label for="look-size-min" data-look="sized">Smallest</label
+              ><input type="range" id="look-size-min" min="1" max="40" step="1" data-look="sized" />
+              <label for="look-size-max" data-look="sized">Largest</label
+              ><input type="range" id="look-size-max" min="1" max="40" step="1" data-look="sized" />
+              <label for="look-size-scale" data-look="sized">Scale</label
+              ><select id="look-size-scale" data-look="sized"></select>
             </div>
             <button class="plain-btn" id="look-reset">Reset look</button>
           </details>

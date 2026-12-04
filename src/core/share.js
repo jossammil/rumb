@@ -12,6 +12,7 @@ import { normalizeLabelStyle } from "../map/labels.js";
 import { normalizeRules } from "../map/rules.js";
 import { CAPS, DASHES } from "../map/layer-specs.js";
 import { SHAPES } from "../map/shapes.js";
+import { SIZE_LIMITS, SIZE_SCALES } from "../map/proportional.js";
 import { MAX_CLASSES, METHODS as CLASS_METHODS } from "../map/classify.js";
 import { normalizeSymbology, SYMBOLOGY_KEYS } from "../map/symbology.js";
 import { normalizeFieldConfig } from "./fields.js";
@@ -28,6 +29,7 @@ const VIEW_KEYS = [
 ];
 const LOOK_KEYS = [
   "color", "opacity", "size", "shape", "rotation", "outline", "outlineColor", "outlineOpacity", "dash", "cap", "hatch",
+  "sizeField", "sizeMin", "sizeMax", "sizeScale",
   "render", "hexMiles", "extrude", "height", "heatRadius", "minZoom", "maxZoom",
 ];
 
@@ -251,6 +253,10 @@ export function readShare(data, { known, palettes, region }) {
         outlineOpacity: num(st.outlineOpacity, 0, 1),
         dash: Object.hasOwn(DASHES, st.dash) && st.dash !== "solid" ? st.dash : undefined,
         cap: CAPS.includes(st.cap) && st.cap !== "round" ? st.cap : undefined,
+        sizeField: str(st.sizeField, 120) || undefined,
+        sizeMin: num(st.sizeMin, SIZE_LIMITS.min, SIZE_LIMITS.max),
+        sizeMax: num(st.sizeMax, SIZE_LIMITS.min, SIZE_LIMITS.max),
+        sizeScale: Object.hasOwn(SIZE_SCALES, st.sizeScale) && st.sizeScale !== "area" ? st.sizeScale : undefined,
         hatch: st.hatch === true ? true : undefined,
         render: ["hexbin", "heatmap", "arcs"].includes(st.render) ? st.render : undefined,
         hexMiles: num(st.hexMiles, 0.5, 50),

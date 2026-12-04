@@ -497,6 +497,15 @@ async function start() {
       app.notify(n ? "Selected " + number(n, 0) + " " + (n === 1 ? "feature" : "features") + " of " + l.name + "." : "Nothing of " + l.name + " is in that shape.");
     },
     /** Maps a field, first reading the table it comes from when needed. */
+    /** Sizes the focus layer's symbols by a field (proportional symbols), or by nothing. */
+    async sizeBy(field) {
+      if (field && ws.missingFields([field]).length) {
+        status("Reading " + (ws.tableOf(field)?.name || app.layer()?.name || "values") + "…", "loading");
+        await ws.ensureFields([field]).catch(report);
+        app.idleStatus();
+      }
+      app.setLook({ style: { sizeField: field || undefined } });
+    },
     async setMeasure(field) {
       if (ws.missingFields([field]).length) {
         status("Reading " + (ws.tableOf(field)?.name || app.layer()?.name || "values") + "…", "loading");
@@ -1753,10 +1762,21 @@ function wire(app) {
   // The field each layer last graded, to come back to from another renderer.
   const lastMeasure = new Map();
   /** The renderer select: QGIS's single symbol, categorized, graduated and rule-based. */
-  on("renderer", "change", (ev) => {
+  on("renderer", "change", async (ev) => {
     const value = ev.target.value,
       l = app.layer();
     if (store.state.measure) lastMeasure.set(l.id, store.state.measure);
+    const sizeField = store.state.stack.find((e) => e.id === l.id)?.style?.sizeField;
+    // Proportional symbols: one color, sized by a number field.
+    if (value === "proportional") {
+      const fields = app.fieldList(l);
+      store.set({ symbolRules: null, category: null, classEdits: null });
+      await app.sizeBy(fields.includes(sizeField) ? sizeField : fields.includes(lastMeasure.get(l.id)) ? lastMeasure.get(l.id) : fields[0]);
+      return app.setMeasure("");
+    }
+    // Leaving them (or choosing one symbol) drops the sizes; Layer look ▸ Size by combines them with colors.
+    if (sizeField && (value === "single" || app.style.rendererOf(store.state, { sizeField }) === "proportional"))
+      app.setLook({ style: { sizeField: undefined } });
     if (value === "rules") return app.properties.useRules();
     store.set({ symbolRules: null });
     if (value === "categorized") {
@@ -1774,6 +1794,7 @@ function wire(app) {
   on("measure", "change", (ev) => {
     const value = ev.target.value;
     if (value === "rules") return app.properties.useRules();
+    if (value.startsWith("size:")) return app.sizeBy(value.slice("size:".length));
     store.set({ symbolRules: null });
     if (value.startsWith("category:")) {
       app.analysis.clearResults();
@@ -1798,6 +1819,10 @@ function wire(app) {
   look("look-dash", "dash", (v) => (v === "solid" ? undefined : v));
   look("look-cap", "cap", (v) => (v === "round" ? undefined : v));
   look("look-rotation", "rotation", (v) => Number(v) || undefined);
+  on("look-size-field", "change", (ev) => app.sizeBy(ev.target.value));
+  look("look-size-min", "sizeMin", Number);
+  look("look-size-max", "sizeMax", Number);
+  look("look-size-scale", "sizeScale", (v) => (v === "area" ? undefined : v));
   on("look-label", "change", (ev) => app.setLook({ label: ev.target.value || null }));
   // Point layers drawn as hexagons or a heatmap (map/point-looks.js).
   look("look-render", "render", (v) => (v === "points" || v === "lines" ? undefined : v));

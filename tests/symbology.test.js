@@ -105,3 +105,49 @@ test("class legend entries take the reader's labels, number format and hidden cl
   assert.equal(edited[2].hidden, true);
   assert.equal(edited[0].hidden, undefined);
 });
+
+test("proportional symbols size from the smallest value to the largest", async () => {
+  const { sizer, sizeLegend, sizeSettings, nestedCircles, symbolPoint } = await import("../src/map/proportional.js");
+  assert.equal(sizeSettings({}), null);
+  assert.deepEqual(sizeSettings({ sizeField: "n", sizeMin: 30, sizeMax: 10, sizeScale: "nope" }), { field: "n", min: 30, max: 30, scale: "area" });
+  const area = sizer([0, 25, 100, null, "x"], { min: 2, max: 12, scale: "area" });
+  assert.equal(area.size(0), 2);
+  assert.equal(area.size(100), 12);
+  assert.equal(area.size(25), 7); // 2 + 10 × 0.25^0.5
+  assert.equal(area.size(null), null);
+  const radius = sizer([0, 100], { min: 2, max: 12, scale: "radius" });
+  assert.equal(radius.size(25), 4.5);
+  assert.equal(sizer([5, 5], { max: 9 }).size(5), 9);
+  assert.equal(sizer([null, NaN]), null);
+  // Legend: the largest value, then rounded values inside the range.
+  const steps = sizeLegend(sizer([3, 1234]));
+  assert.deepEqual(steps.map((x) => x.value), [1234, 610, 200]);
+  assert.ok(steps[0].radius > steps[1].radius && steps[1].radius > steps[2].radius);
+  // Nested circles share a bottom edge; labels at least a line apart.
+  const nest = nestedCircles([{ radius: 10 }, { radius: 9.5 }, { radius: 4 }]);
+  assert.ok(nest.circles.every((c) => Math.abs(c.cy + c.r - 26) < 1e-9));
+  assert.ok(nest.circles[1].y - nest.circles[0].y >= 11);
+  // Areas: the centre of their largest part.
+  const square = (x, y, s) => [[[x, y], [x + s, y], [x + s, y + s], [x, y + s], [x, y]]];
+  assert.deepEqual(symbolPoint({ type: "Polygon", coordinates: square(0, 0, 2) }), [1, 1]);
+  assert.deepEqual(symbolPoint({ type: "MultiPolygon", coordinates: [square(10, 10, 1), square(0, 0, 4)] }), [2, 2]);
+  assert.equal(symbolPoint(null), null);
+});
+
+test("sized layers draw each feature's radius, and areas a circle at their centre", async () => {
+  const { entryStyle, layerSpecs } = await import("../src/map/layer-specs.js");
+  const colors = { outline: "#000", pointStroke: "#fff", label: "#ccc", halo: "#111" };
+  const sized = { style: { sizeField: "n" }, label: "name" };
+  const points = layerSpecs("x", "point", colors, entryStyle(sized, "point"));
+  assert.deepEqual(points[0].spec.paint["circle-radius"], ["coalesce", ["get", "__rumb_size"], 5]);
+  assert.ok(points[0].spec.layout["circle-sort-key"]);
+  const areas = layerSpecs("x", "polygon", colors, entryStyle(sized, "polygon"));
+  const bubble = areas.find((s) => s.id === "lyr-x-bubble");
+  assert.equal(bubble.band, "point");
+  assert.deepEqual(bubble.spec.filter, ["==", ["get", "__rumb_centroid"], true]);
+  assert.ok(areas.find((s) => s.id === "lyr-x-fill").spec.paint["fill-opacity"] < 0.5);
+  assert.deepEqual(areas.find((s) => s.id === "lyr-x-label").spec.filter, ["!", ["==", ["get", "__rumb_centroid"], true]]);
+  // Tile layers and lines are not sized.
+  assert.ok(!layerSpecs("x", "polygon", colors, entryStyle(sized, "polygon"), { sourceLayer: "t" }).some((s) => s.id === "lyr-x-bubble"));
+  assert.equal(entryStyle(sized, "line").sized, undefined);
+});
