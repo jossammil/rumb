@@ -136,6 +136,8 @@ function field(canvas) {
 function boot() {
   const settings = normalizeSettings(load("settings"));
   const forced = new URLSearchParams(location.search).get("boot") === "1";
+  // A viewer (a shared or embedded map) opens straight onto its map.
+  if (!forced && /[?&]viewer(=(?!0)|&|$)/.test(location.search)) return;
   if (!bootWanted({ settings, seen: load("boot"), version: BUILD, reduced: reducedMotion(), forced })) return;
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
