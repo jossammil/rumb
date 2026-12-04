@@ -680,6 +680,9 @@ export function createPrint(app) {
     page.hidden = true;
     side.hidden = true;
     emptyEl.hidden = false;
+    // Built once: a redraw (the panel resized) between a button's press and
+    // release would otherwise swap the button, and the click would be lost.
+    if (emptyEl.childElementCount) return;
     emptyEl.replaceChildren(
       h("h3", { text: "Start a layout" }),
       h("p", { class: "print-note", text: "Pick a template. You can move and resize everything on it, and save it as a PDF or PNG." }),
