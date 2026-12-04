@@ -16,6 +16,7 @@ import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
 import { bindCommands, COMMANDS, MENUS } from "./core/commands.js";
 import { featureId } from "./core/features.js";
+import { captureStyle, fitStyle, saveStyle } from "./map/styles.js";
 import { drawnIds, groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
 import { THEMES } from "./core/settings.js";
@@ -500,6 +501,55 @@ async function start() {
       app.notify(n ? "Selected " + number(n, 0) + " " + (n === 1 ? "feature" : "features") + " of " + l.name + "." : "Nothing of " + l.name + " is in that shape.");
     },
     /** Maps a field, first reading the table it comes from when needed. */
+    /** A copied style (Layer ▸ Copy style), kept for this session only. */
+    styleClipboard: null,
+    /** A layer's style: its look, labels and symbology (map/styles.js). */
+    styleOf(id = store.state.active) {
+      const { state } = store;
+      const entry = state.stack.find((e) => e.id === id);
+      const l = app.layerById(id);
+      if (!entry || !l) return null;
+      const view = id === state.active ? state : state.layerViews[id] || layerViewDefaults(catalog, l.preferredMeasure ?? (app.fieldList(l)[0] || ""));
+      return captureStyle(entry, view);
+    },
+    copyStyle(id = store.state.active) {
+      const style = app.styleOf(id);
+      if (!style) return;
+      app.styleClipboard = style;
+      app.notify("Copied the style of " + app.layerById(id).name + ". Layer ▸ Paste style puts it on another layer.");
+    },
+    /**
+     * Puts a style on a layer (the current one unless named, which becomes
+     * current), fitted to its fields; says what was left out.
+     */
+    async applyStyle(style, id = store.state.active) {
+      if (!style) return app.notify("Copy a layer's style first: Layer ▸ Copy style.");
+      if (id !== store.state.active) focusLayer(id);
+      const l = app.layer();
+      const kinds = new Set();
+      for (const f of l.collection.features.slice(0, 200)) for (const k of Object.keys(f.properties || {})) if (!k.startsWith("__")) kinds.add(k);
+      const numbers = app.fieldList(l);
+      const fit = fitStyle(style, { numbers, categories: app.style.categoryChoices(l), fields: [...new Set([...kinds, ...numbers])] });
+      if (!fit) return;
+      const need = [fit.view.measure, fit.look.sizeField].filter(Boolean);
+      if (ws.missingFields(need).length) {
+        status("Reading " + (l.name || "values") + "…", "loading");
+        await ws.ensureFields(need).catch(report);
+        app.idleStatus();
+      }
+      app.analysis.clearResults();
+      store.set({
+        ...fit.view,
+        // The entry keeps its name, fields, counts and group; its look and labels are the style's.
+        stack: store.state.stack.map(({ label, labelStyle, ...e }) =>
+          e.id === l.id
+            ? { ...e, style: fit.look, ...(fit.label && { label: fit.label }), ...(fit.labelStyle && { labelStyle: fit.labelStyle }) }
+            : { ...e, ...(label && { label }), ...(labelStyle && { labelStyle }) },
+        ),
+      });
+      renderAll();
+      app.notify("Applied the style to " + l.name + (fit.dropped.length ? ", leaving out the " + fit.dropped.join(", ") + ": this layer has no such field." : "."));
+    },
     /** Sizes the focus layer's symbols by a field (proportional symbols), or by nothing. */
     async sizeBy(field) {
       if (field && ws.missingFields([field]).length) {
@@ -1622,6 +1672,13 @@ function wire(app) {
       app.atlas.tilt(!app.atlas.tilted());
     },
     "layer-down": () => stepFocus(app, -1),
+    "copy-style": () => app.copyStyle(),
+    "paste-style": () => app.applyStyle(app.styleClipboard),
+    "save-style": () => {
+      focusSection(app, "style");
+      $("styles-box").open = true;
+      $("style-name").focus();
+    },
     "layer-up": () => stepFocus(app, 1),
   });
   // A tile layer turns off the commands that need its shapes (core/scope.js).
@@ -1823,6 +1880,18 @@ function wire(app) {
   look("look-cap", "cap", (v) => (v === "round" ? undefined : v));
   look("look-rotation", "rotation", (v) => Number(v) || undefined);
   on("look-size-field", "change", (ev) => app.sizeBy(ev.target.value));
+  // Styles: copy, paste and the project's saved list (filled by panels/style.js).
+  on("style-copy", "click", () => runCommand("copy-style"));
+  on("style-paste", "click", () => runCommand("paste-style"));
+  const saveNamed = () => {
+    const name = $("style-name").value.trim() || app.layer().name;
+    store.set({ styles: saveStyle(store.state.styles, name, app.styleOf()) });
+    $("style-name").value = "";
+    app.renderAll();
+    app.notify("Saved the style “" + name.slice(0, 60) + "” with the project.");
+  };
+  on("style-save", "click", saveNamed);
+  on("style-name", "keydown", (ev) => ev.key === "Enter" && saveNamed());
   look("look-size-min", "sizeMin", Number);
   look("look-size-max", "sizeMax", Number);
   look("look-size-scale", "sizeScale", (v) => (v === "area" ? undefined : v));

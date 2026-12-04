@@ -33,7 +33,7 @@ import { COLUMN_HEIGHT, HEAT_RADIUS, isExtruded, lineLook, pointLook, renderOf }
 import { methodOf } from "../stats/methods.js";
 import { poolOf } from "../stats/pool.js";
 import { acsReliability, UNSTABLE_EVENTS } from "../stats/rates.js";
-import { $, h, options } from "../ui/dom.js";
+import { $, fill, h, options } from "../ui/dom.js";
 import { rasterLegend } from "../raster/layers.js";
 
 export function createStyle(app) {
@@ -117,6 +117,7 @@ export function createStyle(app) {
     $("flows-tool").hidden = !app.ws.inputs.size;
     $("look-hatch").checked = !!entry?.style?.hatch;
     renderLook(l, kind);
+    renderStyles();
     $("classification").replaceChildren(...options(Object.entries(METHODS), state.classification));
     $("class-count").replaceChildren(
       ...options(Array.from({ length: MAX_CLASSES - 1 }, (_, i) => [String(i + 2), String(i + 2)]), String(state.count)),
@@ -126,6 +127,35 @@ export function createStyle(app) {
     $("classification").disabled = !!state.continuous;
     $("manual-row").hidden = !classed || state.classification !== "manual" || !!state.continuous;
     if (document.activeElement !== $("manual-breaks")) $("manual-breaks").value = (state.breaks || []).join(", ");
+  }
+
+  /** The project's saved styles, each to apply or delete; paste waits for a copy. */
+  function renderStyles() {
+    const { state } = app;
+    $("style-paste").disabled = !app.styleClipboard;
+    const list = state.styles || [];
+    fill(
+      $("style-list"),
+      list.length
+        ? list.map((x) =>
+            h(
+              "li",
+              { dataset: { style: x.name } },
+              h("button", { class: "plain-btn", type: "button", text: x.name, title: "Style the current layer like this", onclick: () => app.applyStyle(x.style) }),
+              h("button", {
+                class: "iconbtn",
+                type: "button",
+                text: "×",
+                "aria-label": "Delete the saved style " + x.name,
+                onclick: () => {
+                  app.store.set({ styles: list.filter((y) => y !== x) });
+                  app.renderAll();
+                },
+              }),
+            ),
+          )
+        : h("li", { class: "subtle", text: "No saved styles yet. Saved styles stay with the project." }),
+    );
   }
 
   /** The look controls, filled from the focus layer's stack entry. */

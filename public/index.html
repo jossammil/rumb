@@ -247,6 +247,18 @@
             </div>
             <button class="plain-btn" id="look-reset">Reset look</button>
           </details>
+          <details class="look" id="styles-box">
+            <summary>Styles</summary>
+            <div class="style-actions">
+              <button class="small-btn" id="style-copy" type="button">Copy style</button>
+              <button class="small-btn" id="style-paste" type="button">Paste style</button>
+            </div>
+            <div class="style-save">
+              <input type="text" id="style-name" maxlength="60" autocomplete="off" placeholder="Name" aria-label="Name for the saved style" />
+              <button class="small-btn" id="style-save" type="button">Save style</button>
+            </div>
+            <ul class="style-list" id="style-list"></ul>
+          </details>
         </div>
         <div class="prop-tab" data-prop-tab="labels" role="tabpanel" aria-labelledby="ptab-labels" hidden>
           <label for="look-label">Label with</label><select id="look-label"></select>

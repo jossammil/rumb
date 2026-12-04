@@ -10,9 +10,7 @@
 import { normalizeFilter } from "../geo/filter.js";
 import { normalizeLabelStyle } from "../map/labels.js";
 import { normalizeRules } from "../map/rules.js";
-import { CAPS, DASHES } from "../map/layer-specs.js";
-import { SHAPES } from "../map/shapes.js";
-import { SIZE_LIMITS, SIZE_SCALES } from "../map/proportional.js";
+import { LOOK_KEYS, normalizeLook } from "../map/look.js";
 import { MAX_CLASSES, METHODS as CLASS_METHODS } from "../map/classify.js";
 import { normalizeSymbology, SYMBOLOGY_KEYS } from "../map/symbology.js";
 import { normalizeFieldConfig } from "./fields.js";
@@ -26,11 +24,6 @@ export const SHARE_LIMIT = 8000;
 const VIEW_KEYS = [
   "measure", "category", "symbolRules", "palette", "classification", "count", "breaks", ...SYMBOLOGY_KEYS,
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
-];
-const LOOK_KEYS = [
-  "color", "opacity", "size", "shape", "rotation", "outline", "outlineColor", "outlineOpacity", "dash", "cap", "hatch",
-  "sizeField", "sizeMin", "sizeMax", "sizeScale",
-  "render", "hexMiles", "extrude", "height", "heatRadius", "minZoom", "maxZoom",
 ];
 
 const toBase64Url = (bytes) => {
@@ -241,32 +234,7 @@ export function readShare(data, { known, palettes, region }) {
       continue;
     }
     const st = e.st || {};
-    const style = JSON.parse(
-      JSON.stringify({
-        color: color(st.color),
-        opacity: num(st.opacity, 0.05, 1),
-        size: num(st.size, 1, 15),
-        shape: SHAPES.includes(st.shape) ? st.shape : undefined,
-        rotation: num(st.rotation, 0, 359),
-        outline: num(st.outline, 0, 5),
-        outlineColor: color(st.outlineColor),
-        outlineOpacity: num(st.outlineOpacity, 0, 1),
-        dash: Object.hasOwn(DASHES, st.dash) && st.dash !== "solid" ? st.dash : undefined,
-        cap: CAPS.includes(st.cap) && st.cap !== "round" ? st.cap : undefined,
-        sizeField: str(st.sizeField, 120) || undefined,
-        sizeMin: num(st.sizeMin, SIZE_LIMITS.min, SIZE_LIMITS.max),
-        sizeMax: num(st.sizeMax, SIZE_LIMITS.min, SIZE_LIMITS.max),
-        sizeScale: Object.hasOwn(SIZE_SCALES, st.sizeScale) && st.sizeScale !== "area" ? st.sizeScale : undefined,
-        hatch: st.hatch === true ? true : undefined,
-        render: ["hexbin", "heatmap", "arcs"].includes(st.render) ? st.render : undefined,
-        hexMiles: num(st.hexMiles, 0.5, 50),
-        extrude: st.extrude === true ? true : undefined,
-        height: num(st.height, 1, 10),
-        heatRadius: num(st.heatRadius, 5, 100),
-        minZoom: num(st.minZoom, 0, 22),
-        maxZoom: num(st.maxZoom, 0, 22),
-      }),
-    );
+    const style = normalizeLook(st);
     stack.push({
       id,
       visible: e.h !== 1,

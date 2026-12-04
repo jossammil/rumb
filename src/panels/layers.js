@@ -120,6 +120,9 @@ export function renderLayers(app) {
         { label: "Export data…", icon: "download", action: () => import("./exports.js").then((m) => m.openExport(app, entry.id)) },
         { label: "Show feature count", checked: !!entry.count, action: () => act.flag(entry.id, "count") },
         { separator: true },
+        { label: "Copy style", action: () => app.copyStyle(entry.id) },
+        { label: "Paste style", disabled: !app.styleClipboard, hint: app.styleClipboard ? null : "copy one first", action: () => app.applyStyle(app.styleClipboard, entry.id) },
+        { separator: true },
         { label: "Move up", icon: "up", action: () => app.moveInStack(entry.id, 1) },
         { label: "Move down", icon: "down", action: () => app.moveInStack(entry.id, -1) },
         grouped

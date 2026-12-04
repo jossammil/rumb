@@ -1356,3 +1356,32 @@
   border: 1px solid var(--accent);
   font: inherit;
 }
+/* Styles: copy, paste and the project's saved styles (Symbology tab). */
+.style-actions,
+.style-save {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0;
+}
+.style-save input {
+  flex: 1;
+  min-width: 0;
+}
+.style-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.8rem;
+}
+.style-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.style-list .iconbtn {
+  width: 22px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0;
+}

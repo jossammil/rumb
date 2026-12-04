@@ -2,6 +2,7 @@
 // state from an older project (Field Atlas, before the rename) is brought up to date.
 import { referenceLayer, starterSQL } from "../catalog/catalog.js";
 import { normalizeBookmarks } from "./bookmarks.js";
+import { normalizeStyles } from "../map/styles.js";
 import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
 import { normalizeWeb } from "../web/layers.js";
 import { normalizeRaster } from "../raster/layers.js";
@@ -113,6 +114,8 @@ export function defaults(catalog) {
     toolRuns: [],
     // Print layouts (print/layout.js): kept with the project, never in a share link.
     layouts: [],
+    // Saved styles (map/styles.js): [{ name, style }], kept with the project, never in a share link.
+    styles: [],
   };
 }
 
@@ -137,6 +140,8 @@ export function layerViewDefaults(catalog, measure) {
 export function stateFields(state) {
   const views = [state, ...Object.values(state?.layerViews || {})];
   const fields = views.flatMap((v) => [v?.measure, v?.yField]);
+  // Fields that size a layer's symbols.
+  for (const e of state?.stack || []) fields.push(e?.style?.sizeField);
   for (const config of Object.values(state?.comparisons || {}))
     for (const c of config?.components || []) fields.push(c?.field);
   return [...new Set(fields.filter((f) => typeof f === "string" && f))];
@@ -167,6 +172,7 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
     .filter((r) => r && typeof r.tool === "string" && r.values && typeof r.values === "object")
     .slice(0, 30);
   state.layouts = normalizeLayouts(state.layouts);
+  state.styles = normalizeStyles(state.styles);
   state.comparisons ||= {};
   // Projects saved before layers could stack drew only the active layer.
   const known = new Set([referenceLayer(catalog).id, ...state.layers.map((l) => l.id)]);
