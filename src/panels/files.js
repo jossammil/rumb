@@ -68,7 +68,7 @@ export function createFiles(app) {
     )
       throw new Error("Project contains invalid layer or style definitions.");
     // A palette this version does not know falls back to the default.
-    if (!palettes[saved.palette]) {
+    if (!palettes[saved.palette] && saved.palette !== "Custom") {
       app.notify("The project's color palette is not available here; using Lagoon.");
       saved.palette = "Lagoon";
     }

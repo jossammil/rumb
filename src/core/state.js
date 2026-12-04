@@ -6,6 +6,7 @@ import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
 import { normalizeWeb } from "../web/layers.js";
 import { normalizeRaster } from "../raster/layers.js";
 import { normalizeLayouts } from "../print/layout.js";
+import { normalizeSymbology, SYMBOLOGY_DEFAULTS, SYMBOLOGY_KEYS } from "../map/symbology.js";
 
 /** Settings each map layer remembers when you switch away from it and back. */
 export const LAYER_VIEW_KEYS = [
@@ -16,6 +17,7 @@ export const LAYER_VIEW_KEYS = [
   "classification",
   "count",
   "breaks",
+  ...SYMBOLOGY_KEYS,
   "method",
   "inference",
   "yField",
@@ -55,6 +57,8 @@ export function defaults(catalog) {
     count: 5,
     // Manual class breaks, used when classification is "manual".
     breaks: null,
+    // Reversed and custom ramps, unclassed color, class and category edits, legend numbers (map/symbology.js).
+    ...SYMBOLOGY_DEFAULTS,
     // Spatial weights: queen or rook contiguity, or k nearest (k), a distance
     // band (band, in miles; null finds the smallest that leaves no area alone)
     // or inverse distance within that band (power 1 or 2). See stats/neighbors.js.
@@ -153,6 +157,11 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
     }))
     .filter((l) => l.web !== null && l.raster !== null);
   state.layerViews ||= {};
+  // Symbology edits are checked like a share link's: anything out of range reads as the default.
+  const symbology = (v) => ({ ...SYMBOLOGY_DEFAULTS, ...normalizeSymbology(v) });
+  Object.assign(state, symbology(state));
+  for (const [id, v] of Object.entries(state.layerViews))
+    if (v && typeof v === "object") state.layerViews[id] = { ...v, ...symbology(v) };
   state.bookmarks = normalizeBookmarks(state.bookmarks);
   state.toolRuns = (Array.isArray(state.toolRuns) ? state.toolRuns : [])
     .filter((r) => r && typeof r.tool === "string" && r.values && typeof r.values === "object")

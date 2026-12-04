@@ -3,6 +3,7 @@
 // IndexedDB side is data/idb.js and the wiring core/autosave.js.
 // tests/projects.test.js.
 import { LAYER_VIEW_KEYS } from "./state.js";
+import { SYMBOLOGY_KEYS } from "../map/symbology.js";
 
 /** Versions kept per project, the least time between automatic ones, and days in the trash. */
 export const HISTORY_LIMIT = 50;
@@ -13,7 +14,7 @@ export const UNDO_LIMIT = 100;
 /** State keys that change while looking around: not edits, not undo steps. */
 export const PASSING_KEYS = new Set(["view", "inspector", "selected", "picks", "result", "sql"]);
 
-const SYMBOLOGY = new Set(["measure", "category", "symbolRules", "palette", "classification", "count", "breaks"]);
+const SYMBOLOGY = new Set(["measure", "category", "symbolRules", "palette", "classification", "count", "breaks", ...SYMBOLOGY_KEYS]);
 
 /** JSON with object keys sorted, so equal states give equal text. */
 export function stableJSON(value) {
