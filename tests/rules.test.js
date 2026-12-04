@@ -75,3 +75,28 @@ test("saved rules are made safe and described", () => {
   assert.equal(describeRule({ field: "name", op: "empty" }), "name is empty");
   assert.equal(normalizeRules(Array.from({ length: 40 }, () => ({ op: "else" }))).length, 24);
 });
+
+test("rules join conditions with and or or, in JS and in MapLibre", () => {
+  const [both, either] = normalizeRules([
+    { field: "pop", op: ">=", value: 50, more: [{ field: "type", op: "contains", value: "fire" }], color: "#111111", size: 9 },
+    { field: "pop", op: ">=", value: 1000, more: [{ field: "name", op: "starts", value: "north" }, { op: "else" }, { field: "" }], join: "or", color: "#222222", size: 99 },
+  ]);
+  assert.deepEqual(both.more, [{ field: "type", op: "contains", value: "fire" }]);
+  assert.equal(both.join, "and");
+  assert.equal(both.size, 9);
+  assert.equal(either.more.length, 1);
+  assert.equal(either.size, undefined);
+  assert.equal(describeRule(both), "pop ≥ 50 and type contains fire");
+  assert.equal(describeRule(either), "pop ≥ 1000 or name starts with north");
+  const hits = (rule) => FEATURES.map((p) => (matches(rule, p) ? 1 : 0)).join("");
+  assert.equal(hits(both), "110000");
+  assert.equal(hits(either), "110010");
+  for (const rule of [both, either]) {
+    const filter = featureFilter(toExpression(rule), "layers[0].filter");
+    for (const props of FEATURES) assert.equal(filter.filter({ zoom: 10 }, { type: 1, properties: props, geometry: [] }), matches(rule, props));
+  }
+  // At most four conditions; "else" has none.
+  const many = normalizeRules([{ field: "a", op: "filled", more: Array.from({ length: 9 }, () => ({ field: "b", op: "empty" })) }]);
+  assert.equal(many[0].more.length, 3);
+  assert.equal(normalizeRules([{ op: "else", more: [{ field: "a", op: "filled" }] }])[0].more, undefined);
+});

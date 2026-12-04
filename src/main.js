@@ -347,6 +347,9 @@ async function start() {
         if (!l) continue;
         const kind = app.kindOf(l),
           style = { ...entryStyle(e, kind), faded: !!store.state.filter && store.state.filterMode !== "hide", ...((l.web?.basemap || l.raster?.style.basemap) && { basemap: true }) };
+        // Rules that size their points read each feature's size too.
+        const view = e.id === store.state.active ? store.state : store.state.layerViews[e.id];
+        if ((kind === "point" || kind === "mixed") && view?.symbolRules?.some((r) => r.size)) style.sized = true;
         if (!app.atlas.has(e.id)) app.atlas.addLayer(e.id, kind, style, tileSource(l));
         else if (JSON.stringify(app.atlas.styleOf(e.id)) !== JSON.stringify(style)) app.atlas.setStyle(e.id, style);
         // A GeoTIFF whose look changed draws new tiles.

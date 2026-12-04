@@ -303,6 +303,8 @@ export function createStyle(app) {
         !rules &&
         (cats ? cats.hiddenOf(f.properties?.[category]) : !!measure && !continuous && Number.isFinite(v) && !!edits?.hidden?.[classOf(v, cuts)]);
       const flagged = !!rule && Number.isFinite(v) && rule.test(f.properties || {});
+      // A rule's own size wins over a size field.
+      const size = (rules && hit >= 0 ? rules[hit].size : undefined) ?? (sizes ? sizes.size(sizeData[i]) : null);
       if (flagged) unreliable++;
       return {
         ...f,
@@ -313,7 +315,7 @@ export function createStyle(app) {
           __rumb_class: cls,
           __rumb_unreliable: flagged,
           ...(hidden && { __rumb_hidden: true }),
-          ...(sizes && { __rumb_size: sizes.size(sizeData[i]) }),
+          ...(size != null && { __rumb_size: size }),
         },
       };
     });
