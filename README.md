@@ -119,7 +119,28 @@ navigator's course of constant bearing. It was called Field Atlas (repository
 - **Sharing and exports.**
   - **U** copies a share link that carries the map but no data.
   - **W** exports a layer, filtered or not, as CSV, GeoJSON or GeoParquet.
-  - **P** prints a report, or saves it as a PDF.
+  - **P** opens the quick report: one letter page to print or save as a PDF.
+- **Print layouts.** Project ▸ Print layout… (or **5**) puts a page beside
+  the map, from one of four templates: portrait, landscape with the legend
+  at the side, poster, or a report page with text.
+  - The page holds a map frame, a locator map, a title and subtitle, text,
+    the legend, a scale bar, a north arrow, an image or logo, credits and
+    the date. Drag them, resize them by their handles or with the arrow
+    keys (Shift for 5 mm); they snap to the margins, the page's centre and
+    each other (hold Alt not to). Letter, Legal, Tabloid, A4, A3 or a size
+    you type, either way round.
+  - The map frame is a live map. It follows the main map until you pan or
+    zoom inside it, or holds a scale you type (1:24,000); "Set to map view"
+    and "Zoom map to frame" match the two. The locator map shows the frame
+    on the region's base map.
+  - Maps print in paper colours, whatever the theme, unless you choose the
+    theme's. Save as **PDF**, with real text in Helvetica or Times and the
+    legend, scale bar and north arrow as shapes, or as **PNG**, at 150, 300
+    or 600 dpi.
+  - Before saving, a list names what will not print well: an item past
+    the page's edge, a legend or text that does not fit its box, a map that
+    did not finish loading, characters the PDF's fonts lack.
+  - Layouts are kept with the project, in its history and `.rumb` files.
 - **Tract data for analysis.** Beyond ACS poverty, tracts carry 15 ACS
   2020–2024 profile covariates with their margins of error, all 40 CDC
   PLACES 2025 health estimates with 95% intervals, and 2020 Census centers of
@@ -299,7 +320,7 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | Key | Does |
 | --- | --- |
 | Ctrl/⌘ K or `:` | Command palette: commands, layers, measures, themes, places, coordinates |
-| 1 2 3 4 | Layouts: Workstation, Compare, Data and SQL, Map only |
+| 1 2 3 4 5 | Layouts: Workstation, Compare, Data and SQL, Map only, Print |
 | F10 | The menu bar (arrow keys move through it) |
 | L S A | Layers, layer properties, spatial analysis settings |
 | N, J / K | Add a layer from the library; the layer below / above becomes current |
@@ -313,7 +334,7 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | 0, +, − | Fit the layer, zoom in, zoom out |
 | I, O, Ctrl/⌘ S | Import data, open a project file, save a project file |
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo (not in a text box, which keeps its own) |
-| E, W, P, U | Export a PNG, export layer data, print a report, copy a share link |
+| E, W, P, U | Export a PNG, export layer data, the quick report, copy a share link |
 | T | Next theme |
 | ? | About rumb and the shortcuts |
 | Esc | Close a panel or dialog; stop a drawing tool; leave a text box |
@@ -445,6 +466,14 @@ The spatial query returned one result per tract and counted 39,670 points inside
   them. A raster from a URL needs a server that lets browsers read it
   (CORS); rumb has no proxy. Raster files over 500 MB still work but make
   autosave and project files as large.
+- A print layout has one map frame and one locator map, on one page (no
+  atlas of a page per feature, grids or tables yet). PDF text uses the
+  standard PDF fonts, which have Western European letters only: other
+  characters print as their plain letter or "?", and the check before
+  saving names them. Map frames are pictures in the PDF. A frame is drawn
+  as large as the device's graphics allow (often 16,384 pixels a side,
+  enough for Tabloid at 600 dpi); past that it is drawn at a lower dpi,
+  and the check says so.
 - The scan is purely spatial (no space-time), and there is no geographically
   weighted regression or Bayesian disease mapping. Distances, access
   included, are straight lines in the state's projection, not travel times.
@@ -540,6 +569,7 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 | [Terra Draw](https://terradraw.io/) (`terra-draw` and `terra-draw-maplibre-gl-adapter`) | MIT | Drawing and editing features, loaded on first use |
 | [geotiff.js](https://geotiffjs.github.io/) (`geotiff`, with pako, lerc, zstddec, @petamoriken/float16, quick-lru and xml-utils: MIT, Zlib, Apache-2.0, BSD-3-Clause and CC0-1.0) | MIT | Reading GeoTIFF and cloud-optimized GeoTIFF rasters, loaded on first use |
 | [Proj4js](https://proj4js.org/) (`proj4`, with wkt-parser and mgrs) | MIT | Reprojecting rasters to the map, loaded on first use |
+| [pdf-lib](https://pdf-lib.js.org/) (with @pdf-lib/standard-fonts, @pdf-lib/upng, pako and tslib: MIT, Zlib and 0BSD) | MIT | Writing print layouts as PDF, loaded on first use |
 | [hyparquet](https://github.com/hyparam/hyparquet) | MIT | Reading attribute tables and tract values stored as Parquet |
 | [GSAP](https://gsap.com/) and its ScrambleTextPlugin | [GSAP Standard "no charge" licence](https://gsap.com/standard-license) (not an open-source licence) | Animated readouts, loaded only when motion is allowed |
 | [deck.gl](https://deck.gl/) (`@deck.gl/core`, `layers`, `aggregation-layers`, `maplibre`, with luma.gl, math.gl, loaders.gl, probe.gl and mjolnir.js) | MIT | Hexagon bins, 3D columns, heatmaps, arcs and links, loaded on first use |

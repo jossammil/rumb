@@ -140,7 +140,8 @@ the legend, popups and PNG export agree with what deck draws.
 | Pooled measures over a selection | Main thread | `src/stats/pool.js`, `src/panels/inspector.js` |
 | Measuring, my location, go to | Main thread | `src/panels/tools.js`, `src/map/sketch.js` |
 | Share links | Main thread | `src/core/share.js`, `src/panels/share.js` (loaded when used) |
-| Layer exports, printable report | Main thread; GeoParquet in the DuckDB worker | `src/data/export.js`, `src/panels/exports.js`, `src/report/report.js` (loaded when used) |
+| Layer exports, quick report | Main thread; GeoParquet in the DuckDB worker | `src/data/export.js`, `src/panels/exports.js`, `src/report/report.js` (loaded when used) |
+| Print layouts: the editor, map frames off screen, PNG and PDF | Main thread (second MapLibre maps, canvases) | `src/print/layout.js`, `src/print/compose.js`, `src/print/render.js`, `src/print/pdf.js` (pdf-lib), `src/panels/print.js` (all loaded when used) |
 | Reference data | R and Python, by hand | `scripts/prepare-*.R`, `scripts/prepare-places.py`, `scripts/layers.json` |
 
 ## 3. Repository map
@@ -165,7 +166,8 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   ├── data/                DuckDB, project files, CSV and SQL quoting, offline
 │   ├── stats/               statistics, contiguity, Compare scoring, the worker
 │   ├── panels/              one module per part of the screen (layers, style, filter, tools, …)
-│   ├── report/              the printable report (loaded when used)
+│   ├── report/              the quick report (loaded when used)
+│   ├── print/               print layouts: the model, drawing operations, frames off screen, PNG and PDF (loaded when used)
 │   ├── web/                 web services: ArcGIS REST, WMS, WMTS, OGC API, XYZ; web layer specs
 │   ├── tools/               the processing toolbox: tool registry, vector SQL builders, running a tool
 │   ├── edit/                editable layers and the edit session (terra-draw); their DuckDB tables
@@ -441,7 +443,14 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `panels/table.js` | no | The attribute table: tabs per layer, the windowed grid, column popovers, selection sync, stepping, CSV | `createTable` |
 | `panels/methods/*.js` | no | Controls a method adds under the Method menu (loaded when chosen) | `render` |
 | `panels/access.js`, `panels/density.js`, `panels/smooth.js`, `panels/flows.js` | no | The access, density surface, smoothing and flows dialogs (loaded when used) | `openAccess`, `openDensity`, `openSmooth`, `openFlows` |
-| `report/report.js` | no | The printable report (loaded when used) | `openReport`, `buildReport` |
+| `report/report.js` | no | The quick report (loaded when used) | `openReport`, `buildReport` |
+| `print/layout.js` | yes | Print layouts in mm, y down from the page's top-left: page sizes, item types, the four templates, add, move, resize and order items, snapping to margins, centres and other items, a frame's view and scale (and its zoom on screen), scale-bar lengths, the north arrow's turn, saved layouts checked | `createLayout`, `addItem`, `moveItem`, `snapRect`, `resizeRect`, `frameView`, `frameScale`, `screenZoom`, `scaleBar`, `normalizeLayouts`, `TEMPLATES` |
+| `print/compose.js` | yes (given a text measure) | A layout as drawing operations (rectangles, lines, polygons, circles, text, frames, images) and warnings, which the PNG and PDF writers both draw: wrapped text, the legend in columns, the scale bar, the north arrow | `compose`, `fitText` |
+| `print/text.js` | yes | Text the PDF's standard fonts can encode (WinAnsi): ≥ as ">=", accents dropped where needed, else "?", and what was lost; word wrapping | `printable`, `wrapText`, `winAnsi` |
+| `print/paper.js` | yes | Paper colours for maps and the page's ink (Workstation light's map tokens; a test checks them against `tokens.css`) | `PAPER_COLORS`, `INK` |
+| `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), the locator map's bounds, the page's credits and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `drawOps`, `renderPNG`, `canvasLimit` |
+| `print/pdf.js` | no | The PDF writer: pdf-lib, standard fonts, shapes as vectors, frames as PNG or JPEG pictures (lazy) | `renderPDF`, `savePDF` |
+| `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
 | `ui/themes.js`, `ui/help.js`, `ui/statusbar.js`, `ui/drop.js` | no | Appearance, help sheet, status bar slots, drag-and-drop | — |
@@ -755,6 +764,7 @@ least two weeks old.
 | terra-draw, terra-draw-maplibre-gl-adapter | 1.40.0, 1.5.0 | MIT | Drawing and editing (point, line and polygon modes; select mode for corners, midpoints and moves), a lazy chunk with `edit/session.js`. It has no holes or multipart shapes, so the session gives it each ring or part as its own shape; it refuses coordinates finer than nine decimals and moves shapes in Web Mercator, so `edit/model.js` rounds and measures moves there |
 | geotiff | 3.0.5 | MIT | Reading GeoTIFF and cloud-optimized GeoTIFF files in the raster worker (`fromBlob` for files, range requests for URLs). Not the 3.1 beta. Tags are read with `fileDirectory.getValue(...)` in version 3. Each decoder is its own chunk, loaded only for files that need it: pako (MIT and Zlib), lerc (Apache-2.0), zstddec (MIT and BSD-3-Clause); with @petamoriken/float16 and quick-lru (MIT) and xml-utils (CC0-1.0) |
 | proj4 | 2.23.0 | MIT | Reprojecting raster tiles in the raster worker: UTM and the WKT definitions of `data/crs-wkt.json` (state plane in metres and US survey feet, Albers and others); brings wkt-parser 1.9.0 and mgrs (MIT) |
+| pdf-lib | 1.17.1 | MIT | Print layouts as PDF (`print/pdf.js`), a lazy chunk of about 515 KB (205 KB gzipped; pdf-lib itself 270 KB and the standard fonts' metrics 170 KB). Text uses the standard fonts, which encode WinAnsi only, so `print/text.js` swaps or reports other characters. `drawSvgPath` takes SVG's y-down coordinates from its anchor, the page's top-left. Brings @pdf-lib/standard-fonts 1.0.0 and @pdf-lib/upng 1.0.1 (MIT), pako 1.0.11 (MIT and Zlib) and tslib 1.14.1 (0BSD), nested in `node_modules/pdf-lib/node_modules/` |
 | hyparquet | 1.32.0 | MIT | Parquet tables and tile-layer values, a lazy chunk |
 | gsap (with ScrambleTextPlugin) | 3.15.1 | GSAP Standard "no charge" licence (not OSI open source; free for this use) | Animated readouts, a lazy chunk loaded only with motion allowed |
 | pmtiles (with fflate) | 4.5.0 | BSD-3-Clause (MIT) | Vector tiles from one file by range requests, a lazy chunk |
@@ -966,8 +976,21 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     - **sharing and output:** share links in a second browser; exports
       (CSV, GeoJSON, GeoParquet read back; `export-formats`: GeoPackage,
       Shapefile, FlatGeobuf in projected systems and KML, each imported back
-      and landing in Mississippi, CSV in state plane feet); the printed
+      and landing in Mississippi, CSV in state plane feet); the quick
       report as PDF;
+    - **print layouts:** `layout-template` (the empty panel's templates, a
+      landscape page's items, the title from the map, the live frame
+      following the main map, the layout kept after a reload);
+      `layout-drag` (a drag with Alt exactly, one that snaps to the margin
+      with a guide, arrow keys and undo, the map frame resized by its
+      corner, a pan inside the frame fixing its view and leaving the main
+      map alone); `scalebar-accuracy` (a typed 1:50,000: the frame's ground
+      width from MapLibre's corners, and the scale bar's length against its
+      label, both within 1%); `pdf-export` (read back in Node with pdf-lib:
+      one Letter landscape page, the title as text and the document's
+      title, the standard fonts with nothing embedded, the map frame as a
+      picture at 150 dpi); `layout-png` (Letter at 150 dpi: paper at the
+      corner, the map in the frame, ink in the title);
     - **shell:** Compare; themes; the palette; keys; the status bar; 320px
       layouts; offline reload;
     - **web services:** against `tests/e2e/services.mjs`, a local server on

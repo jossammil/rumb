@@ -16,6 +16,7 @@ import path from "node:path";
 import { formatMiles, measurePath } from "../../src/geo/measure.js";
 import { transverseMercator } from "../../src/geo/project.js";
 import { startServices } from "./services.mjs";
+import { decodePDFRawStream, PDFDict, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
 import {
   BlobReader,
   BlobWriter,
@@ -2572,6 +2573,12 @@ await check("keys", async () => {
   await p.keyboard.press("1");
   await p.locator("#map").waitFor();
   await p.locator("#sql-input").waitFor({ state: "hidden" });
+  // 5: the print layout beside the map.
+  await p.keyboard.press("5");
+  await p.locator("#print-panel").waitFor();
+  await p.locator("#map").waitFor();
+  await p.keyboard.press("1");
+  await p.locator("#print-panel").waitFor({ state: "hidden" });
   await p.keyboard.press("?");
   await p.locator("#dialog[open] .help-sheet").waitFor();
   await p.keyboard.press("Escape");
@@ -3643,6 +3650,216 @@ await check("zonal-stats", async () => {
   const values = sampled.map((r) => r.value).filter((v) => v != null);
   const sum = values.reduce((a, b) => a + b, 0);
   expect(sampled.length === ref.sample.stations && values.length === ref.sample.withValues && near(sum, ref.sample.sum, 1e-6), "sampled " + values.length + " values, sum " + sum);
+  await p.context().close();
+});
+
+// ---- print layouts -------------------------------------------------------------
+/** The Print layout beside the map (key 5, which the keys check presses); a template when given. */
+async function printLayout(p, template) {
+  await p.evaluate(() => window.rumb.runCommand("layout-print"));
+  await p.locator("#print-panel").waitFor();
+  if (template) {
+    await p.click(`#print-empty [data-template="${template}"]`);
+    await p.locator("#print-map canvas.maplibregl-canvas").waitFor();
+  }
+  // waitForFunction does not await a promise: checks wait on window.__print, set here.
+  await p.evaluate(async () => (window.__print = await window.rumb.app.loadPrint()));
+}
+const shownLayout = (p) => p.evaluate(async () => (await window.rumb.app.loadPrint()).layout());
+const layoutItem = async (p, id) => (await shownLayout(p)).items.find((i) => i.id === id);
+/** CSS px per mm of the page on screen. */
+const pageScale = async (p) => (await p.locator("#print-page").boundingBox()).width / (await p.evaluate(async () => (await window.rumb.print()).pageSize((await window.rumb.app.loadPrint()).layout().page).w));
+const middleOf = async (p, selector) => {
+  const b = await p.locator(selector).boundingBox();
+  return [b.x + b.width / 2, b.y + b.height / 2];
+};
+async function dragBy(p, selector, dx, dy, { alt = false, during } = {}) {
+  const [x, y] = await middleOf(p, selector);
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  if (alt) await p.keyboard.down("Alt");
+  await p.mouse.move(x + dx, y + dy, { steps: 8 });
+  if (during) await during();
+  await p.mouse.up();
+  if (alt) await p.keyboard.up("Alt");
+}
+
+await check("layout-template", async () => {
+  const p = await openPage();
+  await printLayout(p);
+  // No layout yet: the templates on the stage.
+  expect((await p.locator("#print-empty [data-template]").count()) === 4, "four templates");
+  await p.click('#print-empty [data-template="landscape"]');
+  await p.locator("#print-map canvas.maplibregl-canvas").waitFor();
+  const l = await shownLayout(p);
+  const types = l.items.map((i) => i.type).sort().join();
+  expect(l.page.orientation === "landscape" && l.page.size === "letter", "page " + JSON.stringify(l.page));
+  expect(types === "credits,date,legend,map,north,scalebar,subtitle,title", "items " + types);
+  // The title comes from the map's, the legend from the layers shown.
+  const title = l.items.find((i) => i.id === "title").text;
+  expect(title && title === (await p.textContent("#map-title")), "title " + title);
+  await p.locator("#print-preflight").waitFor({ state: "attached" });
+  expect(!(await p.textContent("#print-props")).includes("no layers"), "the legend has the layers");
+  // The live frame follows the main map until it is panned.
+  const before = await p.evaluate(async () => (await window.rumb.app.loadPrint()).frameMap().getCenter().toArray());
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-89.6, 32.6] }));
+  await p.waitForFunction((b) => Math.abs(window.__print.frameMap().getCenter().lng - b[0]) > 0.1, before);
+  // Layouts are part of the project: kept on reload.
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await waitText("#toast", "Reopened", p);
+  const back = await p.evaluate(() => window.rumb.state.layouts.map((x) => x.page.orientation + " " + x.items.length));
+  expect(back.join() === "landscape 8", "layouts after reload " + back);
+  await shot("layout-template", p);
+  await p.context().close();
+});
+
+await check("layout-drag", async () => {
+  const p = await openPage();
+  await printLayout(p, "portrait");
+  const k = await pageScale(p);
+  const t0 = await layoutItem(p, "title");
+  // Alt: no snapping, so the title moves by exactly the drag.
+  // (Sideways only: lower down, the subtitle covers it.)
+  await dragBy(p, '.print-item[data-item="title"]', 40, 0, { alt: true });
+  const t1 = await layoutItem(p, "title");
+  expect(Math.abs(t1.x - (t0.x + 40 / k)) < 0.15 && t1.y === t0.y, `moved to ${t1.x}, ${t1.y} from ${t0.x}, ${t0.y}`);
+  // Without Alt it snaps back to the margin, with a guide shown on the way.
+  let guides = 0;
+  await dragBy(p, '.print-item[data-item="title"]', -40 + 2, 0, { during: async () => (guides = await p.locator(".print-guide").first().waitFor({ timeout: 3000 }).then(() => 1, () => 0)) });
+  const t2 = await layoutItem(p, "title");
+  expect(t2.x === t0.x, "did not snap to the margin: " + t2.x);
+  expect(guides > 0, "no guide while snapping");
+  // Arrows move the item that was pressed: 1 mm, Shift 5 mm; undo puts it back.
+  await p.keyboard.press("ArrowRight");
+  await p.keyboard.press("Shift+ArrowDown");
+  const t3 = await layoutItem(p, "title");
+  expect(t3.x === t2.x + 1 && Math.abs(t3.y - (t2.y + 5)) < 1e-9, `arrows: ${t3.x}, ${t3.y}`);
+  await p.evaluate(() => window.rumb.runCommand("undo"));
+  await p.waitForFunction((y) => window.__print.layout().items.find((i) => i.id === "title").y === y, t2.y, { timeout: 5000 }).catch(() => {});
+  expect((await layoutItem(p, "title")).y === t2.y, "undo: " + (await layoutItem(p, "title")).y + ", not " + t2.y);
+  // The map frame: its grip selects it, its corner resizes it.
+  await p.click('.print-item[data-item="map"] .print-grip');
+  const m0 = await layoutItem(p, "map");
+  await dragBy(p, '.print-item[data-item="map"] .h-se', -50, -40, { alt: true });
+  const m1 = await layoutItem(p, "map");
+  expect(Math.abs(m1.w - (m0.w - 50 / k)) < 0.15 && Math.abs(m1.h - (m0.h - 40 / k)) < 0.15 && m1.x === m0.x, `resized to ${m1.w} × ${m1.h}`);
+  // Panning inside the frame fixes its view and leaves the main map alone.
+  const main = await p.evaluate(() => window.rumb.map.getCenter().toArray());
+  await dragBy(p, "#print-map", -60, -40);
+  await p.waitForFunction(() => window.__print.layout().items.find((i) => i.id === "map").follow === false);
+  expect(JSON.stringify(main) === JSON.stringify(await p.evaluate(() => window.rumb.map.getCenter().toArray())), "the main map moved");
+  await shot("layout-drag", p);
+  await p.context().close();
+});
+
+// The scale bar against the frame as MapLibre draws it: ground across the
+// frame's middle over its width on paper.
+await check("scalebar-accuracy", async () => {
+  const p = await openPage();
+  await printLayout(p, "portrait");
+  await p.click('.print-item[data-item="map"] .print-grip');
+  await p.fill("#print-scale", "1:50,000");
+  await p.press("#print-scale", "Enter");
+  await p.waitForFunction(() => window.__print.layout().items.find((i) => i.id === "map").scale === 50000);
+  const r = await p.evaluate(async () => {
+    const P = await window.rumb.print();
+    const app = window.rumb.app;
+    const l = (await app.loadPrint()).layout();
+    const map = l.items.find((i) => i.type === "map");
+    const bar = l.items.find((i) => i.type === "scalebar");
+    const { frames, info } = await P.renderFrames(app, { ...l, items: [map] }, 96);
+    const c = frames.get(map.id).corners;
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const [w, e] = [mid(c[0], c[3]), mid(c[1], c[2])];
+    const rad = Math.PI / 180;
+    const hav = 2 * 6371008.8 * Math.asin(Math.sqrt(Math.sin(((e[1] - w[1]) * rad) / 2) ** 2 + Math.cos(w[1] * rad) * Math.cos(e[1] * rad) * Math.sin(((e[0] - w[0]) * rad) / 2) ** 2));
+    const { ops } = P.compose(l, { ...P.printEnv(app, l, info), measure: P.canvasMeasure(), encode: (t) => t });
+    const inBar = (o) => o.y >= bar.y - 0.01 && o.y <= bar.y + bar.h + 0.01 && o.x >= bar.x - 1 && o.x <= bar.x + bar.w + 1;
+    const rects = ops.filter((o) => o.op === "rect" && inBar(o) && o.stroke);
+    const numbers = ops.filter((o) => o.op === "text" && inBar(o)).map((o) => Number(o.text)).filter((n) => Number.isFinite(n));
+    return {
+      frame: hav / (map.w / 1000),
+      barMm: Math.max(...rects.map((o) => o.x + o.w)) - Math.min(...rects.map((o) => o.x)),
+      length: Math.max(...numbers),
+      units: bar.units,
+    };
+  });
+  const metres = { mi: 1609.344, km: 1000, ft: 0.3048, m: 1 }[r.units];
+  const barScale = (r.length * metres) / (r.barMm / 1000);
+  expect(Math.abs(r.frame / 50000 - 1) < 0.01, "the frame draws at 1:" + Math.round(r.frame));
+  expect(Math.abs(barScale / r.frame - 1) < 0.01, `the bar says 1:${Math.round(barScale)}, the frame 1:${Math.round(r.frame)} (${r.length} ${r.units} over ${r.barMm.toFixed(2)} mm)`);
+  await p.context().close();
+});
+
+await check("pdf-export", async () => {
+  const p = await openPage();
+  await printLayout(p, "landscape");
+  await p.selectOption("#print-dpi", "150");
+  const bytes = await download("#print-pdf", p);
+  expect(/\.pdf$/.test(lastDownloadName), "file name " + lastDownloadName);
+  const l = await shownLayout(p);
+  const title = l.items.find((i) => i.id === "title").text;
+  const doc = await PDFDocument.load(bytes);
+  expect(doc.getPageCount() === 1, "pages " + doc.getPageCount());
+  const page = doc.getPage(0);
+  const { width, height } = page.getSize();
+  expect(Math.abs(width - 792) < 0.01 && Math.abs(height - 612) < 0.01, `page ${width} × ${height} pt`);
+  expect(doc.getTitle() === title, "PDF title " + doc.getTitle());
+  // Text is set in the standard fonts (nothing embedded), as text.
+  const objects = doc.context.enumerateIndirectObjects().map(([, o]) => o);
+  const dictOf = (o) => (o instanceof PDFDict ? o : o instanceof PDFRawStream ? o.dict : null);
+  const fonts = objects.map(dictOf).filter((d) => d?.get(PDFName.of("Type")) === PDFName.of("Font")).map((d) => d.get(PDFName.of("BaseFont")).asString());
+  expect(fonts.includes("/Helvetica") && fonts.includes("/Helvetica-Bold"), "fonts " + fonts);
+  expect(!objects.map(dictOf).some((d) => d?.has(PDFName.of("FontFile2")) || d?.has(PDFName.of("FontFile3"))), "an embedded font");
+  const contents = page.node.Contents();
+  const streams = contents.asArray ? contents.asArray().map((ref) => doc.context.lookup(ref)) : [contents];
+  const ops = streams.map((st) => Buffer.from(decodePDFRawStream(st).decode()).toString("latin1")).join("\n");
+  const shown = [...ops.matchAll(/<([0-9A-Fa-f]*)>\s*Tj/g)].map((m) => Buffer.from(m[1], "hex").toString("latin1")).join(" ");
+  expect(shown.replace(/\s+/g, " ").includes(title.replace(/\s+/g, " ")), "the title is not in the page's text");
+  // The map frame is a picture at the dpi asked.
+  const map = l.items.find((i) => i.type === "map");
+  const images = objects.filter((o) => o instanceof PDFRawStream && o.dict.get(PDFName.of("Subtype")) === PDFName.of("Image"));
+  const widths = images.map((o) => o.dict.get(PDFName.of("Width")).asNumber());
+  expect(widths.some((w) => Math.abs(w - (map.w / 25.4) * 150) <= 2), `image widths ${widths}, the frame is ${map.w} mm`);
+  await p.context().close();
+});
+
+await check("layout-png", async () => {
+  const p = await openPage();
+  await printLayout(p, "portrait");
+  await p.selectOption("#print-dpi", "150");
+  const png = await download("#print-png", p);
+  expect(png.subarray(1, 4).toString() === "PNG", "not a PNG");
+  // Letter at 150 dpi.
+  expect(png.readUInt32BE(16) === 1275 && png.readUInt32BE(20) === 1650, `size ${png.readUInt32BE(16)} × ${png.readUInt32BE(20)}`);
+  // Paper at the corner, the map in the frame, ink in the title.
+  const l = await shownLayout(p);
+  const look = await p.evaluate(
+    async ([b64, map, title]) => {
+      const img = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob());
+      const g = new OffscreenCanvas(img.width, img.height).getContext("2d");
+      g.drawImage(img, 0, 0);
+      const k = img.width / 215.9;
+      const box = (x, y, w, h) => {
+        const d = g.getImageData(Math.round(x * k), Math.round(y * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))).data;
+        let white = 0,
+          dark = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const v = d[i] + d[i + 1] + d[i + 2];
+          if (v > 750) white++;
+          if (v < 200) dark++;
+        }
+        return { white: white / (d.length / 4), dark: dark / (d.length / 4) };
+      };
+      return { corner: box(1, 1, 8, 8), frame: box(map.x + map.w / 2 - 10, map.y + map.h / 2 - 10, 20, 20), title: box(title.x, title.y, title.w, title.h) };
+    },
+    [png.toString("base64"), l.items.find((i) => i.id === "map"), l.items.find((i) => i.id === "title")],
+  );
+  expect(look.corner.white === 1, "the corner is not paper white");
+  expect(look.frame.white < 0.5, "the frame looks empty");
+  expect(look.title.dark > 0.01, "no ink in the title");
   await p.context().close();
 });
 

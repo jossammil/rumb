@@ -9,6 +9,7 @@ import "./styles/panels.css";
 import "./styles/docks.css";
 import "./styles/themes.css";
 import "./styles/print.css";
+import "./styles/layout-editor.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
@@ -90,6 +91,7 @@ const PANEL_BODIES = {
   table: "table-panel",
   sql: "sql-content",
   log: "log-panel",
+  print: "print-panel",
 };
 const STATE_LABEL = { ready: "READY", loading: "LOAD", running: "RUN", error: "ERR" };
 const timings = {};
@@ -647,6 +649,7 @@ async function start() {
     if (added.includes("table")) loadTable().then((t) => t.render(), report);
     if (added.includes("browser")) loadBrowser().catch(report);
     if (added.includes("toolbox")) app.toolbox.load().catch(report);
+    if (added.includes("print")) app.loadPrint().then((p) => p.render(), report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -1097,6 +1100,9 @@ async function start() {
   app.browser = { load: loadBrowser };
   // The Toolbox (tools/*) loads the first time it shows, or a tool is asked for.
   let toolbox = null;
+  // The print layout editor loads the first time its panel shows.
+  let printPanel = null;
+  app.loadPrint = () => (printPanel ||= import("./panels/print.js").then((m) => m.createPrint(app)));
   app.toolbox = {
     load: () => (toolbox ||= import("./panels/toolbox.js").then((m) => m.createToolbox(app))),
     /** Shows the Toolbox on a tool's form (`values` fills it, as History does). */
@@ -1225,6 +1231,9 @@ async function start() {
     app,
     map: app.atlas.map,
     runCommand: app.runCommand,
+    /** The print modules, loaded on first use (the e2e checks). */
+    print: () =>
+      Promise.all([import("./print/layout.js"), import("./print/compose.js"), import("./print/render.js"), import("./print/pdf.js")]).then(([layout, compose, render, pdf]) => ({ ...layout, ...compose, ...render, ...pdf })),
     /**
      * Shows the panel that holds the first element matching a CSS selector,
      * as a click on its tab would (the e2e checks, scripts/screens.mjs).
@@ -1402,6 +1411,8 @@ function wire(app) {
     "layout-compare": () => app.docks.applyPreset("compare"),
     "layout-data": () => app.docks.applyPreset("data"),
     "layout-minimal": () => app.docks.applyPreset("minimal"),
+    "layout-print": () => app.docks.applyPreset("print"),
+    "print-layout": () => app.docks.show("print"),
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
     "tool-select": () => setMode("select"),
@@ -1488,7 +1499,8 @@ function wire(app) {
     "new-project": () => app.autosaveReady.then((a) => a && app.perform(null, () => a.newProject())),
     projects: () => import("./panels/projects.js").then((m) => m.openProjects(app)),
     versions: () => import("./panels/projects.js").then((m) => m.openVersions(app)),
-    undo: () => (app.editing ? app.editing.undo() : app.autosaveReady.then((a) => a?.undoLabel && app.perform(null, () => a.undo()))),
+    // A change made just now is a step of its own before it is undone.
+    undo: () => (app.editing ? app.editing.undo() : app.autosaveReady.then((a) => (a?.checkpoint(), a?.undoLabel && app.perform(null, () => a.undo())))),
     redo: () => (app.editing ? app.editing.redo() : app.autosaveReady.then((a) => a?.redoLabel && app.perform(null, () => a.redo()))),
     "toggle-editing": () => (app.editing ? app.editing.stop() : app.startEditing(store.state.active)),
     "save-edits": () => (app.editing ? app.editing.save() : app.notify("Nothing is being edited.")),
