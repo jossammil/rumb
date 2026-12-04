@@ -9,15 +9,18 @@ import { isShown } from "../core/stack.js";
 import { neutralColors } from "../map/basemap-style.js";
 import {
   categories,
+  CATEGORY_SHOWN,
   categoryFields,
   classify,
   classOf,
-  paletteKind,
-  PALETTE_NAMES,
-  palettes,
+  continuousColor,
+  MAX_CLASSES,
+  methodNote,
+  METHODS,
   ramp,
   UNIFORM_COLOR,
 } from "../map/classify.js";
+import { legendNumber } from "../map/symbology.js";
 import { mapColors } from "../map/basemap-style.js";
 import { classItems, renderLegend, renderOthers } from "../map/legend.js";
 import { HEX_MILES } from "../map/hexbin.js";
@@ -56,23 +59,31 @@ export function createStyle(app) {
     return Object.keys(props).filter((k) => !k.startsWith("__") && ["string", "number"].includes(typeof props[k]));
   }
 
+  /** The renderer a view uses: single, categorized, graduated or rules (QGIS's names). */
+  const rendererOf = (view) => (view.symbolRules ? "rules" : view.category ? "categorized" : view.measure ? "graduated" : "single");
+
   function renderControls(fields) {
     const { state } = app;
     const l = app.layer(),
       kind = app.kindOf(l);
-    const measure = $("measure");
     const cats = categoryChoices(l);
-    measure.replaceChildren(
-      ...app.fieldGroups(l).map((g) => h("optgroup", { label: g.label }, options(g.fields.map((f) => [f, app.label(f)])))),
-      ...(cats.length
-        ? [h("optgroup", { label: "Category" }, options(cats.map((f) => ["category:" + f, app.label(f)])))]
-        : []),
-      ...options([
-        ["", fields.length ? "Single color" : "Uniform style"],
-        ["rules", "Rule-based…"],
-      ]),
-    );
-    measure.value = state.symbolRules ? "rules" : state.category ? "category:" + state.category : state.measure || "";
+    const renderer = rendererOf(state);
+    const rendererSelect = $("renderer");
+    rendererSelect.value = renderer;
+    for (const o of rendererSelect.options)
+      o.disabled = (o.value === "graduated" && !fields.length) || (o.value === "categorized" && !cats.length);
+    rendererSelect.options[0].textContent = fields.length || cats.length ? "Single symbol" : "Uniform style";
+    // The value select lists what the renderer can use: numbers to grade, fields to categorize.
+    const measure = $("measure");
+    if (renderer === "graduated")
+      measure.replaceChildren(
+        ...app.fieldGroups(l).map((g) => h("optgroup", { label: g.label }, options(g.fields.map((f) => [f, app.label(f)])))),
+      );
+    else if (renderer === "categorized")
+      measure.replaceChildren(...options(cats.map((f) => ["category:" + f, app.label(f)])));
+    else measure.replaceChildren();
+    measure.value = renderer === "categorized" ? "category:" + state.category : renderer === "graduated" ? state.measure : "";
+    $("field-row").hidden = renderer === "single" || renderer === "rules";
     // Polygon layers can count the map's point layers in each area.
     const entry = state.stack.find((e) => e.id === l.id);
     const pointsShown = state.stack.some((e) => isShown(e, state.groups) && e.id !== l.id && app.kindOf(app.layerById(e.id)) === "point");
@@ -80,7 +91,7 @@ export function createStyle(app) {
     $("count-points").textContent = entry?.counts?.length
       ? "Stop counting " + (l.countedFrom || []).join(", ")
       : "Count points in each area";
-    const classed = !!state.measure && !state.category && !state.symbolRules;
+    const classed = renderer === "graduated";
     $("classes-row").hidden = $("palette-row").hidden = !classed;
     // Rates with counts can be smoothed; polygons can hatch unreliable estimates.
     $("smooth-rate").hidden = !app.fieldList(l).some((f) => poolOf(app.fieldMeta(l, f))?.denominator);
@@ -91,30 +102,15 @@ export function createStyle(app) {
     $("flows-tool").hidden = !app.ws.inputs.size;
     $("look-hatch").checked = !!entry?.style?.hatch;
     renderLook(l, kind);
-    $("classification").value = state.classification;
-    $("class-count").value = String(state.count);
-    $("class-count").disabled = state.classification === "manual";
-    $("manual-row").hidden = !classed || state.classification !== "manual";
-    if (document.activeElement !== $("manual-breaks")) $("manual-breaks").value = (state.breaks || []).join(", ");
-    $("palettes").replaceChildren(
-      ...Object.entries(palettes).map(([name, stops]) =>
-        h(
-          "button",
-          {
-            "aria-label": (PALETTE_NAMES[name] || name) + " palette",
-            title: (PALETTE_NAMES[name] || name) + (paletteKind(name) === "diverging" ? " (diverging)" : ""),
-            class: paletteKind(name),
-            "aria-pressed": String(state.palette === name),
-            "data-palette": name,
-            onclick: () => {
-              app.store.set({ palette: name });
-              app.renderAll();
-            },
-          },
-          stops.map((c) => h("span", { style: { background: c } })),
-        ),
-      ),
+    $("classification").replaceChildren(...options(Object.entries(METHODS), state.classification));
+    $("class-count").replaceChildren(
+      ...options(Array.from({ length: MAX_CLASSES - 1 }, (_, i) => [String(i + 2), String(i + 2)]), String(state.count)),
     );
+    // Manual breaks and unclassed colors set the classes themselves.
+    $("class-count").disabled = state.classification === "manual" || !!state.continuous;
+    $("classification").disabled = !!state.continuous;
+    $("manual-row").hidden = !classed || state.classification !== "manual" || !!state.continuous;
+    if (document.activeElement !== $("manual-breaks")) $("manual-breaks").value = (state.breaks || []).join(", ");
   }
 
   /** The look controls, filled from the focus layer's stack entry. */
@@ -211,9 +207,24 @@ export function createStyle(app) {
     const data = features.map((f) => (isSuppressed(f) ? null : f.properties?.[measure]));
     const suppressed = flag ? features.filter(isSuppressed).length : 0;
     const gaps = measure ? gapNotes(l.meta, features, data) : [];
-    const cuts = measure ? classify(data, view.count, view.classification, { breaks: view.breaks }) : [],
-      colors = ramp(view.palette, cuts.length + 1);
-    const cats = category ? categories(features.map((f) => f.properties?.[category])) : null;
+    const rampOpts = { reverse: !!view.reverse, custom: view.customRamp };
+    const valid = measure ? data.filter(Number.isFinite) : [];
+    const extents = valid.length ? valid.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]) : null;
+    // Unclassed: every value its own color along the ramp, so there are no breaks.
+    const continuous = !!view.continuous && !!measure && !!extents;
+    const cuts = measure && !continuous ? classify(data, view.count, view.classification, { breaks: view.breaks }) : [];
+    const edits = view.classEdits;
+    const colors = ramp(view.palette, cuts.length + 1, rampOpts).map((c, i) => edits?.colors?.[i] || c);
+    const colorAt = continuous ? continuousColor(view.palette, extents[0], extents[1], rampOpts) : null;
+    const gradient = continuous ? ramp(view.palette, 12, rampOpts) : null;
+    const format = legendNumber(view.legendFormat);
+    const cs = view.categoryStyle || {};
+    const cats = category
+      ? categories(
+          features.map((f) => f.properties?.[category]),
+          { max: cs.max ?? CATEGORY_SHOWN, palette: cs.palette, colors: cs.colors, labels: cs.labels, hidden: cs.hidden, other: cs.other },
+        )
+      : null;
     const clustered = view.mode === "cluster" && view.result;
     const method = methodOf(view.result),
       classes = method.classes(view.result);
@@ -246,13 +257,27 @@ export function createStyle(app) {
           ? uniform
           : !Number.isFinite(v)
             ? na
-            : colors[classOf(v, cuts)];
+            : continuous
+              ? colorAt(v)
+              : colors[classOf(v, cuts)];
       if (clustered) color = clusterColor(method.classOf(view.result.byId[id]));
+      // Classes and categories the reader unticked are not drawn.
+      const hidden =
+        !clustered &&
+        !rules &&
+        (cats ? cats.hiddenOf(f.properties?.[category]) : !!measure && !continuous && Number.isFinite(v) && !!edits?.hidden?.[classOf(v, cuts)]);
       const flagged = !!rule && Number.isFinite(v) && rule.test(f.properties || {});
       if (flagged) unreliable++;
       return {
         ...f,
-        properties: { ...f.properties, __rumb_id: id, __rumb_color: color, __rumb_class: cls, __rumb_unreliable: flagged },
+        properties: {
+          ...f.properties,
+          __rumb_id: id,
+          __rumb_color: color,
+          __rumb_class: cls,
+          __rumb_unreliable: flagged,
+          ...(hidden && { __rumb_hidden: true }),
+        },
       };
     });
     return {
@@ -265,6 +290,12 @@ export function createStyle(app) {
       colors,
       cats,
       measure,
+      continuous,
+      gradient,
+      extents,
+      format,
+      edits,
+      note: measure && !continuous ? methodNote(data, view.classification) : null,
       clustered,
       clusterColor,
       method,
@@ -283,14 +314,18 @@ export function createStyle(app) {
       .map((r) => ({ color: r.color, text: describeRule(r, (f) => app.label(f, l)) }))
       .concat(drawn.unmatched ? [{ color: drawn.na, text: "No rule (" + number(drawn.unmatched) + ")" }] : []);
 
+  /** A graduated layer's legend entries, with the reader's labels and number format. */
+  const graduatedItems = (drawn) =>
+    classItems(drawn.colors, drawn.cuts, drawn.na, { format: drawn.format, labels: drawn.edits?.labels, hidden: drawn.edits?.hidden });
+
   /** A compact legend entry for a shown layer that is not the focus. */
   function otherSection(l, drawn) {
     const kind = app.kindOf(l);
     if (drawn.clustered)
       return { name: l.name, kind, colors: drawn.method.swatches.map(drawn.clusterColor), note: drawn.method.short };
     if (drawn.rules) return { name: l.name, kind, colors: drawn.rules.map((r) => r.color), note: "by rules" };
-    if (drawn.cats) return { name: l.name, kind, colors: drawn.cats.items.map((x) => x.color), note: "by category" };
-    if (drawn.measure) return { name: l.name, kind, colors: drawn.colors, note: app.label(drawn.measure, l) };
+    if (drawn.cats) return { name: l.name, kind, colors: drawn.cats.items.filter((x) => !x.hidden).map((x) => x.color), note: "by category" };
+    if (drawn.measure) return { name: l.name, kind, colors: drawn.gradient || drawn.colors, note: app.label(drawn.measure, l) };
     return { name: l.name, kind, colors: [drawn.uniform] };
   }
 
@@ -313,12 +348,20 @@ export function createStyle(app) {
       return { colors: items.map((x) => x.color), title: "Rules", items };
     }
     if (drawn.cats) {
-      const items = drawn.cats.items.map((x) => ({ color: x.color, text: String(x.value) }));
+      const items = drawn.cats.items.filter((x) => !x.hidden).map((x) => ({ color: x.color, text: String(x.label) }));
       return { colors: items.map((x) => x.color), title: app.label(drawn.category, l), items: items.slice(0, CAP), more: Math.max(0, items.length - CAP) };
     }
+    if (drawn.measure && drawn.continuous) {
+      const [lo, hi] = drawn.extents;
+      const items = [
+        { color: drawn.gradient[0], text: drawn.format(lo) },
+        { color: drawn.gradient.at(-1), text: drawn.format(hi) },
+      ];
+      return { colors: drawn.gradient, title: app.label(drawn.measure, l), items, gradient: drawn.gradient };
+    }
     if (drawn.measure) {
-      const items = classItems(drawn.colors, drawn.cuts, drawn.na).filter((x) => !x.missing);
-      return { colors: drawn.colors, title: app.label(drawn.measure, l), items };
+      const items = graduatedItems(drawn).filter((x) => !x.missing && !x.hidden);
+      return { colors: items.map((x) => x.color), title: app.label(drawn.measure, l), items };
     }
     return { colors: [drawn.uniform], items: [] };
   }
@@ -358,6 +401,7 @@ export function createStyle(app) {
       // The spatial filter dims (or hides) what it leaves out.
       const kept = app.filter?.keptFor(l);
       let features = drawn.annotated;
+      if (features.some((f) => f.properties.__rumb_hidden)) features = features.filter((f) => !f.properties.__rumb_hidden);
       if (kept)
         features = hide
           ? features.filter((f) => kept.has(f.properties.__rumb_id))
@@ -403,6 +447,7 @@ export function createStyle(app) {
     const { data, cuts, colors, cats, clustered, clusterColor, method, classes, uniform, na, suppressed, gaps, hatched } =
       drawnFocus;
     lastCuts = cuts;
+    app.symbology?.render(drawnFocus);
 
     const legend = $("legend");
     const action = state.result
@@ -453,14 +498,16 @@ export function createStyle(app) {
       items = ruleItems(l, drawnFocus);
       renderLegend(legend, { kind: "categories", title: l.name, items, action });
     } else if (cats) {
-      items = cats.items.map((x) => ({ color: x.color, text: x.value }));
+      items = cats.items.filter((x) => !x.hidden).map((x) => ({ color: x.color, text: x.label }));
       renderLegend(legend, { kind: "categories", title: app.label(state.category), items, action });
     } else if (!state.measure) {
       const title = l.meta ? l.name : "Features";
       items = [{ color: uniform, text: title }];
       renderLegend(legend, { kind: l.meta ? "categories" : "ramp", title, items, action });
     } else {
-      items = classItems(colors, cuts, na);
+      items = drawnFocus.continuous
+        ? [{ color: drawnFocus.gradient[0], text: drawnFocus.format(drawnFocus.extents[0]) }, { color: drawnFocus.gradient.at(-1), text: drawnFocus.format(drawnFocus.extents[1]) }, { color: na, text: "Unavailable", missing: true }]
+        : graduatedItems(drawnFocus).filter((x) => !x.hidden);
       const valid = data.filter(Number.isFinite);
       const unit = app.fieldMeta(l, state.measure)?.unit || "";
       renderLegend(legend, {
@@ -468,12 +515,14 @@ export function createStyle(app) {
         title: app.label(state.measure),
         items,
         unit,
-        extents: valid.length
-          ? valid.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity])
-          : null,
+        // The reader's number format, when they set one, also writes the extents.
+        format: state.legendFormat ? drawnFocus.format : null,
+        gradient: drawnFocus.gradient,
+        extents: drawnFocus.extents,
         missing: data.length - valid.length,
         missingNote: [suppressed ? suppressed + " suppressed by the source" : "", ...gaps].filter(Boolean).join("; "),
         hatched,
+        note: drawnFocus.note,
         action,
       });
     }
@@ -504,7 +553,9 @@ export function createStyle(app) {
         const kind = lg.classes ? "polygon" : app.kindOf(l);
         let items = lg.classes || lg.items || [],
           ramp = null;
-        if (!items.length && lg.colors?.length > 1) ramp = lg.colors;
+        // Unclassed colors: a gradient with its two ends.
+        if (lg.gradient) ramp = lg.gradient;
+        else if (!items.length && lg.colors?.length > 1) ramp = lg.colors;
         else if (!items.length && lg.colors?.length === 1) items = [{ color: lg.colors[0], text: l.name }];
         return { id: e.id, name: l.name, kind, title: lg.title && lg.title !== l.name ? lg.title : null, items, ramp, more: lg.more || 0, credit: l.meta?.credit || null };
       });
@@ -512,6 +563,8 @@ export function createStyle(app) {
 
   return {
     renderControls,
+    rendererOf,
+    categoryChoices,
     draw,
     values,
     /** Legend entries as drawn, for the PNG export. */

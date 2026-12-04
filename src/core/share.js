@@ -10,6 +10,8 @@
 import { normalizeFilter } from "../geo/filter.js";
 import { normalizeLabelStyle } from "../map/labels.js";
 import { normalizeRules } from "../map/rules.js";
+import { MAX_CLASSES, METHODS as CLASS_METHODS } from "../map/classify.js";
+import { normalizeSymbology, SYMBOLOGY_KEYS } from "../map/symbology.js";
 import { normalizeFieldConfig } from "./fields.js";
 import { METHODS } from "../stats/methods.js";
 import { densitySpec, derivedSpec, MODEL_KINDS } from "./derived.js";
@@ -19,7 +21,7 @@ import { normalizeWeb, webLayer } from "../web/layers.js";
 /** Longest link part rumb writes (characters after #state=). */
 export const SHARE_LIMIT = 8000;
 const VIEW_KEYS = [
-  "measure", "category", "symbolRules", "palette", "classification", "count", "breaks",
+  "measure", "category", "symbolRules", "palette", "classification", "count", "breaks", ...SYMBOLOGY_KEYS,
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
 ];
 const LOOK_KEYS = [
@@ -185,10 +187,11 @@ export function readShare(data, { known, palettes, region }) {
         measure: str(w.measure),
         category: str(w.category),
         symbolRules: normalizeRules(w.symbolRules) || undefined,
-        palette: palettes.includes(w.palette) ? w.palette : undefined,
-        classification: ["quantile", "equal", "jenks", "sd", "manual"].includes(w.classification) ? w.classification : undefined,
-        count: num(w.count, 2, 9),
-        breaks: Array.isArray(w.breaks) ? w.breaks.filter(Number.isFinite).slice(0, 8) : undefined,
+        palette: palettes.includes(w.palette) || w.palette === "Custom" ? w.palette : undefined,
+        ...normalizeSymbology(w),
+        classification: CLASS_METHODS[w.classification] ? w.classification : undefined,
+        count: num(w.count, 2, MAX_CLASSES),
+        breaks: Array.isArray(w.breaks) ? w.breaks.filter(Number.isFinite).slice(0, MAX_CLASSES - 1) : undefined,
         method: METHODS[w.method] ? w.method : undefined,
         inference: ["normal", "permutation"].includes(w.inference) ? w.inference : undefined,
         yField: str(w.yField),

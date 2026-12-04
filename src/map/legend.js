@@ -3,20 +3,27 @@
 import { number } from "../catalog/format.js";
 import { h } from "../ui/dom.js";
 
-/** Legend entries for classed colors: "< 10", "10–<20", …, "≥ 40", then Unavailable. */
-export function classItems(colors, cuts, na) {
-  const fmt = (v) => number(v, 2);
+/**
+ * Legend entries for classed colors: "< 10", "10–<20", …, "≥ 40", then
+ * Unavailable. Options: `format` (a number formatter, symbology.js
+ * legendNumber), `labels` (the reader's text by class) and `hidden` (classes
+ * not drawn, marked hidden: true).
+ */
+export function classItems(colors, cuts, na, { format, labels, hidden } = {}) {
+  const fmt = format || ((v) => number(v, 2));
   return colors
     .map((color, i) => ({
       color,
       text:
-        colors.length === 1
+        labels?.[i] ||
+        (colors.length === 1
           ? "All values"
           : i === 0
             ? "< " + fmt(cuts[0])
             : i === cuts.length
               ? "≥ " + fmt(cuts.at(-1))
-              : fmt(cuts[i - 1]) + "–<" + fmt(cuts[i]),
+              : fmt(cuts[i - 1]) + "–<" + fmt(cuts[i])),
+      ...(hidden?.[i] && { hidden: true }),
     }))
     .concat({ color: na, text: "Unavailable", missing: true });
 }
@@ -29,7 +36,7 @@ const chip = (color) => h("i", { class: "chip", style: { background: color } });
  * kind "categories": { title, items }.
  * `action` adds a button under the legend: { label, run }.
  */
-export function renderLegend(el, { kind, title, items, extents, unit = "", missing, missingNote, hatched, note, breaks = true, action }) {
+export function renderLegend(el, { kind, title, items, extents, unit = "", missing, missingNote, hatched, note, breaks = true, gradient, format, action }) {
   const shown = items.filter((x) => !x.missing);
   const parts = [h("div", { class: "legend-title", text: title })];
   if (kind === "categories") {
@@ -41,20 +48,24 @@ export function renderLegend(el, { kind, title, items, extents, unit = "", missi
       ),
     );
   } else {
+    // Unclassed colors draw as one gradient; classes as blocks.
     parts.push(
-      h(
-        "div",
-        { class: "legend-bar" },
-        shown.map((x) => h("i", { title: x.text, style: { background: x.color } })),
-      ),
+      gradient
+        ? h("div", { class: "legend-bar gradient", style: { background: "linear-gradient(to right, " + gradient.join(", ") + ")" } })
+        : h(
+            "div",
+            { class: "legend-bar" },
+            shown.map((x) => h("i", { title: x.text, style: { background: x.color } })),
+          ),
     );
+    const end = (v) => (format ? format(v) : number(v) + unit);
     if (extents)
       parts.push(
         h(
           "div",
           { class: "legend-extents" },
-          h("span", { text: number(extents[0]) + unit }),
-          h("span", { text: number(extents[1]) + unit }),
+          h("span", { text: end(extents[0]) }),
+          h("span", { text: end(extents[1]) }),
         ),
       );
     const na = items.find((x) => x.missing);
@@ -78,7 +89,7 @@ export function renderLegend(el, { kind, title, items, extents, unit = "", missi
         ),
       );
     if (note) parts.push(h("div", { class: "legend-note", text: note }));
-    if (breaks && shown.length > 1)
+    if (breaks && !gradient && shown.length > 1)
       parts.push(
         h(
           "details",

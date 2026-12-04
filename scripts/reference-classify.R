@@ -1,7 +1,8 @@
 #!/usr/bin/env Rscript
 # Independent class breaks for tests/classify.test.js: Fisher's natural breaks
 # from classInt (style "fisher", the exact algorithm, no sampling) and
-# standard-deviation breaks, for real fields with 3 to 9 classes.
+# standard-deviation breaks and pretty breaks (base R's pretty(), as classInt's
+# style "pretty" uses it), for real fields with 3 to 9 classes.
 # Run at the repository root: Rscript scripts/reference-classify.R
 fields <- list(
   list(file = "public/data/ms/tracts.geojson", field = "poverty_pct"),
@@ -23,8 +24,10 @@ for (f in fields) {
     ssd <- sum(tapply(x, cls, function(g) sum((g - mean(g))^2)))
     sd_cuts <- mean(x) + sd(x) * (seq_len(k - 1) - k / 2)
     sd_cuts <- sd_cuts[sd_cuts > min(x) & sd_cuts < max(x)]
+    pr <- pretty(x, n = k)
+    pr <- pr[pr > min(x) & pr < max(x)]
     cases[[length(cases) + 1]] <- list(file = f$file, field = f$field, k = k, n = length(x),
-                                       fisher = inner, ssd = ssd, sd = I(sd_cuts))
+                                       fisher = inner, ssd = ssd, sd = I(sd_cuts), pretty = I(pr))
   }
 }
 out <- list(classInt = as.character(packageVersion("classInt")), cases = cases)

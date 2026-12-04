@@ -249,6 +249,16 @@ const expect = (ok, message) => {
 };
 const shot = (name, p = page) =>
   shots ? p.screenshot({ path: path.join(shots, `${which}-${name}.png`) }) : null;
+/** Picks a color ramp in Properties ▸ Symbology (the picker folds away after a pick). */
+const pickRamp = async (p, name) => {
+  await p.evaluate(() => (document.getElementById("ramp-picker").open = true));
+  await p.click(`[data-palette="${name}"]`);
+};
+/** Picks a renderer, then (optionally) its field: QGIS-style Symbology. */
+const symbolize = async (p, renderer, value) => {
+  await p.selectOption("#renderer", renderer);
+  if (value) await p.selectOption("#measure", value);
+};
 const waitText = async (selector, text, p = page) => {
   await revealFor(p, selector);
   return p.locator(selector).filter({ hasText: text }).first().waitFor();
@@ -1524,7 +1534,7 @@ await check("symbology", async () => {
   };
   await add("law_enforcement_2017", "Law enforcement sites");
   // Color by category: the catalog's type field comes first.
-  await p.selectOption("#measure", "category:type");
+  await symbolize(p, "categorized", "category:type");
   await waitText("#legend", "Police station", p);
   // Shape, size and labels rebuild the layer as symbols.
   await p.click("#look summary");
@@ -1652,12 +1662,12 @@ await check("categorized", async () => {
   await p.click('[data-library="law_enforcement_2017"]');
   await waitText("#toast", "Added Law enforcement sites", p);
   // Categorized: Okabe–Ito colors by type.
-  await p.selectOption("#measure", "category:type");
+  await symbolize(p, "categorized", "category:type");
   await waitText("#legend", "Police station", p);
   const okabe = await p.evaluate(() => window.rumb.app.style.drawn("law_enforcement_2017").some((f) => f.properties.__rumb_color === "#e69f00"));
   expect(okabe, "Okabe–Ito category colors");
   // Rule-based: a starter rule and everything else, then edit the rule.
-  await p.selectOption("#measure", "rules");
+  await symbolize(p, "rules");
   await p.waitForSelector("#rules-editor .rule-row");
   await p.selectOption('[aria-label="Field for rule 1"]', "type");
   await p.selectOption('[aria-label="Test for rule 1"]', "contains");
@@ -1815,7 +1825,7 @@ await check("classes", async () => {
   // Standard deviations on a diverging palette: the middle class is the neutral color.
   await p.selectOption("#class-count", "5");
   await p.selectOption("#classification", "sd");
-  await p.click('[data-palette="RdBu"]');
+  await pickRamp(p, "RdBu");
   await p.waitForFunction(() => document.querySelectorAll("#legend .legend-bar i").length === 5);
   expect((await bar())[2] === "rgb(247, 247, 247)", "diverging middle " + (await bar())[2]);
   // Manual breaks start from the map's breaks and accept typed ones.
@@ -1826,6 +1836,161 @@ await check("classes", async () => {
   await waitText("#legend .breaks", "20–<40", p);
   await waitText("#legend .breaks", "≥ 40", p);
   expect((await p.evaluate(() => window.rumb.state.breaks.join())) === "10,20,40", "breaks kept");
+  await p.context().close();
+});
+
+// QGIS-style symbology (panels/symbology.js): class edits, a histogram to drag,
+// ramps, long category lists and legend numbers.
+await check("class-edits", async () => {
+  const p = await openPage();
+  await p.waitForSelector('#class-table [data-class="4"]');
+  const drawn = (key) => p.evaluate((k) => window.rumb.app.style.drawn("tracts").filter((f) => f.properties[k.key] === k.value).length, key);
+  // One class's color, its legend label and whether it is drawn.
+  await p.locator('[aria-label="Color for class 2"]').fill("#ff0000");
+  await p.waitForFunction(() => window.rumb.app.style.drawn("tracts").some((f) => f.properties.__rumb_color === "#ff0000"));
+  expect((await drawn({ key: "__rumb_class", value: 2 })) === (await drawn({ key: "__rumb_color", value: "#ff0000" })), "class 2 recolored");
+  await p.fill('[aria-label="Legend label for class 1"]', "Lowest fifth");
+  await p.press('[aria-label="Legend label for class 1"]', "Tab");
+  await waitText("#legend .breaks", "Lowest fifth", p);
+  await p.uncheck('[aria-label="Draw class 5"]');
+  await p.waitForFunction(() => document.querySelectorAll("#legend .legend-bar i").length === 4);
+  const hidden = await drawn({ key: "__rumb_hidden", value: true });
+  expect(hidden > 100 && hidden === (await drawn({ key: "__rumb_class", value: 5 })), "class 5 left off the map: " + hidden);
+  const onMap = await p.evaluate(async () => (await window.rumb.map.getSource("lyr-tracts").getData()).features.length);
+  expect(onMap === 878 - hidden, "map source without class 5: " + onMap);
+  const spec = await p.evaluate(() => window.rumb.app.style.legendSpecs(["tracts"])[0]);
+  expect(spec.items.length === 4 && spec.items[0].text === "Lowest fifth" && spec.items[1].color === "#ff0000", "print legend " + JSON.stringify(spec.items));
+  // Edits survive a reload (autosave) and travel in a share link.
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await p.waitForFunction(() => window.rumb.state.classEdits?.labels?.[0] === "Lowest fifth");
+  expect((await p.evaluate(() => window.rumb.state.classEdits.hidden[4])) === true, "hidden class restored");
+  // A new class count starts the classes afresh.
+  await p.selectOption("#class-count", "4");
+  await p.waitForFunction(() => window.rumb.state.classEdits === null && document.querySelectorAll("#legend .legend-bar i").length === 4);
+  await p.context().close();
+});
+
+await check("histogram-breaks", async () => {
+  const p = await openPage();
+  await p.waitForSelector('#histogram [data-break="1"]');
+  const before = await p.evaluate(() => window.rumb.app.style.cuts());
+  // Drag the second break to about three quarters of the range.
+  await p.locator("#histogram svg").scrollIntoViewIfNeeded();
+  const svg = await p.locator("#histogram svg").boundingBox();
+  const hit = await p.locator('#histogram [data-break="1"]').boundingBox();
+  await p.mouse.move(hit.x + hit.width / 2, hit.y + hit.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(svg.x + svg.width * 0.5, hit.y + hit.height / 2, { steps: 5 });
+  await p.mouse.move(svg.x + svg.width * 0.75, hit.y + hit.height / 2, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForFunction(() => window.rumb.state.classification === "manual");
+  const after = await p.evaluate(() => window.rumb.state.breaks);
+  const max = await p.evaluate(() => Math.max(...window.rumb.app.style.drawn("tracts").map((f) => f.properties.poverty_pct).filter(Number.isFinite)));
+  expect(Math.abs(after.at(-1) - max * 0.75) < max * 0.05, "dragged break " + JSON.stringify(after) + " of " + max);
+  expect(after[0] === Number(before[0].toPrecision(12)), "other breaks kept " + JSON.stringify([before, after]));
+  // Arrow keys move a focused break by a hundredth of the range.
+  await p.locator('#histogram [data-break="0"]').focus();
+  await p.keyboard.press("ArrowRight");
+  await p.waitForFunction((b) => window.rumb.state.breaks[0] > b, after[0]);
+  const focused = await p.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+  expect(focused === "Break 1", "focus kept on the break: " + focused);
+  // Typing an upper break in the class table does the same.
+  await p.fill('[aria-label="Upper break of class 1"]', "5");
+  await p.press('[aria-label="Upper break of class 1"]', "Tab");
+  await p.waitForFunction(() => window.rumb.state.breaks[0] === 5);
+  await p.context().close();
+});
+
+await check("ramps", async () => {
+  const p = await openPage();
+  const bar = () => p.$$eval("#legend .legend-bar i", (els) => els.map((e) => getComputedStyle(e).backgroundColor));
+  // A ColorBrewer ramp, reversed: the lowest class takes the darkest color.
+  await pickRamp(p, "YlOrRd");
+  await p.check("#ramp-reverse");
+  await p.waitForFunction(() => window.rumb.state.reverse && window.rumb.state.palette === "YlOrRd");
+  expect((await bar())[0] === "rgb(128, 0, 38)", "reversed YlOrRd starts dark: " + (await bar())[0]);
+  await waitText("#ramp-current", "YlOrRd (reversed)", p);
+  // Twelve pretty classes are round numbers.
+  await p.selectOption("#classification", "pretty");
+  await p.selectOption("#class-count", "12");
+  const cuts = await p.evaluate(() => window.rumb.app.style.cuts());
+  expect(cuts.length >= 8 && cuts.every((c) => c % 5 === 0), "pretty breaks " + JSON.stringify(cuts));
+  // Geometric intervals need values above zero, and say so.
+  await p.selectOption("#classification", "geometric");
+  await waitText("#method-note", "above zero", p);
+  // A custom ramp from two colors.
+  await p.uncheck("#ramp-reverse");
+  await p.selectOption("#classification", "quantile");
+  await p.selectOption("#class-count", "3");
+  await p.evaluate(() => (document.getElementById("ramp-picker").open = true));
+  await p.locator("#custom-low").fill("#000000");
+  await p.locator("#custom-high").fill("#ffffff");
+  await p.click("#custom-apply");
+  await p.waitForFunction(() => window.rumb.state.palette === "Custom");
+  expect(JSON.stringify(await bar()) === JSON.stringify(["rgb(0, 0, 0)", "rgb(99, 99, 99)", "rgb(255, 255, 255)"]), "custom ramp " + (await bar()));
+  // Unclassed: a gradient legend, and every value its own color.
+  await p.check("#ramp-continuous");
+  await p.waitForSelector("#legend .legend-bar.gradient");
+  const colors = await p.evaluate(() => new Set(window.rumb.app.style.drawn("tracts").map((f) => f.properties.__rumb_color)).size);
+  expect(colors > 100, "unclassed colors " + colors);
+  const spec = await p.evaluate(() => window.rumb.app.style.legendSpecs(["tracts"])[0]);
+  expect(spec.ramp?.length === 12 && spec.items.length === 2, "unclassed print legend " + JSON.stringify(spec));
+  expect(await p.locator("#class-count").isDisabled(), "classes off while unclassed");
+  await p.context().close();
+});
+
+await check("categories-50", async () => {
+  const p = await openPage();
+  // A whole-number field with 45 values, from SQL.
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT *, CAST(round(poverty_pct) AS INTEGER) % 45 AS band FROM tracts");
+  await p.click("#map-query");
+  await toMap(p);
+  await waitText("#map-title", "Query result", p);
+  await symbolize(p, "categorized", "category:band");
+  await p.waitForFunction(() => document.querySelectorAll("#class-table .class-row.category").length === 8);
+  await p.selectOption("#category-max", "50");
+  await p.waitForFunction(() => document.querySelectorAll("#class-table .class-row.category").length === 45);
+  const colors = await p.$$eval("#class-table .class-row.category input[type=color]", (els) => new Set(els.map((e) => e.value)).size);
+  expect(colors === 45, "45 distinct category colors: " + colors);
+  // One value's color and label, another hidden, a third merged into Other.
+  const keys = await p.$$eval("#class-table .class-row.category", (els) => els.map((e) => e.dataset.category));
+  const [a, b, c] = keys;
+  await p.locator(`[data-category="${a}"] input[type=color]`).fill("#123456");
+  await p.waitForFunction((v) => window.rumb.state.categoryStyle?.colors?.[v] === "#123456", a);
+  await p.fill(`[aria-label="Legend label for ${a}"]`, "Most common");
+  await p.press(`[aria-label="Legend label for ${a}"]`, "Tab");
+  await waitText("#legend", "Most common", p);
+  await p.uncheck(`[aria-label="Draw ${b}"]`);
+  await p.click(`[aria-label="Merge ${c} into Other"]`);
+  await p.waitForSelector('[data-category="__other"]');
+  const state = await p.evaluate(() => window.rumb.state.categoryStyle);
+  expect(state.hidden[0] === b && state.other[0] === c && state.max === 50, "category edits " + JSON.stringify(state));
+  const hidden = await p.evaluate((v) => {
+    const l = window.rumb.state.active;
+    return window.rumb.app.style.drawn(l).filter((f) => String(f.properties.band) === v).every((f) => f.properties.__rumb_hidden);
+  }, b);
+  expect(hidden, "hidden category left off the map");
+  // A new palette recolors values; the label stays.
+  await p.selectOption("#category-palette", "Set2");
+  await p.waitForFunction(() => !window.rumb.state.categoryStyle.colors && window.rumb.state.categoryStyle.palette === "Set2");
+  await waitText("#legend", "Most common", p);
+  await p.context().close();
+});
+
+await check("legend-format", async () => {
+  const p = await openPage();
+  await p.click("#legend-format summary");
+  await p.selectOption("#format-decimals", "0");
+  await p.fill("#format-suffix", "%");
+  await p.press("#format-suffix", "Tab");
+  await waitText("#legend .legend-extents", "%", p);
+  const spec = await p.evaluate(() => window.rumb.app.style.legendSpecs(["tracts"])[0]);
+  expect(spec.items.every((x) => /^[<≥]? ?\d[\d,]*%(–<\d[\d,]*%)?$/.test(x.text)), "formatted legend " + JSON.stringify(spec.items.map((x) => x.text)));
+  const format = await p.evaluate(() => window.rumb.state.legendFormat);
+  expect(format?.suffix === "%" && format.decimals === 0, "format kept " + JSON.stringify(format));
   await p.context().close();
 });
 
@@ -2044,7 +2209,7 @@ await check("share", async () => {
   await p.click("#look summary");
   await p.selectOption("#look-shape", "diamond");
   await p.click('[data-layer="tracts"]');
-  await p.click('[data-palette="Viridis"]');
+  await pickRamp(p, "Viridis");
   await p.selectOption("#classification", "jenks");
   await p.evaluate(() => window.rumb.app.filter.set({ kind: "radius", center: [-90.18, 32.3], miles: 25 }));
   await p.evaluate((id) => window.rumb.app.selectFeature(id), ids[0]);
@@ -2120,7 +2285,7 @@ await check("regions", async () => {
   await ready(p);
   await waitText("#toast", "No data for the region", p);
   // A Delaware link opened where Mississippi is open reopens the app in Delaware.
-  await p.click('[data-palette="Viridis"]');
+  await pickRamp(p, "Viridis");
   await p.keyboard.press("u");
   await p.locator("#share-link").waitFor();
   const url = (await p.inputValue("#share-link")).replace(/^https?:\/\/[^/]+/, origin);

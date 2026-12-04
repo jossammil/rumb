@@ -60,7 +60,8 @@ test("class breaks, class lookup and palette ramps", () => {
   assert.deepEqual(classify([3, 3, 3], 5, "quantile"), []);
   assert.deepEqual([1, 2.8, 5, 10].map((v) => classOf(v, q)), [0, 1, 2, 4]);
   for (const name of Object.keys(palettes)) {
-    assert.equal(palettes[name].length, 7, name);
+    assert.ok([7, 9, 11].includes(palettes[name].length), name);
+    assert.ok(palettes[name].every((c) => /^#[0-9a-f]{6}$/.test(c)), name);
     assert.equal(ramp(name, 3).length, 3);
   }
   assert.deepEqual(ramp("Lagoon", 2), [palettes.Lagoon[0], palettes.Lagoon[6]]);
@@ -386,7 +387,7 @@ test("category colors and the fields that can carry them", async () => {
   assert.equal(c.colorOf(null), null);
   const many = categories("abcdefghij".split(""));
   assert.equal(many.items.length, 8);
-  assert.deepEqual(many.items.at(-1), { value: "Other", color: OTHER_COLOR, count: 3, other: true });
+  assert.deepEqual(many.items.at(-1), { value: "Other", color: OTHER_COLOR, count: 3, label: "Other", other: true });
   assert.equal(many.colorOf("j"), OTHER_COLOR);
   const features = [
     { properties: { type: "x", name: "1", n: 1 } },

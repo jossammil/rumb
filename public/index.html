@@ -130,7 +130,20 @@
         </div>
         <div class="prop-tab" data-prop-tab="symbology" role="tabpanel" aria-labelledby="ptab-symbology">
           <div id="raster-symbology" hidden></div>
-          <label for="measure">Color by</label><select id="measure"></select>
+          <div class="two-fields" id="renderer-row">
+            <div>
+              <label for="renderer">Symbology</label
+              ><select id="renderer">
+                <option value="single">Single symbol</option>
+                <option value="categorized">Categorized</option>
+                <option value="graduated">Graduated</option>
+                <option value="rules">Rule-based</option>
+              </select>
+            </div>
+            <div id="field-row">
+              <label for="measure">Value</label><select id="measure"></select>
+            </div>
+          </div>
           <div id="rules-editor" hidden></div>
           <button class="plain-btn" id="count-points" hidden>Count points in each area</button>
           <button class="plain-btn" id="smooth-rate" hidden>Smooth a rate…</button>
@@ -139,36 +152,68 @@
           <button class="plain-btn" id="flows-tool" hidden>Flows from a table…</button>
           <div class="two-fields" id="classes-row">
             <div>
-              <label for="classification">Classification</label
-              ><select id="classification">
-                <option value="quantile">Quantile</option>
-                <option value="equal">Equal interval</option>
-                <option value="jenks">Natural breaks (Jenks)</option>
-                <option value="sd">Standard deviation</option>
-                <option value="manual">Manual breaks</option>
-              </select>
+              <label for="classification">Mode</label><select id="classification"></select>
             </div>
             <div>
-              <label for="class-count">Classes</label
-              ><select id="class-count">
-                <option>3</option>
-                <option>4</option>
-                <option selected>5</option>
-                <option>6</option>
-                <option>7</option>
-                <option>8</option>
-                <option>9</option>
-              </select>
+              <label for="class-count">Classes</label><select id="class-count"></select>
             </div>
           </div>
+          <p class="subtle" id="method-note" hidden></p>
           <div id="manual-row" hidden>
             <label for="manual-breaks">Breaks</label
             ><input id="manual-breaks" type="text" inputmode="decimal" autocomplete="off" placeholder="10, 20, 30" />
           </div>
           <div id="palette-row">
-            <label>Color palette</label>
-            <div id="palettes" role="group" aria-label="Color palette"></div>
+            <label>Color ramp</label>
+            <details id="ramp-picker">
+              <summary id="ramp-current"></summary>
+              <div id="palettes" role="group" aria-label="Color ramp"></div>
+              <div class="custom-ramp" role="group" aria-label="Custom ramp">
+                <span>Custom</span>
+                <input type="color" id="custom-low" aria-label="Custom ramp: low color" value="#f1eef6" />
+                <input type="color" id="custom-mid" aria-label="Custom ramp: middle color" value="#bdc9e1" />
+                <label class="checkbox"><input type="checkbox" id="custom-use-mid" />Middle</label>
+                <input type="color" id="custom-high" aria-label="Custom ramp: high color" value="#045a8d" />
+                <button class="plain-btn" id="custom-apply">Use</button>
+              </div>
+            </details>
+            <div class="ramp-options">
+              <label class="checkbox"><input type="checkbox" id="ramp-reverse" />Reverse</label>
+              <label class="checkbox" id="ramp-continuous-row"><input type="checkbox" id="ramp-continuous" />Unclassed</label>
+            </div>
           </div>
+          <div id="category-row" hidden>
+            <div class="two-fields">
+              <div>
+                <label for="category-palette">Colors</label><select id="category-palette"></select>
+              </div>
+              <div>
+                <label for="category-max">Values listed</label><select id="category-max"></select>
+              </div>
+            </div>
+          </div>
+          <div id="class-table"></div>
+          <div id="histogram" hidden></div>
+          <details class="look" id="legend-format" hidden>
+            <summary>Legend numbers</summary>
+            <div class="look-grid">
+              <label for="format-decimals">Decimals</label
+              ><select id="format-decimals">
+                <option value="">Automatic</option>
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+              <label for="format-separator">Thousands</label
+              ><label class="checkbox"><input type="checkbox" id="format-separator" checked />1,000 separators</label>
+              <label for="format-prefix">Before</label
+              ><input type="text" id="format-prefix" maxlength="12" autocomplete="off" placeholder="$" />
+              <label for="format-suffix">After</label
+              ><input type="text" id="format-suffix" maxlength="12" autocomplete="off" placeholder="%" />
+            </div>
+          </details>
           <details class="look" id="look">
             <summary>Layer look</summary>
             <div class="look-grid">

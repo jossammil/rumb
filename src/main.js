@@ -54,6 +54,7 @@ import { bookmarkView, goToBookmark, openBookmarks } from "./panels/bookmarks.js
 import { describeLayer, openLibrary, renderLayers } from "./panels/layers.js";
 import { createProperties } from "./panels/properties.js";
 import { createStyle } from "./panels/style.js";
+import { createSymbology } from "./panels/symbology.js";
 import { createTools } from "./panels/tools.js";
 import { createFilter } from "./panels/filter.js";
 
@@ -1100,6 +1101,7 @@ async function start() {
     ws.loadDisplay().then((d) => bootLog("display", number(d.features.length, 0) + " " + ws.ref.name)),
   ]);
   app.style = createStyle(app);
+  app.symbology = createSymbology(app);
   app.properties = createProperties(app);
   // The attribute table loads the first time it shows (panels/table.js).
   let table = null,
@@ -1187,6 +1189,8 @@ async function start() {
       timings.firstMap = Math.round(performance.now());
     }
     bootLog("first-map", timings.firstMap ? "drawn at " + number(timings.firstMap, 0) + " ms" : "ready");
+    // The Symbology panel's class table and histogram wait for the first map.
+    app.symbology.ready();
     // Autosave (a lazy chunk) follows the first map, reopening the project in
     // use here unless a shared link or a project file brought one.
     startAutosave();
@@ -1741,16 +1745,43 @@ function wire(app) {
   });
   on("save-project", "click", () => app.perform($("save-project"), app.files.saveProject));
   on("analyze", "click", () => app.analysis.run());
+  // A new field starts its classes and categories afresh (their ramp and palette stay).
+  const freshCategories = () => {
+    const { palette, max } = store.state.categoryStyle || {};
+    return palette || max ? { ...(palette && { palette }), ...(max && { max }) } : null;
+  };
+  // The field each layer last graded, to come back to from another renderer.
+  const lastMeasure = new Map();
+  /** The renderer select: QGIS's single symbol, categorized, graduated and rule-based. */
+  on("renderer", "change", (ev) => {
+    const value = ev.target.value,
+      l = app.layer();
+    if (store.state.measure) lastMeasure.set(l.id, store.state.measure);
+    if (value === "rules") return app.properties.useRules();
+    store.set({ symbolRules: null });
+    if (value === "categorized") {
+      const field = app.style.categoryChoices(l)[0];
+      app.analysis.clearResults();
+      store.set({ category: field || null, categoryStyle: freshCategories() });
+      return app.renderAll();
+    }
+    store.set({ category: null, classEdits: null });
+    if (value === "single") return app.setMeasure("");
+    const fields = app.fieldList(l);
+    app.setMeasure(fields.includes(lastMeasure.get(l.id)) ? lastMeasure.get(l.id) : l.preferredMeasure && fields.includes(l.preferredMeasure) ? l.preferredMeasure : fields[0]);
+  });
+  /** The value select: the field the renderer grades or categorizes. */
   on("measure", "change", (ev) => {
     const value = ev.target.value;
     if (value === "rules") return app.properties.useRules();
     store.set({ symbolRules: null });
     if (value.startsWith("category:")) {
       app.analysis.clearResults();
-      store.set({ category: value.slice("category:".length) });
+      store.set({ category: value.slice("category:".length), categoryStyle: freshCategories() });
       app.renderAll();
     } else {
-      store.set({ category: null });
+      store.set({ category: null, classEdits: null });
+      if (value) lastMeasure.set(app.state.active, value);
       app.setMeasure(value);
     }
   });
@@ -1806,6 +1837,8 @@ function wire(app) {
       const value = cast(ev.target.value);
       // Classes only restyle the map; analysis settings invalidate a result.
       if (key !== "classification" && key !== "count") app.analysis.clearResults();
+      // New classes drop the reader's edits to the old ones (manual breaks start from the same classes).
+      else if (!(key === "classification" && value === "manual")) store.set({ classEdits: null });
       // Manual breaks start from the breaks on the map, rounded.
       if (key === "classification" && ev.target.value === "manual" && !app.state.breaks?.length)
         store.set({ breaks: app.style.cuts().map((c) => Number(c.toPrecision(3))) });

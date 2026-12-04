@@ -33,12 +33,21 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     the zoom, the CRS, timings, whether the project is saved, and new
     messages.
   - On a phone, one panel at a time, picked along the foot.
-- **Maps.** Choropleths of any numeric field (graduated), colors by category
-  (Okabe–Ito), rules, or a single color.
+- **Maps.** Choropleths of any numeric field (graduated), colors by category,
+  rules, or a single color, picked QGIS-style: a renderer, then its field.
   - Classes: quantile, equal interval, natural breaks (Jenks), standard
-    deviation or manual breaks, with 3 to 9 classes.
-  - Palettes: six sequential ones (Viridis, Magma and Cividis among them) and
-    three diverging ones.
+    deviation, pretty breaks, geometric interval or manual breaks, with 2 to
+    12 classes, or unclassed (each value its own color along the ramp).
+  - A class table: each class's color, upper break, legend label, whether it
+    is drawn, and its count, over a histogram whose breaks you drag (or move
+    with the arrow keys).
+  - 37 color ramps: rumb's own, the viridis family, and ColorBrewer's
+    sequential and diverging ramps, each reversible, or a custom ramp from
+    two or three colors.
+  - Categories: text or whole-number fields, up to 50 values listed, each
+    with its own color and label; values can be hidden or merged into
+    Other. Palettes: Okabe–Ito (color-blind safe) and four ColorBrewer sets.
+  - Legend numbers: decimals, thousands separators, a prefix and a suffix.
   - Click a tract to inspect its estimate, ACS 90% margin of error and
     denominator. Its neighbors are dashed on the map.
   - Find a feature by name, county or ID with **F** or the palette.
@@ -70,9 +79,10 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     2020 Census county and school-district tables, and County Health Rankings
     2025. Each loads only when added.
   - **Properties** (**S**) for the current layer, in five tabs:
-    - Symbology: single color, graduated, categorized, or rule-based (each
+    - Symbology: single symbol, categorized, graduated, or rule-based (each
       feature takes the first rule it matches; "everything else" catches
-      the rest), and the look: color, size, point shape.
+      the rest), with the ramp, class table, histogram and legend numbers
+      above; and the look: color, size, point shape.
     - Labels: a field or a text such as `{name} ({city})`, size, colors,
       halo, placement, zoom range, overlap and a priority field.
     - Rendering: opacity, outline, and the zoom range the layer shows in.
@@ -399,6 +409,11 @@ The comparison uses complete cases across all enabled indicators. Each percentil
 - Natural breaks are Fisher's optimal classes, as in R's classInt.
 - Standard-deviation classes are one standard deviation wide, centred on the
   mean.
+- Pretty breaks are base R's `pretty()` (round numbers 1, 2 or 5 times a
+  power of ten apart), so a legend can show a few more or fewer classes than
+  asked for.
+- Geometric intervals are equal steps of the logarithm; a field with zero or
+  negative values falls back to equal intervals and the panel says so.
 
 **Pooled measures.** They sum each area's numerator and denominator and
 then divide. Areas the source suppressed, or that lack either count, are
@@ -599,7 +614,8 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 | [deck.gl](https://deck.gl/) (`@deck.gl/core`, `layers`, `aggregation-layers`, `maplibre`, with luma.gl, math.gl, loaders.gl, probe.gl and mjolnir.js) | MIT | Hexagon bins, 3D columns, heatmaps, arcs and links, loaded on first use |
 | [PMTiles](https://github.com/protomaps/PMTiles) (`pmtiles`, with [fflate](https://github.com/101arrowz/fflate), MIT) | BSD-3-Clause | Reading the national tract tiles by range requests |
 | [tippecanoe](https://github.com/felt/tippecanoe) 2.79.0, [@mapbox/vector-tile](https://github.com/mapbox/vector-tile-js) and [pbf](https://github.com/mapbox/pbf) | BSD-2-Clause, BSD-3-Clause | Building and checking the tract tiles (not shipped) |
-| [ColorBrewer](https://colorbrewer2.org/) diverging schemes (Cynthia Brewer, Mark Harrower and The Pennsylvania State University) | Apache-2.0 | Red–blue, pink–green and brown–teal palettes |
+| [ColorBrewer](https://colorbrewer2.org/) schemes (Cynthia Brewer, Mark Harrower and The Pennsylvania State University), values from RColorBrewer 1.1-3 | Apache-2.0 | Sequential, diverging and category palettes |
+| [viridis](https://bids.github.io/colormap/) colormaps (Stéfan van der Walt and Nathaniel Smith), values from viridisLite 0.4.2 | CC0 | Viridis, Magma, Inferno, Plasma, Cividis, Mako and Rocket ramps |
 | Okabe and Ito's color-blind-safe colors | Free to use | Category colors |
 | JetBrains Mono, Antonio, Chakra Petch and Saira Stencil One, via [Fontsource](https://fontsource.org/) | SIL OFL 1.1 | Theme fonts |
 | [esbuild](https://esbuild.github.io/), [Playwright](https://playwright.dev/) | MIT, Apache-2.0 | Building and testing (not shipped) |
