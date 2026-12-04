@@ -347,3 +347,18 @@ test("the north arrow turns against the bearing", () => {
   assert.equal(fitText("abcdef", 4, (t) => t.length), "abc…");
   assert.equal(fitText("ab", 4, (t) => t.length), "ab");
 });
+
+test("a sized layer's legend prints nested circles at their map size", () => {
+  const l = updateItem(createLayout("portrait", []), "legend", { h: 30, columns: 2 });
+  const sizes = { title: "Population", color: null, items: [{ radius: 18, value: 900, text: "900" }, { radius: 9, value: 450, text: "450" }] };
+  const legends = [{ id: "tracts", name: "Mississippi tracts", kind: "polygon", title: null, items: [{ color: "#fee", text: "Tracts" }], ramp: null, more: 0, sizes }];
+  const { ops, warnings } = compose(l, env({ legends }));
+  assert.deepEqual(warnings, []);
+  const circles = ops.filter((o) => o.op === "circle" && !o.fill);
+  assert.equal(circles.length, 2);
+  // 18 CSS pixels are 4.76 mm on paper; the circles share a bottom edge.
+  near(circles[0].r, 18 / PX_PER_MM, 1e-9);
+  near(circles[0].y + circles[0].r, circles[1].y + circles[1].r, 1e-9);
+  const texts = ops.filter((o) => o.op === "text").map((o) => o.text);
+  for (const t of ["Size: Population", "900", "450"]) assert.ok(texts.includes(t), t);
+});

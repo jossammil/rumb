@@ -102,10 +102,19 @@ the inspector and analysis act on; it can be hidden like any other. Layers
 may sit in **groups** (`state.groups`, `{ id, name, open, visible }`; an
 entry's `group` names its group), and `core/stack.js` keeps a group's layers
 next to each other. A stack entry also carries the layer's own settings:
-`style` (look, zoom range), `label` and `labelStyle`, `fields` (aliases,
-hidden and popup fields), `name` (a renamed catalog layer) and `count` (show
-the feature count). Rule-based colors are the view key `symbolRules`, kept
-per layer like the measure. All of them travel in projects and share links.
+`style` (look, zoom range, size by a field; `map/look.js` lists and checks
+its keys), `label` and `labelStyle`, `fields` (aliases, hidden and popup
+fields), `name` (a renamed catalog layer) and `count` (show the feature
+count). Rule-based colors are the view key `symbolRules`, kept per layer like
+the measure. All of them travel in projects and share links. Saved styles
+(`state.styles`, `map/styles.js`) stay with the project and never travel in
+links.
+
+Proportional symbols (`style.sizeField`) put each feature's radius in
+`properties.__rumb_size`, which circles and shapes read. A sized polygon
+layer also gets a point at each area's centre (`__rumb_centroid`, the same
+`__rumb_id`) in its source, drawn by a `-bubble` circle layer over faded
+fills; the map's feature lookup skips those points.
 
 A few looks MapLibre has no layer for are drawn by **deck.gl** in MapLibre's
 own WebGL context (`map/deck.js`, an interleaved `MapLibreOverlay`): point
@@ -366,8 +375,11 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `geo/filter.js`, `geo/counts.js`, `geo/filter-sql.js` | yes | Radius, buffer and polygon filters; point counts; the filter as DuckDB SQL | `applyFilter`, `countPoints`, `filterSQL` |
 | `catalog/format.js` | yes | Number formatting | `number`, `plural` |
 | `map/map.js` | no | MapLibre map: the stack, Compare, selection, popups, capture for tools, fit, retheme | `initMap` |
-| `map/layer-specs.js` | yes | MapLibre layers for one stacked layer, by kind and band, within its zoom range | `layerSpecs`, `entryStyle`, `kindOf` |
-| `map/rules.js` | yes | Rule-based symbology: matching features, describing rules, MapLibre filter expressions | `matches`, `ruleOf`, `toExpression`, `normalizeRules`, `OPS` |
+| `map/layer-specs.js` | yes | MapLibre layers for one stacked layer, by kind and band, within its zoom range: outlines and dashes, line ends, point outlines, rotation, sized symbols and area circles | `layerSpecs`, `entryStyle`, `kindOf`, `DASHES`, `CAPS` |
+| `map/rules.js` | yes | Rule-based symbology: conditions joined by and/or, a size per rule, matching features, describing rules, MapLibre filter expressions | `matches`, `ruleOf`, `toExpression`, `normalizeRules`, `conditionsOf`, `OPS` |
+| `map/look.js` | yes | A layer's look (`entry.style`): its keys and their checks, for links and saved styles | `LOOK_KEYS`, `normalizeLook` |
+| `map/proportional.js` | yes | Proportional symbols: sizes by area, Flannery or radius, legend steps, nested circles, where an area's circle goes | `sizer`, `sizeSettings`, `sizeLegend`, `nestedCircles`, `symbolPoint` |
+| `map/styles.js` | yes | Styles to copy, paste and save: capture, fit to another layer's fields, saved lists | `captureStyle`, `fitStyle`, `normalizeStyles`, `saveStyle` |
 | `map/labels.js` | yes | Label text from a field or `{field}` template; the label layer's layout and paint | `labelSpec`, `labelText`, `templateParts`, `normalizeLabelStyle` |
 | `table/query.js` | yes | The attribute table's columns, filters, search, sort, statistics, counts and CSV | `columnsOf`, `filterRows`, `sortRows`, `fieldStats`, `valueCounts`, `toCSV` |
 | `map/deck.js` | no | deck.gl inside MapLibre (its own lazy bundle): hexagons, heatmap, arcs; picking | `createDeck` |
@@ -377,9 +389,9 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `map/basemap-style.js` | no | Style JSON from tokens: backdrop, roads, anchors, overlays | `buildStyle`, `mapColors`, `neutralColors` |
 | `map/classify.js` | yes | Palettes and their groups (OKLab ramps, reversed or custom, unclassed colors), category colors and palettes, quantile, equal, Jenks, SD, pretty (R's `pretty()`), geometric and manual breaks | `palettes`, `PALETTE_GROUPS`, `classify`, `jenks`, `pretty`, `categories`, `ramp`, `continuousColor` |
 | `map/symbology.js` | yes | The reader's symbology choices (reverse, custom ramp, unclassed, class and category edits, legend numbers): their defaults and checks, legend number formats, class counts and histogram bins | `SYMBOLOGY_DEFAULTS`, `normalizeSymbology`, `legendNumber`, `setClassEdit`, `setCategoryEdit`, `histogramBins` |
-| `map/shapes.js` | yes (+ map images) | Point shapes as signed distance fields | `shapeImage`, `addShapeImages` |
+| `map/shapes.js` | yes (+ map images) | Nine point shapes as signed distance fields | `SHAPES`, `shapeImage`, `addShapeImages` |
 | `map/sketch.js` | no | Click-to-draw for measuring and the polygon filter | `createSketch` |
-| `map/legend.js` | no | One legend renderer (map and Compare) | `renderLegend`, `classItems` |
+| `map/legend.js` | no | One legend renderer (map and Compare), and nested circles for sizes (also the published viewer) | `renderLegend`, `classItems`, `sizeLegend` |
 | `map/export-png.js` | no | PNG with title, legend and credits | `exportMapImage` |
 | `data/database.js` | no | DuckDB-Wasm: views, SELECT checks, map and CSV queries, joins | `openDatabase` |
 | `data/project.js` | no | `.rumb` ZIP reading and writing | `packProject`, `unpackProject` |
@@ -573,6 +585,7 @@ never changes type: a point layer switches between `-point` (circles) and
 | `reverse`, `customRamp`, `continuous` | a reversed ramp; the Custom palette's colors; unclassed colors |
 | `classEdits`, `categoryStyle`, `legendFormat` | the reader's class colors, labels and hidden classes; category palette, count, colors, labels, hidden and merged values; legend numbers (`map/symbology.js`) |
 | `roads`, `graticule` | the backdrop options |
+| `styles` | saved styles, `[{ name, style }]` (`map/styles.js`), never in a share link |
 
 `normalizeState()` brings older projects up to date. Their single active
 layer becomes the stack.
@@ -950,7 +963,13 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       (`histogram-breaks`); reversed ColorBrewer ramps, pretty and geometric
       classes, a custom ramp and unclassed colors (`ramps`); 45 categories
       from SQL with colors, labels, hidden and merged values
-      (`categories-50`); legend numbers (`legend-format`);
+      (`categories-50`); legend numbers (`legend-format`); dotted
+      outlines, a rotated star with a red outline, kept on reload
+      (`symbols`); proportional circles on tracts, radius scaling and sizes
+      with graduated colors (`proportional`); "and" and "or" rule conditions
+      and rule sizes (`rules-and-or`); a style copied between layers, saved
+      and applied after a reload, leaving out a missing field
+      (`copy-style`);
     - **layers and tables:** the layer tree (`layer-tree`: drag into and
       out of groups, group and current-layer hiding, rename, feature count,
       a link round trip); categorized and rule-based colors, aliases, zoom

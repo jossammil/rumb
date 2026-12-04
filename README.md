@@ -34,7 +34,8 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     messages.
   - On a phone, one panel at a time, picked along the foot.
 - **Maps.** Choropleths of any numeric field (graduated), colors by category,
-  rules, or a single color, picked QGIS-style: a renderer, then its field.
+  proportional symbols, rules, or a single color, picked QGIS-style: a
+  renderer, then its field.
   - Classes: quantile, equal interval, natural breaks (Jenks), standard
     deviation, pretty breaks, geometric interval or manual breaks, with 2 to
     12 classes, or unclassed (each value its own color along the ramp).
@@ -48,6 +49,21 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     with its own color and label; values can be hidden or merged into
     Other. Palettes: Okabe–Ito (color-blind safe) and four ColorBrewer sets.
   - Legend numbers: decimals, thousands separators, a prefix and a suffix.
+  - Proportional symbols: a number field sizes each point, or a circle at
+    the centre of each area, from the smallest value at the smallest size to
+    the largest at the largest, scaled by area (or Flannery's area, or
+    radius). The legend shows nested circles. Layer look ▸ Size by adds sizes
+    to any other renderer, such as graduated colors.
+  - Rules: each rule tests up to four conditions, joined by "and" or "or",
+    and can set its points' size.
+  - Symbols: nine point shapes (circle, square, triangle, diamond, star,
+    cross, x, pentagon, hexagon) that rotate; outline color, width and
+    opacity; solid, dashed, dotted or dash-dot outlines and lines; round,
+    flat or square line ends.
+  - Styles: copy a layer's look, labels and symbology and paste it on
+    another layer (Layer menu, a layer's menu, or Symbology ▸ Styles), or
+    save it with the project to use later. Parts that name a field the other
+    layer lacks are left out, and rumb says which.
   - Click a tract to inspect its estimate, ACS 90% margin of error and
     denominator. Its neighbors are dashed on the map.
   - Find a feature by name, county or ID with **F** or the palette.
@@ -81,11 +97,13 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   - **Properties** (**S**) for the current layer, in five tabs:
     - Symbology: single symbol, categorized, graduated, or rule-based (each
       feature takes the first rule it matches; "everything else" catches
-      the rest), with the ramp, class table, histogram and legend numbers
-      above; and the look: color, size, point shape.
+      the rest), or proportional symbols, with the ramp, class table,
+      histogram and legend numbers above; the look: color, size, point
+      shape and rotation, size by a field; and saved styles.
     - Labels: a field or a text such as `{name} ({city})`, size, colors,
       halo, placement, zoom range, overlap and a priority field.
-    - Rendering: opacity, outline, and the zoom range the layer shows in.
+    - Rendering: opacity, outline width, color, opacity and dashes, line
+      ends, and the zoom range the layer shows in.
     - Fields: aliases (used in legends, popups and tables), hidden fields,
       and which fields a popup lists.
     - Source: what the layer is, its CRS, extent, feature count and SQL.
