@@ -32,10 +32,15 @@ export function createSymbology(app) {
 
   // ---- Color ramps ----------------------------------------------------------
 
-  /** The ramp buttons, grouped, each previewing its colors (reversed when Reverse is on). */
-  function renderRamps() {
+  /**
+   * The ramp buttons, grouped, each previewing its colors (reversed when
+   * Reverse is on). Built only while the picker is open: 37 ramps are a few
+   * hundred elements no first map should wait for.
+   */
+  function renderButtons() {
     const st = state(),
       reverse = !!st.reverse;
+    if (!$("ramp-picker").open) return $("palettes").replaceChildren();
     $("palettes").replaceChildren(
       ...PALETTE_GROUPS.map((g) =>
         h(
@@ -66,6 +71,13 @@ export function createSymbology(app) {
         ),
       ),
     );
+  }
+
+  /** The picker's face and the ramp options; the buttons when the picker is open. */
+  function renderRamps() {
+    const st = state(),
+      reverse = !!st.reverse;
+    renderButtons();
     // The picker's face: the ramp in use, as the map draws it.
     const name = st.palette === "Custom" ? "Custom" : PALETTE_NAMES[st.palette] || st.palette;
     $("ramp-current").replaceChildren(
@@ -76,6 +88,7 @@ export function createSymbology(app) {
       ),
       h("span", { text: name + (reverse ? " (reversed)" : "") }),
     );
+    $("ramp-current").setAttribute("aria-label", "Color ramp: " + name + (reverse ? ", reversed" : "") + ". Choose another");
     $("ramp-reverse").checked = reverse;
     $("ramp-continuous").checked = !!st.continuous;
     const custom = st.customRamp || [];
@@ -389,6 +402,7 @@ export function createSymbology(app) {
 
   // ---- Events ---------------------------------------------------------------------
 
+  $("ramp-picker").addEventListener("toggle", renderButtons);
   $("ramp-reverse").addEventListener("change", (e) => set({ reverse: e.target.checked, classEdits: withoutColors(state().classEdits) }));
   $("ramp-continuous").addEventListener("change", (e) => set({ continuous: e.target.checked }));
   $("custom-use-mid").addEventListener("change", (e) => ($("custom-mid").disabled = !e.target.checked));
@@ -407,9 +421,36 @@ export function createSymbology(app) {
 
   /**
    * Fills the panel for the focus layer as just drawn (style.js colorize):
-   * the class or category table, the histogram and the format.
+   * the class or category table, the histogram and the format. It runs after
+   * the next paint, once for several draws, so the map is never kept waiting.
    */
+  let pending = null,
+    held = true,
+    scheduled = false;
+  function schedule() {
+    if (scheduled || held || !pending) return;
+    scheduled = true;
+    // After the next paint: the frame that draws the map stays free of panel work.
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        scheduled = false;
+        const d = pending;
+        pending = null;
+        if (d) fillPanel(d);
+      }, 0),
+    );
+  }
   function render(drawn) {
+    pending = drawn;
+    schedule();
+  }
+  /** The first map is drawn (main.js): the panel can fill from now on. */
+  function ready() {
+    held = false;
+    schedule();
+  }
+
+  function fillPanel(drawn) {
     // Keep the keyboard where it was: a redraw rebuilds the rows.
     const active = document.activeElement;
     const within = active && ($("class-table").contains(active) || $("histogram").contains(active));
@@ -433,5 +474,5 @@ export function createSymbology(app) {
     if (label) document.querySelector(`#class-table [aria-label="${CSS.escape(label)}"], #histogram [aria-label="${CSS.escape(label)}"]`)?.focus();
   }
 
-  return { render };
+  return { render, ready };
 }

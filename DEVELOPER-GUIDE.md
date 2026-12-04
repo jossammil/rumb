@@ -375,7 +375,8 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `map/point-looks.js` | yes | deck.gl descriptions and legends for a layer drawn as hexagons, a heatmap or arcs | `pointLook`, `lineLook`, `renderOf`, `isExtruded` |
 | `map/flows.js` | yes | Neighbor links, access links and origin–destination rows as arcs | `neighborLinks`, `accessLinks`, `odFeatures`, `idLookup` |
 | `map/basemap-style.js` | no | Style JSON from tokens: backdrop, roads, anchors, overlays | `buildStyle`, `mapColors`, `neutralColors` |
-| `map/classify.js` | yes | Palettes (OKLab ramps), category colors, quantile, equal, Jenks, SD and manual breaks | `palettes`, `classify`, `jenks`, `categories`, `ramp` |
+| `map/classify.js` | yes | Palettes and their groups (OKLab ramps, reversed or custom, unclassed colors), category colors and palettes, quantile, equal, Jenks, SD, pretty (R's `pretty()`), geometric and manual breaks | `palettes`, `PALETTE_GROUPS`, `classify`, `jenks`, `pretty`, `categories`, `ramp`, `continuousColor` |
+| `map/symbology.js` | yes | The reader's symbology choices (reverse, custom ramp, unclassed, class and category edits, legend numbers): their defaults and checks, legend number formats, class counts and histogram bins | `SYMBOLOGY_DEFAULTS`, `normalizeSymbology`, `legendNumber`, `setClassEdit`, `setCategoryEdit`, `histogramBins` |
 | `map/shapes.js` | yes (+ map images) | Point shapes as signed distance fields | `shapeImage`, `addShapeImages` |
 | `map/sketch.js` | no | Click-to-draw for measuring and the polygon filter | `createSketch` |
 | `map/legend.js` | no | One legend renderer (map and Compare) | `renderLegend`, `classItems` |
@@ -406,6 +407,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `raster/worker.js` | no | The raster worker: opens files (`fromBlob`) and URLs (range requests), reads overviews by zoom, warps tiles to Web Mercator, colours them or shades them (Horn's method) as PNG, terrarium tiles for 3D terrain, pixel values, zonal statistics over cell centres and sampling | messages `open`, `tile`, `values`, `zonal`, `sample`, `close` |
 | `raster/client.js` | no | Talks to the raster worker; answers MapLibre's `cog://<layer>/<style key>/{z}/{x}/{y}` requests, opening a layer's file on first use (lazy) | `tile`, `values`, `zonal`, `sample`, `open`, `close` |
 | `raster/import.js` | no | Adding GeoTIFF files and URLs: reading what they hold, asking for a missing coordinate system, the no-proxy message (lazy) | `importRasters`, `addRasterURL` |
+| `panels/symbology.js` | no | Layer Properties ▸ Symbology for features: the ramp picker, class table, histogram with draggable breaks, category table and legend numbers (the renderer and field selects, and colorize, are `panels/style.js`) | `createSymbology` |
 | `panels/raster-style.js` | no | Layer Properties ▸ Symbology for a raster: mode, bands, ramp, stretch, hillshade sun, under the areas, 3D terrain (lazy) | `renderRasterStyle` |
 | `panels/browser.js` | no | The Browser panel: connections, presets, the service tree, adding and downloading (lazy) | `createBrowser` |
 | `panels/imports.js` | no | Unzipping, the layer and CRS choosers, mapping imports (lazy) | `importFiles` |
@@ -568,6 +570,8 @@ never changes type: a point layer switches between `-point` (circles) and
 | `filter`, `filterMode` | the spatial filter, and whether the rest is dimmed or hidden |
 | `picks` | more selected features |
 | `category`, `breaks` | a field to color by; manual class breaks |
+| `reverse`, `customRamp`, `continuous` | a reversed ramp; the Custom palette's colors; unclassed colors |
+| `classEdits`, `categoryStyle`, `legendFormat` | the reader's class colors, labels and hidden classes; category palette, count, colors, labels, hidden and merged values; legend numbers (`map/symbology.js`) |
 | `roads`, `graticule` | the backdrop options |
 
 `normalizeState()` brings older projects up to date. Their single active
@@ -892,7 +896,8 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     high-half product against 64-bit integers, local picks (sparse, as the
     GPU makes them, against a dense shuffle; uniform; no repeats);
   - **against R:**
-    - natural breaks and SD classes against classInt (42 cases);
+    - natural breaks and SD classes against classInt, pretty breaks against
+      base R's `pretty()` (42 cases each);
     - EPSG:3814 against PROJ (259 points, under 1 mm);
     - filters and point counts against GEOS on the display files;
     - pooled measures against map_project's rules;
@@ -940,6 +945,12 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     - **map:** layer identity on click; stacking library layers and
       restoring them from a project; looks, labels, categories and popups;
       class methods;
+    - **symbology:** a class's color, label and hiding, kept on reload and
+      in print legends (`class-edits`); dragging and typing breaks
+      (`histogram-breaks`); reversed ColorBrewer ramps, pretty and geometric
+      classes, a custom ramp and unclassed colors (`ramps`); 45 categories
+      from SQL with colors, labels, hidden and merged values
+      (`categories-50`); legend numbers (`legend-format`);
     - **layers and tables:** the layer tree (`layer-tree`: drag into and
       out of groups, group and current-layer hiding, rename, feature count,
       a link round trip); categorized and rule-based colors, aliases, zoom

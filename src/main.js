@@ -1189,6 +1189,8 @@ async function start() {
       timings.firstMap = Math.round(performance.now());
     }
     bootLog("first-map", timings.firstMap ? "drawn at " + number(timings.firstMap, 0) + " ms" : "ready");
+    // The Symbology panel's class table and histogram wait for the first map.
+    app.symbology.ready();
     // Autosave (a lazy chunk) follows the first map, reopening the project in
     // use here unless a shared link or a project file brought one.
     startAutosave();

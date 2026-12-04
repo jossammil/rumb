@@ -553,7 +553,9 @@ export function createStyle(app) {
         const kind = lg.classes ? "polygon" : app.kindOf(l);
         let items = lg.classes || lg.items || [],
           ramp = null;
-        if (!items.length && lg.colors?.length > 1) ramp = lg.colors;
+        // Unclassed colors: a gradient with its two ends.
+        if (lg.gradient) ramp = lg.gradient;
+        else if (!items.length && lg.colors?.length > 1) ramp = lg.colors;
         else if (!items.length && lg.colors?.length === 1) items = [{ color: lg.colors[0], text: l.name }];
         return { id: e.id, name: l.name, kind, title: lg.title && lg.title !== l.name ? lg.title : null, items, ramp, more: lg.more || 0, credit: l.meta?.credit || null };
       });
