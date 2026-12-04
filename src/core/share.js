@@ -10,6 +10,7 @@
 import { normalizeFilter } from "../geo/filter.js";
 import { normalizeLabelStyle } from "../map/labels.js";
 import { normalizeRules } from "../map/rules.js";
+import { MAX_CLASSES, METHODS as CLASS_METHODS } from "../map/classify.js";
 import { normalizeFieldConfig } from "./fields.js";
 import { METHODS } from "../stats/methods.js";
 import { densitySpec, derivedSpec, MODEL_KINDS } from "./derived.js";
@@ -186,9 +187,9 @@ export function readShare(data, { known, palettes, region }) {
         category: str(w.category),
         symbolRules: normalizeRules(w.symbolRules) || undefined,
         palette: palettes.includes(w.palette) ? w.palette : undefined,
-        classification: ["quantile", "equal", "jenks", "sd", "manual"].includes(w.classification) ? w.classification : undefined,
-        count: num(w.count, 2, 9),
-        breaks: Array.isArray(w.breaks) ? w.breaks.filter(Number.isFinite).slice(0, 8) : undefined,
+        classification: CLASS_METHODS[w.classification] ? w.classification : undefined,
+        count: num(w.count, 2, MAX_CLASSES),
+        breaks: Array.isArray(w.breaks) ? w.breaks.filter(Number.isFinite).slice(0, MAX_CLASSES - 1) : undefined,
         method: METHODS[w.method] ? w.method : undefined,
         inference: ["normal", "permutation"].includes(w.inference) ? w.inference : undefined,
         yField: str(w.yField),
