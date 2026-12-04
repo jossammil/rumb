@@ -124,7 +124,8 @@ export function createShare(app) {
     app.renderAll();
     app.setView(store.state.view, true);
     if (camera) app.atlas.map.jumpTo(camera);
-    history.replaceState(null, "", location.pathname + location.search);
+    // The app takes the map out of its address once open; a viewer keeps it, so a reload shows the same map.
+    if (!app.viewer) history.replaceState(null, "", location.pathname + location.search);
     const hosts = [...new Set(web.map((l) => hostOf(l.web)))];
     app.notify(
       "Opened a shared map." +

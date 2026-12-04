@@ -1155,6 +1155,8 @@ async function start() {
   if (/^#state=/.test(location.hash)) share();
   window.addEventListener("hashchange", () => /^#state=/.test(location.hash) && share().then((s) => s.fromAddress()));
   app.loadShare = share;
+  // Project ▸ Publish (a viewer link and embed code) loads on first use.
+  app.loadPublish = () => import("./panels/publish.js").then((m) => (app.publish ??= m.createPublish(app)));
   const offline = createOffline({
     region: catalog.region.id,
     status,
@@ -1591,6 +1593,7 @@ function wire(app) {
     "filter-clear": () => app.filter.clear(),
     "count-points": () => toggleCounts(app),
     share: () => app.perform(null, async () => (await app.loadShare()).copyLink()),
+    publish: () => app.perform(null, async () => (await app.loadPublish()).open()),
     "export-data": () => import("./panels/exports.js").then((m) => m.openExport(app)),
     report: () =>
       app.perform(null, async () => {
