@@ -1,7 +1,8 @@
 // The map legend, used by the map view and by Compare: either a ramp with its
 // extents and class breaks, or a list of categories.
 import { number } from "../catalog/format.js";
-import { h } from "../ui/dom.js";
+import { h, s } from "../ui/dom.js";
+import { nestedCircles } from "./proportional.js";
 
 /**
  * Legend entries for classed colors: "< 10", "10–<20", …, "≥ 40", then
@@ -102,6 +103,29 @@ export function renderLegend(el, { kind, title, items, extents, unit = "", missi
   if (action)
     parts.push(h("button", { class: "plain-btn", text: action.label, onclick: action.run }));
   el.replaceChildren(...parts);
+}
+
+/**
+ * Proportional symbols' legend: nested circles with their values,
+ * { title, color, items: [{ radius, text }] } (map/proportional.js).
+ */
+export function sizeLegend({ title, color, items }) {
+  const { width, height, circles } = nestedCircles(items);
+  const w = width + 8 + 7 * Math.max(...items.map((x) => x.text.length));
+  return h(
+    "div",
+    { class: "legend-sizes", dataset: { sizes: items.length } },
+    title && h("div", { class: "legend-note", text: "Size: " + title }),
+    s(
+      "svg",
+      { width: w, height, viewBox: `0 0 ${w} ${height}`, role: "img", "aria-label": "Sizes: " + items.map((x) => x.text).join(", ") },
+      circles.map((c, i) => [
+        s("circle", { cx: c.cx, cy: c.cy, r: c.r, fill: color || "none", "fill-opacity": 0.3, stroke: "currentColor", "stroke-width": 1 }),
+        s("polyline", { points: `${c.cx},${c.top} ${c.cx + 4},${c.y} ${c.x2 - 2},${c.y}`, fill: "none", stroke: "currentColor", "stroke-opacity": 0.5 }),
+        s("text", { x: c.x2, y: c.y + 4, "font-size": 11, fill: "currentColor", text: items[i].text }),
+      ]),
+    ),
+  );
 }
 
 /** A small symbol for a layer kind: a dot, a bar or a square in the given colors. */

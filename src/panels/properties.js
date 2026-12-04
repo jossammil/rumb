@@ -8,7 +8,7 @@ import { normalizeFieldConfig } from "../core/fields.js";
 import { specLabel } from "../data/formats.js";
 import { mapColors } from "../map/basemap-style.js";
 import { fillTemplate, LABEL_DEFAULTS, normalizeLabelStyle, templateFields } from "../map/labels.js";
-import { describeRule, normalizeRules, OPS } from "../map/rules.js";
+import { conditionsOf, describeRule, MAX_CONDITIONS, normalizeRules, OPS, RULE_SIZE } from "../map/rules.js";
 import { $, h, options, report } from "../ui/dom.js";
 import { hostOf, SERVICE_NAMES } from "../web/layers.js";
 
@@ -100,7 +100,60 @@ export function createProperties(app) {
     if (!rules) return el.replaceChildren();
     const l = app.layer();
     const fields = fieldsOf(l);
+    // Rules can size points (and a mixed layer's points).
+    const kind = app.kindOf(l),
+      sizes = kind === "point" || kind === "mixed";
     const edit = (i, patch) => setRules(rules.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+    // Condition k of rule i: 0 is the rule's own test, then its added ones.
+    const editCondition = (i, k, patch) => {
+      const r = rules[i];
+      if (k === 0) return edit(i, patch);
+      edit(i, { more: r.more.map((c, j) => (j === k - 1 ? { ...c, ...patch } : c)) });
+    };
+    const removeCondition = (i, k) => {
+      const r = rules[i],
+        rest = conditionsOf(r).filter((_, j) => j !== k);
+      const [first, ...more] = rest;
+      setRules(rules.map((x, j) => (j === i ? { ...x, field: first.field, op: first.op, value: first.value, more } : x)));
+    };
+    const n = (i) => " for rule " + (i + 1);
+    const conditionEditor = (r, i, c, k) => {
+      const which = k ? " (condition " + (k + 1) + ")" : "";
+      return h(
+        "span",
+        { class: "rule-test", dataset: { condition: k } },
+        h(
+          "select",
+          { "aria-label": "Field" + n(i) + which, onchange: (e) => editCondition(i, k, { field: e.target.value }) },
+          options(fields.map((f) => [f, app.label(f, l)]), c.field),
+        ),
+        h(
+          "select",
+          { "aria-label": "Test" + n(i) + which, onchange: (e) => editCondition(i, k, { op: e.target.value }) },
+          options(
+            Object.entries(OPS)
+              .filter(([key]) => key !== "else")
+              .map(([key, o]) => [key, o.label]),
+            c.op,
+          ),
+        ),
+        OPS[c.op].value &&
+          h("input", {
+            type: "text",
+            value: String(c.value ?? ""),
+            "aria-label": "Value" + n(i) + which,
+            onchange: (e) => editCondition(i, k, { value: e.target.value }),
+          }),
+        r.more?.length > 0 &&
+          h("button", {
+            class: "iconbtn rule-drop",
+            type: "button",
+            "aria-label": "Remove condition " + (k + 1) + n(i),
+            onclick: () => removeCondition(i, k),
+            text: "×",
+          }),
+      );
+    };
     const move = (i, d) => {
       const next = [...rules];
       [next[i], next[i + d]] = [next[i + d], next[i]];
@@ -119,39 +172,53 @@ export function createProperties(app) {
         r.op === "else"
           ? h("span", { class: "rule-else", text: "Everything else" })
           : h(
-              "span",
-              { class: "rule-test" },
-              h(
-                "select",
-                { "aria-label": "Field for rule " + (i + 1), onchange: (e) => edit(i, { field: e.target.value }) },
-                options(fields.map((f) => [f, app.label(f, l)]), r.field),
-              ),
-              h(
-                "select",
-                { "aria-label": "Test for rule " + (i + 1), onchange: (e) => edit(i, { op: e.target.value }) },
-                options(
-                  Object.entries(OPS)
-                    .filter(([k]) => k !== "else")
-                    .map(([k, o]) => [k, o.label]),
-                  r.op,
-                ),
-              ),
-              OPS[r.op].value &&
-                h("input", {
-                  type: "text",
-                  value: String(r.value ?? ""),
-                  "aria-label": "Value for rule " + (i + 1),
-                  onchange: (e) => edit(i, { value: e.target.value }),
+              "div",
+              { class: "rule-conditions" },
+              conditionsOf(r).map((c, k) => [
+                // How the conditions join: chosen once, between the first two.
+                k === 1 &&
+                  h(
+                    "select",
+                    { class: "rule-join", "aria-label": "Join conditions" + n(i), onchange: (e) => edit(i, { join: e.target.value }) },
+                    options([["and", "and (all of these)"], ["or", "or (any of these)"]], r.join || "and"),
+                  ),
+                k > 1 && h("span", { class: "rule-join-word", text: r.join === "or" ? "or" : "and" }),
+                conditionEditor(r, i, c, k),
+              ]),
+              conditionsOf(r).length < MAX_CONDITIONS &&
+                h("button", {
+                  class: "plain-btn rule-more",
+                  type: "button",
+                  "aria-label": "Add a condition" + n(i),
+                  text: "+ Condition",
+                  onclick: () => edit(i, { more: [...(r.more || []), { field: r.field, op: "filled" }], join: r.join || "and" }),
                 }),
             ),
-        h("input", {
-          type: "text",
-          class: "rule-label",
-          value: r.label || "",
-          placeholder: describeRule({ ...r, label: undefined }, (f) => app.label(f, l)),
-          "aria-label": "Legend label for rule " + (i + 1),
-          onchange: (e) => edit(i, { label: e.target.value }),
-        }),
+        h(
+          "div",
+          { class: "rule-foot" },
+          h("input", {
+            type: "text",
+            class: "rule-label",
+            value: r.label || "",
+            placeholder: describeRule({ ...r, label: undefined }, (f) => app.label(f, l)),
+            "aria-label": "Legend label for rule " + (i + 1),
+            onchange: (e) => edit(i, { label: e.target.value }),
+          }),
+          sizes &&
+            h("input", {
+              type: "number",
+              class: "rule-size",
+              min: RULE_SIZE.min,
+              max: RULE_SIZE.max,
+              step: 1,
+              value: r.size ?? "",
+              placeholder: "size",
+              title: "Point size (radius in pixels); empty keeps the layer's size",
+              "aria-label": "Point size" + n(i),
+              onchange: (e) => edit(i, { size: e.target.value === "" ? undefined : Number(e.target.value) }),
+            }),
+        ),
         h(
           "span",
           { class: "rule-tools" },

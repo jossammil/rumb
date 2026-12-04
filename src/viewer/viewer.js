@@ -11,6 +11,7 @@ import { Protocol } from "pmtiles";
 import workerSource from "map-worker:source";
 import { featureTitle, popupRows } from "../catalog/popup.js";
 import { addShapeImages } from "../map/shapes.js";
+import { sizeLegend } from "../map/legend.js";
 import { h } from "../ui/dom.js";
 
 const FORMAT = "rumb-map",
@@ -160,6 +161,7 @@ function legendSection(spec) {
     spec.ramp && h("div", { class: "ramp", style: { background: "linear-gradient(to right, " + spec.ramp.join(", ") + ")" } }),
     spec.items?.length > 0 && h("ul", null, spec.items.map((item) => h("li", null, swatch(item), h("span", { text: item.text || "" })))),
     spec.more > 0 && h("p", { class: "subtle", text: "and " + spec.more + " more" }),
+    spec.sizes?.items.length > 0 && sizeLegend(spec.sizes),
   );
 }
 

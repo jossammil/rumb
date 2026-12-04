@@ -254,6 +254,11 @@ const pickRamp = async (p, name) => {
   await p.evaluate(() => (document.getElementById("ramp-picker").open = true));
   await p.click(`[data-palette="${name}"]`);
 };
+/** Sets a slider and tells the app, as letting go of it would. */
+const setRange = async (p, selector, value) => {
+  await p.locator(selector).fill(String(value));
+  await p.locator(selector).dispatchEvent("change");
+};
 /** Picks a renderer, then (optionally) its field: QGIS-style Symbology. */
 const symbolize = async (p, renderer, value) => {
   await p.selectOption("#renderer", renderer);
@@ -1848,6 +1853,8 @@ await check("class-edits", async () => {
   // One class's color, its legend label and whether it is drawn.
   await p.locator('[aria-label="Color for class 2"]').fill("#ff0000");
   await p.waitForFunction(() => window.rumb.app.style.drawn("tracts").some((f) => f.properties.__rumb_color === "#ff0000"));
+  // Kept once the color input commits (as closing the picker does), before the next edit.
+  await p.waitForFunction(() => Object.values(window.rumb.state.classEdits?.colors || {}).includes("#ff0000"));
   expect((await drawn({ key: "__rumb_class", value: 2 })) === (await drawn({ key: "__rumb_color", value: "#ff0000" })), "class 2 recolored");
   await p.fill('[aria-label="Legend label for class 1"]', "Lowest fifth");
   await p.press('[aria-label="Legend label for class 1"]', "Tab");
@@ -1991,6 +1998,156 @@ await check("legend-format", async () => {
   expect(spec.items.every((x) => /^[<≥]? ?\d[\d,]*%(–<\d[\d,]*%)?$/.test(x.text)), "formatted legend " + JSON.stringify(spec.items.map((x) => x.text)));
   const format = await p.evaluate(() => window.rumb.state.legendFormat);
   expect(format?.suffix === "%" && format.decimals === 0, "format kept " + JSON.stringify(format));
+  await p.context().close();
+});
+
+await check("symbols", async () => {
+  const p = await openPage();
+  const paint = (layer, props) => p.evaluate(([id, keys]) => keys.map(([kind, k]) => (kind === "l" ? window.rumb.map.getLayoutProperty(id, k) : window.rumb.map.getPaintProperty(id, k)) ?? null), [layer, props]);
+  // Areas: a dotted outline at half opacity.
+  await p.click("#ptab-rendering");
+  await p.selectOption("#look-dash", "dot");
+  await setRange(p, "#look-outline-opacity", "0.5");
+  await p.waitForFunction(() => window.rumb.map.getPaintProperty("lyr-tracts-outline", "line-opacity") === 0.5);
+  const outline = await paint("lyr-tracts-outline", [["p", "line-dasharray"], ["l", "line-cap"]]);
+  expect(JSON.stringify(outline) === JSON.stringify([[0.1, 2.5], "round"]), "dotted outline " + JSON.stringify(outline));
+  // Points: a star turned 45°, with a thick red outline.
+  await addLibrary(p, "fire_stations_2020");
+  await p.click("#ptab-symbology");
+  await p.click("#look summary");
+  await p.selectOption("#look-shape", "star");
+  await setRange(p, "#look-rotation", "45");
+  await p.click("#ptab-rendering");
+  await setRange(p, "#look-outline", "2");
+  await p.locator("#look-outline-color").fill("#ff0000");
+  await p.waitForFunction(() => window.rumb.map.getPaintProperty("lyr-fire_stations_2020-shape", "icon-halo-color") === "#ff0000");
+  const star = await paint("lyr-fire_stations_2020-shape", [["l", "icon-image"], ["l", "icon-rotate"], ["p", "icon-halo-width"]]);
+  expect(JSON.stringify(star) === JSON.stringify(["rumb-shape-star", 45, 2]), "star " + JSON.stringify(star));
+  // The look survives a reload.
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await p.waitForFunction(() => window.rumb.map.getLayer("lyr-fire_stations_2020-shape"));
+  const kept = await p.evaluate(() => Object.fromEntries(window.rumb.state.stack.map((e) => [e.id, e.style])));
+  expect(kept.tracts?.dash === "dot" && kept.fire_stations_2020?.rotation === 45, "kept " + JSON.stringify(kept));
+  await shot("symbols", p);
+  await p.context().close();
+});
+
+await check("proportional", async () => {
+  const p = await openPage();
+  const bubbles = () =>
+    p.evaluate(async () => {
+      const c = (await window.rumb.map.getSource("lyr-tracts").getData()).features.filter((f) => f.properties.__rumb_centroid);
+      const sizes = c.map((f) => f.properties.__rumb_size);
+      return { n: c.length, min: Math.min(...sizes), max: Math.max(...sizes), colors: new Set(c.map((f) => f.properties.__rumb_color)).size };
+    });
+  await symbolize(p, "proportional");
+  await p.waitForFunction(() => !!window.rumb.map.getLayer("lyr-tracts-bubble"));
+  const field = (await p.inputValue("#measure")).replace(/^size:/, "");
+  let got = await bubbles();
+  expect(field && got.n > 850 && got.min === 3 && got.max === 18 && got.colors === 1, "bubbles " + field + " " + JSON.stringify(got));
+  await waitText("#legend .legend-sizes", "Size:", p);
+  const spec = await p.evaluate(() => window.rumb.app.style.legendSpecs(["tracts"])[0]);
+  expect(spec.sizes?.items.length === 3 && spec.sizes.items[0].radius === 18, "print sizes " + JSON.stringify(spec.sizes));
+  // Scaled by radius up to 30 pixels.
+  await p.click("#look summary");
+  await p.selectOption("#look-size-scale", "radius");
+  await setRange(p, "#look-size-max", "30");
+  await p.waitForFunction(async () => (await window.rumb.map.getSource("lyr-tracts").getData()).features.some((f) => f.properties.__rumb_size === 30));
+  // Graduated colors drop the sizes; Layer look ▸ Size by adds them back.
+  await symbolize(p, "graduated");
+  await p.waitForFunction(() => !window.rumb.map.getLayer("lyr-tracts-bubble"));
+  await p.selectOption("#look-size-field", field);
+  await p.waitForFunction(() => !!window.rumb.map.getLayer("lyr-tracts-bubble"));
+  got = await bubbles();
+  expect(got.colors >= 4 && (await p.inputValue("#renderer")) === "graduated", "graduated bubbles " + JSON.stringify(got));
+  await shot("proportional", p);
+  await p.context().close();
+});
+
+await check("rules-and-or", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await symbolize(p, "rules");
+  await p.waitForSelector("#rules-editor .rule-row");
+  await p.click('[aria-label="Add a condition for rule 1"]');
+  await p.selectOption('[aria-label="Field for rule 1 (condition 2)"]', "city");
+  await p.selectOption('[aria-label="Test for rule 1 (condition 2)"]', "=");
+  await p.fill('[aria-label="Value for rule 1 (condition 2)"]', "Jackson");
+  await p.press('[aria-label="Value for rule 1 (condition 2)"]', "Tab");
+  await p.fill('[aria-label="Point size for rule 1"]', "14");
+  await p.press('[aria-label="Point size for rule 1"]', "Tab");
+  const count = () =>
+    p.evaluate(() => {
+      const drawn = window.rumb.app.style.drawn("fire_stations_2020");
+      const named = (f) => !!f.properties.name;
+      return {
+        sized: drawn.filter((f) => f.properties.__rumb_size === 14).length,
+        and: drawn.filter((f) => named(f) && f.properties.city === "Jackson").length,
+        or: drawn.filter((f) => named(f) || f.properties.city === "Jackson").length,
+      };
+    });
+  await p.waitForFunction(() => window.rumb.app.style.drawn("fire_stations_2020").some((f) => f.properties.__rumb_size === 14));
+  let got = await count();
+  expect(got.sized > 0 && got.sized === got.and, "and " + JSON.stringify(got));
+  await waitText("#legend", "and City = Jackson", p);
+  const radius = await p.evaluate(() => JSON.stringify(window.rumb.map.getPaintProperty("lyr-fire_stations_2020-point", "circle-radius")));
+  expect(radius.includes("__rumb_size"), "sized circles " + radius);
+  // "or": either condition.
+  await p.selectOption('[aria-label="Join conditions for rule 1"]', "or");
+  await waitText("#legend", "or City = Jackson", p);
+  got = await count();
+  expect(got.sized === got.or && got.or > got.and, "or " + JSON.stringify(got));
+  // A removed condition leaves the first.
+  await p.click('[aria-label="Remove condition 2 for rule 1"]');
+  await p.waitForFunction(() => !window.rumb.state.symbolRules[0].more?.length);
+  await p.context().close();
+});
+
+await check("copy-style", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await p.click("#look summary");
+  await p.selectOption("#look-shape", "hexagon");
+  await symbolize(p, "rules");
+  await p.waitForSelector("#rules-editor .rule-row");
+  await p.selectOption('[aria-label="Field for rule 1"]', "city");
+  await p.selectOption('[aria-label="Test for rule 1"]', "=");
+  await p.fill('[aria-label="Value for rule 1"]', "Jackson");
+  await p.press('[aria-label="Value for rule 1"]', "Tab");
+  await p.waitForFunction(() => window.rumb.state.symbolRules?.[0]?.value === "Jackson");
+  await p.evaluate(() => window.rumb.runCommand("copy-style"));
+  await waitText("#toast", "Copied the style of Fire stations", p);
+  // Pasted on another point layer from its menu in the Layers panel.
+  await addLibrary(p, "pharmacies_2010");
+  await openPanel(p, "layers");
+  await p.click('[data-row="pharmacies_2010"]', { button: "right" });
+  await p.getByRole("menuitem", { name: "Paste style" }).click();
+  await waitText("#toast", "Applied the style to Pharmacies.", p);
+  const pasted = await p.evaluate(() => ({
+    shape: window.rumb.state.stack.find((e) => e.id === "pharmacies_2010").style?.shape,
+    rule: window.rumb.state.symbolRules?.[0]?.value,
+    jackson: window.rumb.app.style.drawn("pharmacies_2010").filter((f) => f.properties.__rumb_class === 0).length,
+  }));
+  expect(pasted.shape === "hexagon" && pasted.rule === "Jackson" && pasted.jackson > 0, "pasted " + JSON.stringify(pasted));
+  // Saved with the project, then put on the tracts, which have no city field.
+  await p.click("#styles-box summary");
+  await p.fill("#style-name", "Jackson hexagons");
+  await p.click("#style-save");
+  await waitText("#style-list", "Jackson hexagons", p);
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await p.waitForFunction(() => window.rumb.state.stack.some((e) => e.id === "pharmacies_2010"));
+  await openPanel(p, "layers");
+  await p.click('[data-layer="tracts"]');
+  await p.waitForFunction(() => window.rumb.state.active === "tracts");
+  await p.click("#styles-box summary");
+  await p.click('#style-list [data-style="Jackson hexagons"] .plain-btn');
+  await waitText("#toast", "leaving out the rules on city", p);
+  const tracts = await p.evaluate(() => ({ shape: window.rumb.state.stack.find((e) => e.id === "tracts").style?.shape, rules: window.rumb.state.symbolRules }));
+  expect(tracts.shape === "hexagon" && tracts.rules === null, "on tracts " + JSON.stringify(tracts));
   await p.context().close();
 });
 

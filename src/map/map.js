@@ -483,7 +483,8 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
       const l = layers.get(id);
       if (!l) return;
       if (l.raster) return; // pictures from a server: no features
-      l.byId = new Map(features.map((f) => [String(f.properties.__rumb_id), f]));
+      // A sized polygon's centre point shares its id; the area is the feature.
+      l.byId = new Map(features.filter((f) => !f.properties.__rumb_centroid).map((f) => [String(f.properties.__rumb_id), f]));
       if (!l.tiled) return map.getSource(sourceId(id)).setData(collection(features));
       map.removeFeatureState({ source: sourceId(id), sourceLayer: l.tiled.sourceLayer });
       for (const f of features) {

@@ -10,6 +10,7 @@
 import { normalizeFilter } from "../geo/filter.js";
 import { normalizeLabelStyle } from "../map/labels.js";
 import { normalizeRules } from "../map/rules.js";
+import { LOOK_KEYS, normalizeLook } from "../map/look.js";
 import { MAX_CLASSES, METHODS as CLASS_METHODS } from "../map/classify.js";
 import { normalizeSymbology, SYMBOLOGY_KEYS } from "../map/symbology.js";
 import { normalizeFieldConfig } from "./fields.js";
@@ -23,10 +24,6 @@ export const SHARE_LIMIT = 8000;
 const VIEW_KEYS = [
   "measure", "category", "symbolRules", "palette", "classification", "count", "breaks", ...SYMBOLOGY_KEYS,
   "method", "inference", "yField", "scan", "model", "pointWeight", "rule", "k", "band", "power", "symmetric", "land", "study", "permutations", "seed", "fdr",
-];
-const LOOK_KEYS = [
-  "color", "opacity", "size", "shape", "outline", "outlineColor", "hatch",
-  "render", "hexMiles", "extrude", "height", "heatRadius", "minZoom", "maxZoom",
 ];
 
 const toBase64Url = (bytes) => {
@@ -237,24 +234,7 @@ export function readShare(data, { known, palettes, region }) {
       continue;
     }
     const st = e.st || {};
-    const style = JSON.parse(
-      JSON.stringify({
-        color: color(st.color),
-        opacity: num(st.opacity, 0.05, 1),
-        size: num(st.size, 1, 15),
-        shape: ["circle", "square", "triangle", "diamond"].includes(st.shape) ? st.shape : undefined,
-        outline: num(st.outline, 0, 5),
-        outlineColor: color(st.outlineColor),
-        hatch: st.hatch === true ? true : undefined,
-        render: ["hexbin", "heatmap", "arcs"].includes(st.render) ? st.render : undefined,
-        hexMiles: num(st.hexMiles, 0.5, 50),
-        extrude: st.extrude === true ? true : undefined,
-        height: num(st.height, 1, 10),
-        heatRadius: num(st.heatRadius, 5, 100),
-        minZoom: num(st.minZoom, 0, 22),
-        maxZoom: num(st.maxZoom, 0, 22),
-      }),
-    );
+    const style = normalizeLook(st);
     stack.push({
       id,
       visible: e.h !== 1,

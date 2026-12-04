@@ -35,11 +35,16 @@ export const DEFAULT_STYLE = {
   outlineOpacity: 0.68,
   outlineWidth: null, // null: thin, growing with zoom
   outlineColor: null, // null: the theme's outline color
+  dash: "solid", // outlines and lines: "solid", "dash", "dot" or "dashdot" (DASHES)
+  cap: "round", // line ends: "round", "butt" or "square"
   lineWidth: 3,
   pointRadius: 5,
   pointOpacity: 1,
   pointStrokeWidth: 1,
+  pointStrokeColor: null, // null: the theme's point outline color
   shape: "circle",
+  rotation: 0, // degrees clockwise, for shapes other than circles
+  sized: false, // true: each feature's properties.__rumb_size sets its radius (map/proportional.js)
   label: null, // a field name to label features with
   labelStyle: null, // how labels look (map/labels.js)
   hatch: false, // true: hatch polygons whose estimate is unreliable (properties.__rumb_unreliable)
@@ -49,7 +54,22 @@ export const DEFAULT_STYLE = {
   render: "points", // a point layer drawn by deck.gl instead ("hexbin", "heatmap"), or a line layer as "arcs" (map/point-looks.js), has no MapLibre layers
 };
 
-/** The MapLibre look for a stack entry's choices ({ opacity, size, shape, outline, outlineColor }, label). */
+/** Dash patterns, in multiples of the line width. Dots are short dashes with round caps. */
+export const DASHES = {
+  solid: null,
+  dash: [4, 3],
+  dot: [0.1, 2.5],
+  dashdot: [4, 2.5, 0.1, 2.5],
+};
+export const DASH_NAMES = { solid: "Solid", dash: "Dashed", dot: "Dotted", dashdot: "Dash-dot" };
+export const CAPS = ["round", "butt", "square"];
+export const CAP_NAMES = { round: "Round", butt: "Flat", square: "Square" };
+
+/**
+ * The MapLibre look for a stack entry's choices, label and labelStyle. Choices:
+ * opacity, size, shape, rotation, outline (width; a point's outline too),
+ * outlineColor, outlineOpacity, dash, cap.
+ */
 export function entryStyle(entry, kind) {
   const look = entry?.style || {},
     out = { label: entry?.label || null };
@@ -63,8 +83,21 @@ export function entryStyle(entry, kind) {
     if (kind === "line") out.lineWidth = look.size;
   }
   if (look.shape) out.shape = look.shape;
-  if (look.outline != null) out.outlineWidth = look.outline;
-  if (look.outlineColor) out.outlineColor = look.outlineColor;
+  if (Number.isFinite(look.rotation) && look.rotation % 360) out.rotation = look.rotation % 360;
+  // A point's outline is its stroke; a mixed layer's outline choices apply to both.
+  if (look.outline != null) {
+    if (kind !== "point") out.outlineWidth = look.outline;
+    if (kind === "point" || kind === "mixed") out.pointStrokeWidth = look.outline;
+  }
+  if (look.outlineColor) {
+    if (kind !== "point") out.outlineColor = look.outlineColor;
+    if (kind === "point" || kind === "mixed") out.pointStrokeColor = look.outlineColor;
+  }
+  if (Number.isFinite(look.outlineOpacity)) out.outlineOpacity = look.outlineOpacity;
+  if (Object.hasOwn(DASHES, look.dash) && look.dash !== "solid") out.dash = look.dash;
+  if (CAPS.includes(look.cap) && look.cap !== "round") out.cap = look.cap;
+  // Sizes by a field: points, and circles at the centre of each area.
+  if (look.sizeField && (kind === "point" || kind === "polygon" || kind === "mixed")) out.sized = true;
   if (Number.isFinite(look.minZoom)) out.minZoom = look.minZoom;
   if (Number.isFinite(look.maxZoom)) out.maxZoom = look.maxZoom;
   if (look.hatch && (kind === "polygon" || kind === "mixed")) out.hatch = true;
@@ -101,6 +134,19 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
   const mixed = kind === "mixed";
   const out = [];
   const layerOf = tiled ? { "source-layer": tiled.sourceLayer } : {};
+  // Outlines: the reader's opacity, else faint while they grow with zoom and firmer once given a width.
+  const outlineOpacity = style.outlineOpacity ?? (st.outlineWidth == null ? st.outlineOpacity : 0.9);
+  const dashed = DASHES[st.dash] ? { "line-dasharray": DASHES[st.dash] } : {};
+  // Dots need round caps; plain outlines keep MapLibre's default (butt).
+  const outlineLayout = st.dash === "dot" || st.dash === "dashdot" ? { layout: { "line-cap": "round" } } : {};
+  const pointStroke = st.pointStrokeColor || colors.pointStroke;
+  // Sized symbols: each feature's own radius; the largest draw first, so small ones stay on top.
+  const sizeOf = ["coalesce", ["get", "__rumb_size"], st.pointRadius];
+  const radius = st.sized ? sizeOf : st.pointRadius;
+  const sortKey = st.sized ? ["-", 0, ["coalesce", ["get", "__rumb_size"], 0]] : null;
+  // A sized polygon layer adds a point at each area's centre (properties.__rumb_centroid).
+  const centroid = ["==", ["get", "__rumb_centroid"], true];
+  const bubbles = st.sized && kind === "polygon" && !tiled;
   // The zoom range applies to every MapLibre layer of the rumb layer (labels keep their own floor).
   const range = (spec) => {
     const min = Math.max(spec.minzoom ?? 0, st.minZoom ?? 0),
@@ -121,10 +167,12 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
     add("fill", "area", true, { type: "fill", paint: { "fill-color": color, "fill-opacity": fade(st.fillOpacity) } });
     add("outline", "area", false, {
       type: "line",
+      ...outlineLayout,
       paint: {
         "line-color": st.outlineColor || colors.outline,
-        "line-opacity": fade(st.outlineWidth == null ? st.outlineOpacity : 0.9, 0.3),
+        "line-opacity": fade(outlineOpacity, 0.3),
         "line-width": st.outlineWidth == null ? zoomed([5, 0.2, 8, 0.6, 11, 1.2]) : st.outlineWidth,
+        ...dashed,
       },
     });
     // Filters cannot read feature-state, so the hatch shows where the state says.
@@ -148,15 +196,18 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
     add("fill", "area", true, {
       type: "fill",
       ...(mixed && { filter: is("Polygon") }),
-      paint: { "fill-color": color, "fill-opacity": fade(st.fillOpacity) },
+      // Under sized circles the areas fade, so the circles read.
+      paint: { "fill-color": color, "fill-opacity": fade(bubbles ? st.fillOpacity * 0.3 : st.fillOpacity) },
     });
     add("outline", "area", false, {
       type: "line",
       ...(mixed && { filter: is("Polygon") }),
+      ...outlineLayout,
       paint: {
         "line-color": st.outlineColor || colors.outline,
-        "line-opacity": fade(st.outlineWidth == null ? st.outlineOpacity : 0.9, 0.3),
+        "line-opacity": fade(outlineOpacity, 0.3),
         "line-width": st.outlineWidth == null ? zoomed([4, 0.35, 7, 0.75, 11, 1.4]) : st.outlineWidth,
+        ...dashed,
       },
     });
   }
@@ -166,14 +217,28 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
       filter: ["all", is("Polygon"), ["==", ["get", "__rumb_unreliable"], true]],
       paint: { "fill-pattern": "rumb-hatch", "fill-opacity": fade(0.9) },
     });
+  if (bubbles)
+    add("bubble", "point", false, {
+      type: "circle",
+      filter: centroid,
+      layout: { "circle-sort-key": sortKey },
+      paint: {
+        "circle-radius": sizeOf,
+        "circle-color": color,
+        "circle-opacity": fade(st.pointOpacity * 0.9),
+        "circle-stroke-color": pointStroke,
+        "circle-stroke-width": st.pointStrokeWidth,
+        "circle-stroke-opacity": fade(st.pointOpacity),
+      },
+    });
   // Lines drawn as arcs (flows) are deck.gl's too.
   if (kind === "line" && st.render === "arcs") return out;
   if (kind === "line" || mixed)
     add("line", "area", true, {
       type: "line",
       ...(mixed && { filter: is("LineString") }),
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": color, "line-width": st.lineWidth, "line-opacity": fade(st.pointOpacity) },
+      layout: { "line-join": "round", "line-cap": st.dash === "dot" || st.dash === "dashdot" ? "round" : st.cap },
+      paint: { "line-color": color, "line-width": st.lineWidth, "line-opacity": fade(st.pointOpacity), ...dashed },
     });
   // Hexagons and heatmaps are drawn by deck.gl (map/point-looks.js); the points themselves are not.
   if (kind === "point" && st.render !== "points") return out;
@@ -183,11 +248,12 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
       add("point", "point", true, {
         type: "circle",
         ...filter,
+        ...(sortKey && { layout: { "circle-sort-key": sortKey } }),
         paint: {
-          "circle-radius": st.pointRadius,
+          "circle-radius": radius,
           "circle-color": color,
           "circle-opacity": fade(st.pointOpacity),
-          "circle-stroke-color": colors.pointStroke,
+          "circle-stroke-color": pointStroke,
           "circle-stroke-width": st.pointStrokeWidth,
           "circle-stroke-opacity": fade(st.pointOpacity),
         },
@@ -200,20 +266,26 @@ export function layerSpecs(id, kind, colors, style = {}, tiled = null) {
         ...filter,
         layout: {
           "icon-image": "rumb-shape-" + st.shape,
-          "icon-size": st.pointRadius / SHAPE_HALF,
+          "icon-size": st.sized ? ["/", sizeOf, SHAPE_HALF] : st.pointRadius / SHAPE_HALF,
+          ...(sortKey && { "symbol-sort-key": sortKey }),
           "icon-allow-overlap": true,
           "icon-ignore-placement": true,
+          ...(st.rotation && { "icon-rotate": st.rotation }),
         },
         paint: {
           "icon-color": color,
           "icon-opacity": fade(st.pointOpacity),
-          "icon-halo-color": colors.pointStroke,
+          "icon-halo-color": pointStroke,
           "icon-halo-width": st.pointStrokeWidth,
         },
       });
   }
-  if (st.label || st.labelStyle?.text)
-    add("label", "label", false, { type: "symbol", ...labelSpec(st.label, st.labelStyle || {}, kind, colors, fade(1, 0.3)) });
+  if (st.label || st.labelStyle?.text) {
+    const label = labelSpec(st.label, st.labelStyle || {}, kind, colors, fade(1, 0.3));
+    // Areas are labelled once, not again at their circles.
+    if (bubbles) label.filter = label.filter ? ["all", label.filter, ["!", centroid]] : ["!", centroid];
+    add("label", "label", false, { type: "symbol", ...label });
+  }
   return out;
 }
 

@@ -137,6 +137,7 @@
                 <option value="single">Single symbol</option>
                 <option value="categorized">Categorized</option>
                 <option value="graduated">Graduated</option>
+                <option value="proportional">Proportional symbols</option>
                 <option value="rules">Rule-based</option>
               </select>
             </div>
@@ -232,14 +233,31 @@
               <label for="look-size" data-look="dots line">Size</label
               ><input type="range" id="look-size" min="1" max="15" step="1" data-look="dots line" />
               <label for="look-shape" data-look="dots">Shape</label
-              ><select id="look-shape" data-look="dots">
-                <option value="circle">Circle</option>
-                <option value="square">Square</option>
-                <option value="triangle">Triangle</option>
-                <option value="diamond">Diamond</option>
-              </select>
+              ><select id="look-shape" data-look="dots"></select>
+              <label for="look-rotation" data-look="rotate">Rotation</label
+              ><input type="range" id="look-rotation" min="0" max="355" step="5" data-look="rotate" />
+              <label for="look-size-field" data-look="sizeby">Size by</label
+              ><select id="look-size-field" data-look="sizeby"></select>
+              <label for="look-size-min" data-look="sized">Smallest</label
+              ><input type="range" id="look-size-min" min="1" max="40" step="1" data-look="sized" />
+              <label for="look-size-max" data-look="sized">Largest</label
+              ><input type="range" id="look-size-max" min="1" max="40" step="1" data-look="sized" />
+              <label for="look-size-scale" data-look="sized">Scale</label
+              ><select id="look-size-scale" data-look="sized"></select>
             </div>
             <button class="plain-btn" id="look-reset">Reset look</button>
+          </details>
+          <details class="look" id="styles-box">
+            <summary>Styles</summary>
+            <div class="style-actions">
+              <button class="small-btn" id="style-copy" type="button">Copy style</button>
+              <button class="small-btn" id="style-paste" type="button">Paste style</button>
+            </div>
+            <div class="style-save">
+              <input type="text" id="style-name" maxlength="60" autocomplete="off" placeholder="Name" aria-label="Name for the saved style" />
+              <button class="small-btn" id="style-save" type="button">Save style</button>
+            </div>
+            <ul class="style-list" id="style-list"></ul>
           </details>
         </div>
         <div class="prop-tab" data-prop-tab="labels" role="tabpanel" aria-labelledby="ptab-labels" hidden>
@@ -250,10 +268,16 @@
           <div class="look-grid">
             <label for="look-opacity">Opacity</label
             ><input type="range" id="look-opacity" min="0.1" max="1" step="0.05" />
-            <label for="look-outline" data-look="polygon">Outline</label
-            ><input type="range" id="look-outline" min="0" max="5" step="0.25" data-look="polygon" />
-            <label for="look-outline-color" data-look="polygon">Outline color</label
-            ><input type="color" id="look-outline-color" data-look="polygon" />
+            <label for="look-outline" data-look="polygon dots">Outline</label
+            ><input type="range" id="look-outline" min="0" max="5" step="0.25" data-look="polygon dots" />
+            <label for="look-outline-color" data-look="polygon dots">Outline color</label
+            ><input type="color" id="look-outline-color" data-look="polygon dots" />
+            <label for="look-outline-opacity" data-look="polygon">Outline opacity</label
+            ><input type="range" id="look-outline-opacity" min="0" max="1" step="0.05" data-look="polygon" />
+            <label for="look-dash" data-look="polygon lines">Line style</label
+            ><select id="look-dash" data-look="polygon lines"></select>
+            <label for="look-cap" data-look="lines">Line ends</label
+            ><select id="look-cap" data-look="lines"></select>
             <label for="look-minzoom">Show from zoom</label
             ><input type="number" id="look-minzoom" min="0" max="22" step="1" placeholder="any" />
             <label for="look-maxzoom">Hide past zoom</label
