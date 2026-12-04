@@ -141,6 +141,23 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     the page's edge, a legend or text that does not fit its box, a map that
     did not finish loading, characters the PDF's fonts lack.
   - Layouts are kept with the project, in its history and `.rumb` files.
+- **Publish a map.** Project ▸ Publish… puts a map on the web two ways.
+  - A **viewer link**: rumb with only the map, its title, legend, a list of
+    layers to show or hide, and popups. Nothing can be changed, and nothing
+    is saved in the visitor's browser. The legend and layer list can be
+    left out. The map travels in the link after `#`, as a share link's does,
+    so nothing is uploaded; layers that stay on your device (imports, edits,
+    SQL) are not in it, and the dialog says so.
+  - **Embed code**: an `<iframe>` of that link at the size you choose, with a
+    title for screen readers.
+  - A **web map package**: a zip of static files that any web server can
+    host (GitHub Pages, say), with every layer's features at full detail,
+    imported and edited ones too, its legend and popups, in paper colours.
+    It has its own small viewer (MapLibre and PMTiles, about 450 KB
+    compressed) and asks nothing of rumb's site, except the national tract
+    tiles, which it links to. Rasters go in as one picture each, up to
+    4,096 pixels a side. The dialog shows the size first and warns above
+    100 MB; README.txt in the zip says how to host it.
 - **Tract data for analysis.** Beyond ACS poverty, tracts carry 15 ACS
   2020–2024 profile covariates with their margins of error, all 40 CDC
   PLACES 2025 health estimates with 95% intervals, and 2020 Census centers of
@@ -466,6 +483,13 @@ The spatial query returned one result per tract and counted 39,670 points inside
   them. A raster from a URL needs a server that lets browsers read it
   (CORS); rumb has no proxy. Raster files over 500 MB still work but make
   autosave and project files as large.
+- A web map package holds the map as it is drawn: hexagons, heatmaps and
+  arcs (drawn by deck.gl) are left out, and the dialog says so. A raster is
+  one picture, so zooming past its detail blurs it, and a package has no
+  Identify of pixel values. Web layers and the national tract tiles stay
+  where they are, so the package needs those sites to answer, and a site
+  that blocks other pages (CORS) shows nothing. A package must be opened
+  through a web server, not as a file.
 - A print layout has one map frame and one locator map, on one page (no
   atlas of a page per feature, grids or tables yet). PDF text uses the
   standard PDF fonts, which have Western European letters only: other
@@ -557,7 +581,7 @@ the data and checks results against R. Pushes to `main` publish to GitHub Pages.
 
 | Component | Licence | Used for |
 | --- | --- | --- |
-| [MapLibre GL JS](https://maplibre.org/) | BSD-3-Clause | The map |
+| [MapLibre GL JS](https://maplibre.org/) | BSD-3-Clause | The map, and the viewer of a web map package |
 | [DuckDB-Wasm](https://github.com/duckdb/duckdb-wasm) and its parquet, json, spatial and excel extensions | MIT | Spatial SQL in the browser; Excel imports |
 | [Apache Arrow](https://arrow.apache.org/) and FlatBuffers | Apache-2.0 | DuckDB result tables |
 | [GeoDaLib](https://github.com/geodaai/geodalib) (`@geoda/lisa`) | MIT | Local Moran statistics |

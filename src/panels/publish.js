@@ -153,7 +153,7 @@ export function createPublish(app) {
           id: "publish-size",
           text: (mb < 0.1 ? "Under 0.1" : number(mb, 1)) + " MB in " + plural(pkg.entries.length, "file") + ", before zipping. Layers: " + (pkg.layers.join(", ") || "none") + ".",
         }),
-        pkg.large && h("p", { class: "warn", id: "publish-large", text: "This is a large package. Some hosts limit files or sites to 100 MB (GitHub, for one); the layers with the most features take the most room." }),
+        pkg.large && h("p", { class: "warn", id: "publish-large", text: "This is a large package. GitHub refuses files over 100 MB, and some hosts limit a site's size; the layers with the most features take the most room." }),
         pkg.left.length > 0 && h("p", { class: "subtle", id: "publish-left", text: "Left out: " + pkg.left.join(", ") + "." }),
         pkg.links.length > 0 && h("p", { class: "subtle", text: "Loaded from other sites when the map opens: " + pkg.links.join(", ") + "." }),
         h(

@@ -21,8 +21,11 @@ import {
   BlobReader,
   BlobWriter,
   TextReader,
+  Uint8ArrayWriter,
+  ZipReader,
   ZipWriter,
 } from "@zip.js/zip.js/lib/zip-core-native.js";
+import http from "node:http";
 
 const which = process.env.BROWSER || "chromium";
 const shots = process.env.SHOTS;
@@ -3861,6 +3864,183 @@ await check("layout-png", async () => {
   expect(look.frame.white < 0.5, "the frame looks empty");
   expect(look.title.dark > 0.01, "no ink in the title");
   await p.context().close();
+});
+
+// ---- publishing: viewer links, embed code, web map packages ---------------------
+/** Another page in a check's context, its requests kept (and any to other sites counted). */
+async function trackedPage(ctx) {
+  const v = await ctx.newPage();
+  v.setDefaultTimeout(35000);
+  watchErrors(v);
+  v.requests = [];
+  v.on("request", (r) => {
+    v.requests.push(r.url());
+    const u = new URL(r.url());
+    if (/^https?:$/.test(u.protocol) && u.origin !== origin && u.origin !== packageOrigin) external.add(u.origin);
+  });
+  pages.push(v);
+  return v;
+}
+/** Project ▸ Publish's viewer link, with the legend and layer list as asked. */
+async function publishLink(p, { legend = true, layers = true } = {}) {
+  await p.evaluate(() => window.rumb.runCommand("publish"));
+  await p.locator("#publish-link").waitFor();
+  if (!legend) await p.uncheck("#publish-legend");
+  if (!layers) await p.uncheck("#publish-layers");
+  return p.inputValue("#publish-link");
+}
+let packageServer = null,
+  packageOrigin = "";
+
+await check("viewer-link", async () => {
+  const p = await openPage();
+  const link = await publishLink(p);
+  expect(/\?viewer=1#state=/.test(link), "viewer link " + link.slice(0, 80));
+  const bare = await publishLink(p, { legend: false });
+  expect(/viewer=1&legend=0#state=/.test(bare), "no-legend link " + bare.slice(0, 80));
+  const v = await trackedPage(p.context());
+  await v.goto(link);
+  await ready(v);
+  await v.locator("#viewer-box [data-viewer-layer]").first().waitFor();
+  // The map, its title and legend; nothing of the workstation, and no database.
+  const look = await v.evaluate(() => ({
+    chrome: [".appbar", ".toolbar", ".statusbar", ".pane-head"].map((s) => [...document.querySelectorAll(s)].some((el) => el.offsetParent)),
+    legend: !!document.getElementById("legend").offsetParent,
+    title: document.getElementById("map-title").textContent,
+    boxes: [...document.querySelectorAll("[data-viewer-layer]")].map((i) => i.dataset.viewerLayer),
+    stack: window.rumb.state.stack.map((e) => e.id).reverse(),
+    autosave: window.rumb.app.autosave ?? null,
+  }));
+  expect(!look.chrome.some(Boolean), "workstation chrome shows: " + look.chrome);
+  expect(look.legend && look.title === "Mississippi", "legend or title " + JSON.stringify(look));
+  expect(look.boxes.join() === look.stack.join(), "layer list " + look.boxes + " vs " + look.stack);
+  expect(look.autosave === null, "autosave ran in a viewer");
+  // A click opens the feature's popup, with nothing to change.
+  const box = await v.locator("#map").boundingBox();
+  await v.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.5);
+  await waitText(".map-popup", "Mississippi tracts", v);
+  expect((await v.locator(".map-popup button").count()) === 0, "the popup offers to focus a layer");
+  // The list hides a layer; keys outside moving the map do nothing.
+  await v.click("[data-viewer-layer]");
+  await v.waitForFunction(() => window.rumb.state.stack[0].visible === false);
+  await v.keyboard.press("t");
+  expect(!(await v.locator("#dialog[open]").count()), "a key opened a dialog");
+  expect(!v.requests.some((u) => /duckdb/i.test(u)), "the viewer loaded DuckDB");
+  // Reloading keeps the map in the address.
+  await v.reload();
+  await ready(v);
+  expect(v.url().includes("#state="), "the viewer lost its map on reload");
+  // Without a legend or a layer list.
+  await v.goto(bare.replace("legend=0", "legend=0&layers=0"));
+  await ready(v);
+  await v.locator("#viewer-box").waitFor();
+  const trimmed = await v.evaluate(() => ({ legend: !!document.getElementById("legend").offsetParent, list: !!document.querySelector(".viewer-layers") }));
+  expect(!trimmed.legend && !trimmed.list, "legend=0&layers=0 " + JSON.stringify(trimmed));
+  await shot("viewer-link", v);
+  await p.context().close();
+});
+
+await check("embed-snippet", async () => {
+  const p = await openPage();
+  await publishLink(p, { layers: false });
+  await p.fill("#publish-width", "640");
+  await p.fill("#publish-height", "420");
+  await p.fill("#publish-title", 'Poverty & "tracts"');
+  const code = await p.inputValue("#publish-embed");
+  expect(/^<iframe src="[^"]+viewer=1&amp;layers=0#state=[^"]+" width="640" height="420" title="Poverty &amp; &quot;tracts&quot;"/.test(code), "embed code " + code.slice(0, 160));
+  // The snippet in a page of its own shows the map in a frame of that size.
+  const v = await trackedPage(p.context());
+  await v.setContent("<!doctype html><title>Host</title><h1>A page</h1>" + code);
+  let frame = null;
+  for (let i = 0; i < 100 && !frame; i++) {
+    frame = v.frames().find((f) => f.url().includes("viewer=1"));
+    if (!frame) await v.waitForTimeout(100);
+  }
+  expect(frame, "no viewer frame");
+  await ready(frame);
+  const size = await v.evaluate(() => [document.querySelector("iframe").offsetWidth, document.querySelector("iframe").offsetHeight, document.querySelector("iframe").title]);
+  expect(size[0] === 640 && size[1] === 420 && size[2] === 'Poverty & "tracts"', "frame " + size);
+  await frame.locator("#viewer-box").waitFor();
+  expect(!(await frame.locator(".viewer-layers").count()), "the layer list shows");
+  await shot("embed-snippet", v);
+  await p.context().close();
+});
+
+await check("package-serves", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", rasterFixture("dem-jackson.tif"));
+  await waitText("#toast", "Added 1 raster", p);
+  const [dem] = await rasterLayers(p);
+  // The package is named after the map's title (the raster's name, now it is the current layer).
+  const title = (await p.textContent("#map-title")).trim();
+  await p.evaluate(() => window.rumb.runCommand("publish"));
+  await p.click("#publish-make");
+  await waitText("#publish-size", "MB in", p);
+  const summary = await p.locator("#publish-package").innerText();
+  expect(/Layers: dem-jackson, Mississippi tracts\./.test(summary), "summary " + summary);
+  const zip = await download("#publish-save", p);
+  const folder = title.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+  expect(lastDownloadName === folder + ".zip", "file name " + lastDownloadName + " for " + title);
+  // Unzipped: one folder with the viewer, map.json, the data and the DEM's picture.
+  const reader = new ZipReader(new BlobReader(new Blob([zip])), { useWebWorkers: false });
+  const files = new Map();
+  for (const e of await reader.getEntries()) if (!e.directory) files.set(e.filename, await e.getData(new Uint8ArrayWriter(), { useWebWorkers: false }));
+  await reader.close();
+  const names = [...files.keys()].sort();
+  for (const name of ["index.html", "viewer.js", "viewer.css", "map.json", "README.txt", "THIRD-PARTY.txt", "data/layer-tracts.geojson", "images/" + dem.id + ".png"])
+    expect(names.includes(folder + "/" + name), "missing " + name + " in " + names.join(", "));
+  const doc = JSON.parse(new TextDecoder().decode(files.get(folder + "/map.json")));
+  expect(doc.format === "rumb-map" && doc.layers.map((l) => l.name).join() === "dem-jackson,Mississippi tracts", "map.json layers " + doc.layers.map((l) => l.name));
+  expect(doc.style.sources["lyr-" + dem.id].type === "image" && files.get(folder + "/images/" + dem.id + ".png").length > 2000, "the DEM's picture");
+  const tracts = JSON.parse(new TextDecoder().decode(files.get(folder + "/data/layer-tracts.geojson")));
+  expect(tracts.features.length === 878, "tract features " + tracts.features.length);
+  // Served from another port, as any static host would.
+  const types = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", geojson: "application/geo+json", png: "image/png", txt: "text/plain" };
+  packageServer = http.createServer((req, res) => {
+    const name = folder + (new URL(req.url, "http://x").pathname.replace(/\/$/, "/index.html"));
+    const body = files.get(name);
+    res.writeHead(body ? 200 : 404, { "content-type": types[name.split(".").pop()] || "application/octet-stream" });
+    res.end(body || "");
+  });
+  await new Promise((r) => packageServer.listen(port + 1001, "127.0.0.1", r));
+  packageOrigin = `http://127.0.0.1:${port + 1001}`;
+  const v = await trackedPage(await browser.newContext({ viewport: { width: 1200, height: 800 } }));
+  await v.goto(packageOrigin + "/");
+  await v.waitForFunction(() => window.__viewer && window.__viewer.map.loaded() && !window.__viewer.map.isMoving());
+  // Settled: a repaint, then its idle (an idle map would never send another).
+  await v.evaluate(() => new Promise((r) => (window.__viewer.map.once("idle", r), window.__viewer.map.triggerRepaint())));
+  // Title, legend and layer list as in rumb.
+  const look = await v.evaluate(() => ({
+    title: document.querySelector("#viewer-title h1").textContent,
+    legend: [...document.querySelectorAll("#viewer-legend section")].map((s) => s.dataset.legend),
+    items: document.querySelectorAll("#viewer-legend li").length,
+    boxes: [...document.querySelectorAll("#viewer-layers [data-layer]")].map((i) => i.dataset.layer),
+  }));
+  expect(look.title === title && look.boxes.join() === dem.id + ",tracts", "viewer " + JSON.stringify(look));
+  expect(look.legend.includes("tracts") && look.items >= 5, "legend " + JSON.stringify(look));
+  // A tract's popup, with its formatted fields (the tract under the middle of the map).
+  const under = await v.evaluate(() => {
+    const m = window.__viewer.map,
+      c = m.getCanvas();
+    const ids = window.__viewer.doc.layers.find((l) => l.id === "tracts").mapLayers;
+    const f = m.queryRenderedFeatures([c.clientWidth / 2, c.clientHeight / 2], { layers: ids })[0];
+    return f && { county: f.properties.county, rect: c.getBoundingClientRect().toJSON() };
+  });
+  expect(under?.county, "no tract in the middle of the map");
+  await v.mouse.click(under.rect.x + under.rect.width / 2, under.rect.y + under.rect.height / 2);
+  await waitText(".maplibregl-popup", under.county, v);
+  await waitText(".maplibregl-popup", "Population below poverty", v);
+  // The DEM's box hides its picture.
+  await v.click(`[data-layer="${dem.id}"]`);
+  const shown = await v.evaluate((id) => window.__viewer.doc.layers.find((l) => l.id === id).mapLayers.map((l) => window.__viewer.map.getLayoutProperty(l, "visibility")), dem.id);
+  expect(shown.length && shown.every((x) => x === "none"), "the DEM still shows: " + shown);
+  // Everything came from the package's own folder.
+  const outside = [...new Set(v.requests.filter((u) => /^https?:/.test(u) && !u.startsWith(packageOrigin + "/")).map((u) => new URL(u).origin))];
+  expect(!outside.length, "the package asked other sites: " + outside.join(", "));
+  await shot("package-serves", v);
+  await v.context().close();
+  await p.context().close();
+  packageServer.close();
 });
 
 await check("offline", async () => {

@@ -141,6 +141,7 @@ the legend, popups and PNG export agree with what deck draws.
 | Measuring, my location, go to | Main thread | `src/panels/tools.js`, `src/map/sketch.js` |
 | Share links | Main thread | `src/core/share.js`, `src/panels/share.js` (loaded when used) |
 | Layer exports, quick report | Main thread; GeoParquet in the DuckDB worker | `src/data/export.js`, `src/panels/exports.js`, `src/report/report.js` (loaded when used) |
+| Viewer links, embed code and web map packages | Main thread (the package viewer is a page of its own) | `src/core/viewer.js`, `src/panels/viewer.js`, `src/panels/publish.js`, `src/publish/package.js`, `src/publish/build.js` (loaded when used), `src/viewer/` (built into `vendor/viewer-<hash>/`) |
 | Print layouts: the editor, map frames off screen, PNG and PDF | Main thread (second MapLibre maps, canvases) | `src/print/layout.js`, `src/print/compose.js`, `src/print/render.js`, `src/print/pdf.js` (pdf-lib), `src/panels/print.js` (all loaded when used) |
 | Reference data | R and Python, by hand | `scripts/prepare-*.R`, `scripts/prepare-places.py`, `scripts/layers.json` |
 
@@ -168,6 +169,8 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   ├── panels/              one module per part of the screen (layers, style, filter, tools, …)
 │   ├── report/              the quick report (loaded when used)
 │   ├── print/               print layouts: the model, drawing operations, frames off screen, PNG and PDF (loaded when used)
+│   ├── publish/             web map packages: map.json and data files from the style, raster pictures, the zip
+│   ├── viewer/              a package's own viewer (page, script, CSS), built on its own
 │   ├── web/                 web services: ArcGIS REST, WMS, WMTS, OGC API, XYZ; web layer specs
 │   ├── tools/               the processing toolbox: tool registry, vector SQL builders, running a tool
 │   ├── edit/                editable layers and the edit session (terra-draw); their DuckDB tables
@@ -448,6 +451,12 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `print/compose.js` | yes (given a text measure) | A layout as drawing operations (rectangles, lines, polygons, circles, text, frames, images) and warnings, which the PNG and PDF writers both draw: wrapped text, the legend in columns, the scale bar, the north arrow | `compose`, `fitText` |
 | `print/text.js` | yes | Text the PDF's standard fonts can encode (WinAnsi): ≥ as ">=", accents dropped where needed, else "?", and what was lost; word wrapping | `printable`, `wrapText`, `winAnsi` |
 | `print/paper.js` | yes | Paper colours for maps and the page's ink (Workstation light's map tokens; a test checks them against `tokens.css`) | `PAPER_COLORS`, `INK` |
+| `core/viewer.js` | yes | The viewer (`?viewer=1`): its options from the query, viewer links, the app's address back, embed code, the keys a viewer keeps | `viewerOptions`, `viewerUrl`, `appUrl`, `embedCode`, `VIEWER_COMMANDS` |
+| `panels/viewer.js` | no | A viewer's layer list with boxes to show or hide layers, and "Open in rumb" with the map as it is (lazy, viewers only) | `createViewer` |
+| `panels/publish.js` | no | Project ▸ Publish: the viewer link and its options, embed code, making and saving a package (lazy) | `createPublish` |
+| `publish/package.js` | yes | A package's map.json and data files from the map's style (working marks, camera and terrain out; GeoJSON over 4 KB to files; tiles by address made absolute; rasters as image sources), the tiles for a raster's picture, the README, sizes | `packageMap`, `pictureGrid`, `packageReadme`, `packageBytes` |
+| `publish/build.js` | no | Gathers a package in the browser: the paper style, legends, popups, tiled layers' feature-state colours, raster pictures from their own tiles, the viewer's files; zips it with zip.js (lazy) | `makePackage`, `zipPackage` |
+| `viewer/viewer.js` | no | A package's viewer: reads map.json, draws it with MapLibre (PMTiles for linked tiles), title, legend, layer list, popups through `catalog/popup.js` | — |
 | `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), the locator map's bounds, the page's credits and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `drawOps`, `renderPNG`, `canvasLimit` |
 | `print/pdf.js` | no | The PDF writer: pdf-lib, standard fonts, shapes as vectors, frames as PNG or JPEG pictures (lazy) | `renderPDF`, `savePDF` |
 | `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
@@ -676,7 +685,7 @@ The build fills in `public/sw.js` and writes `dist/offline.json`.
 | `rumb-shell-<version>` | Page, scripts, CSS, fonts, icons | At install; version is a hash of the shell |
 | `rumb-data-<id>-<hash>` | One region's `data/<id>/` files; the hash covers only that region, so rebuilding one state leaves the others cached | The default region's catalog, display geography and backdrop at install; the rest on first use |
 | `rumb-data-shared-<hash>` | `data/index.json` and `data/shared/` (the world outline every region uses) | The index at install |
-| `rumb-vendor-v1` | `vendor/duckdb-<v>/`, `vendor/geoda-lisa-<v>/`, `vendor/deck-<hash>/` (deck.gl, named by its code's hash) | On first use |
+| `rumb-vendor-v1` | `vendor/duckdb-<v>/`, `vendor/geoda-lisa-<v>/`, `vendor/deck-<hash>/` (deck.gl, named by its code's hash), `vendor/viewer-<hash>/` (the package viewer, fetched when a package is made) | On first use |
 | `rumb-pending` | A project opened in another region, while the app reopens there | By the restore, then emptied |
 
 `offline.json` lists `vendor`, `shared` and `regions: { <id>: [...] }` files,
@@ -754,7 +763,7 @@ least two weeks old.
 
 | Package | Version | Licence | Why |
 | --- | --- | --- | --- |
-| maplibre-gl | 6.17.0 | BSD-3-Clause | WebGL2 map, globe and terrain ready for later; its tile worker is built into `app.js` (`scripts/build.mjs`) |
+| maplibre-gl | 6.17.0 | BSD-3-Clause | WebGL2 map, globe and terrain ready for later; its tile worker is built into `app.js` (`scripts/build.mjs`). With pmtiles and fflate it is also built on its own into `vendor/viewer-<hash>/viewer.js` (about 1.6 MB, 450 KB gzipped), the viewer each web map package carries, with its page, CSS and a THIRD-PARTY.txt of the three licences |
 | @duckdb/duckdb-wasm | 1.32.0 | MIT | SQL, spatial joins and Parquet in the browser |
 | @geoda/lisa | 0.0.25 | MIT | GeoDaLib observed Local Moran on binary weights (everything else is rumb's own code) |
 | jsts | 2.12.1 | EDL-1.0 / EPL-1.0 | DE-9IM contiguity for imported polygons |
@@ -991,6 +1000,17 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       title, the standard fonts with nothing embedded, the map frame as a
       picture at 150 dpi); `layout-png` (Letter at 150 dpi: paper at the
       corner, the map in the frame, ink in the title);
+    - **publishing:** `viewer-link` (Publish's link with and without the
+      legend; the viewer hides the workstation, lists the stack, opens a
+      popup with no "Focus" button, hides a layer, ignores other keys,
+      loads no DuckDB, keeps its map on reload; `legend=0&layers=0`);
+      `embed-snippet` (the embed code's size, escaped title and options, in
+      a page of its own, the frame's size and its viewer);
+      `package-serves` (a package with the tracts and a DEM: the zip's
+      files, map.json's layers, the DEM as a picture, all 878 tracts; served
+      from another port as a static host would, its title, legend, layer
+      list and a tract's popup, the DEM's box hiding it, and no request
+      outside the package's folder);
     - **shell:** Compare; themes; the palette; keys; the status bar; 320px
       layouts; offline reload;
     - **web services:** against `tests/e2e/services.mjs`, a local server on
