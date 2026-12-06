@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { validateCatalog, validateLibrary, validateTables, referenceLayer } from "../src/catalog/catalog.js";
+import { validateGeoCatalog } from "../src/catalog/geo-catalog.js";
 
 const MAX_FILE = 100 * 1024 * 1024; // GitHub's limit for one file
 const WARN_FILE = 25 * 1024 * 1024;
@@ -32,7 +33,7 @@ export function checkRegion(dir) {
   if (!catalog) return { problems, notes };
   const ref = referenceLayer(catalog);
   const region = catalog.region;
-  for (const name of [...Object.values(ref.files), ref.tables, catalog.library, region.outline,
+  for (const name of [...Object.values(ref.files), ref.tables, catalog.library, catalog.geoCatalog, region.outline,
     region.backdrop?.context, region.backdrop?.world, region.backdrop?.roads, ref.compare?.reference].filter(Boolean))
     if (!name.startsWith("../shared/")) exists(name); // data/shared/ is checked with the index
 
@@ -104,6 +105,53 @@ export function checkRegion(dir) {
         const nb = read(layer.neighbors);
         const lids = new Set(geo.features.map((f) => String(f.id)));
         if (!sameSet(new Set(Object.keys(nb.queen)), lids)) fail(layer.id + " neighbors do not list every feature");
+      }
+    }
+  }
+  // The geo-catalog: separated boundary files and Hive-partitioned indicator Parquet tables.
+  if (catalog.geoCatalog && fs.existsSync(file(catalog.geoCatalog))) {
+    let gc;
+    guard(catalog.geoCatalog, () => (gc = validateGeoCatalog(read(catalog.geoCatalog))));
+    if (gc) {
+      if (gc.region.id !== region.id) fail("geo/catalog.json region id differs from catalog.json");
+      for (const level of gc.levels) {
+        if (exists(level.files.display)) {
+          const geo = read(level.files.display);
+          if (geo.features.length !== level.count)
+            fail(`geo/${level.id} has ${geo.features.length} features, not ${level.count}`);
+          const allowedProps = new Set([level.idField, level.labelField, level.groupField].filter(Boolean));
+          const lids = [];
+          for (const f of geo.features) {
+            const fid = String(f.id ?? f.properties?.[level.idField]);
+            lids.push(fid);
+            if (String(f.id) !== String(f.properties?.[level.idField]))
+              fail(`geo/${level.id} feature id differs from ${level.idField} for ${f.id}`);
+            for (const k of Object.keys(f.properties || {}))
+              if (!allowedProps.has(k)) fail(`geo/${level.id} boundary carries non-boundary attribute ${k}`);
+          }
+          const lidSet = new Set(lids);
+          if (lidSet.size !== lids.length) fail(`geo/${level.id} has duplicate ids`);
+          if (level.files.neighbors && exists(level.files.neighbors)) {
+            const nb = read(level.files.neighbors);
+            for (const kind of ["queen", "rook"].filter((k) => nb[k])) {
+              const graph = nb[kind];
+              if (!sameSet(new Set(Object.keys(graph)), lidSet))
+                fail(`geo/${level.id} ${kind} neighbors do not list every feature`);
+              for (const [id, list] of Object.entries(graph))
+                for (const j of list) if (!graph[j]?.includes(id)) fail(`geo/${level.id} ${kind} neighbors asymmetric at ${id}–${j}`);
+            }
+          }
+        }
+        exists(level.files.parquet);
+        if (level.centers) exists(level.centers);
+      }
+      const checkedFiles = new Set();
+      for (const v of gc.variables) {
+        for (const a of v.availability) {
+          if (checkedFiles.has(a.file)) continue;
+          checkedFiles.add(a.file);
+          exists(a.file);
+        }
       }
     }
   }

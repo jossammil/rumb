@@ -35,6 +35,8 @@ files <- c("tracts.geojson", "neighbors.json", "reference.json", "sources.json",
                                  "tracts-centers.json", "counties-centers.json")))
 layers <- list.files(file.path(committed, "layers"), "[.]json$|[.]geojson$")
 files <- c(files, file.path("layers", layers))
+geo_json <- list.files(file.path(committed, "geo"), "[.]json$|[.]geojson$")
+if (length(geo_json)) files <- c(files, file.path("geo", geo_json))
 ignored <- c("packages", "assets")
 problems <- character()
 notes <- character()
@@ -112,27 +114,38 @@ for (f in files) {
   if (!identical(unname(tools::md5sum(a)), unname(tools::md5sum(b)))) notes <- c(notes, paste(f, "differs in bytes"))
 }
 
-a <- file.path(committed, "tracts.parquet")
-b <- file.path(built, "tracts.parquet")
-if (file.exists(a) && file.exists(b)) {
+compare_parquet <- function(rel) {
+  a <- file.path(committed, rel)
+  b <- file.path(built, rel)
+  if (!file.exists(a) && !file.exists(b)) return(invisible())
+  if (!file.exists(a) || !file.exists(b)) return(report(rel, character(), "exists on one side only"))
   x <- as.data.frame(arrow::read_parquet(a))
   y <- as.data.frame(arrow::read_parquet(b))
-  if (!identical(names(x), names(y))) report("tracts.parquet", character(), "different columns")
+  if (!identical(names(x), names(y))) report(rel, character(), "different columns")
   for (col in setdiff(intersect(names(x), names(y)), "geometry")) {
-    if (!identical(x[[col]], y[[col]])) report("tracts.parquet", col, "values differ")
+    if (!identical(x[[col]], y[[col]])) report(rel, col, "values differ")
   }
-  gx <- sf::st_as_sfc(structure(lapply(x$geometry, as.raw), class = "WKB"))
-  gy <- sf::st_as_sfc(structure(lapply(y$geometry, as.raw), class = "WKB"))
-  if (length(gx) != length(gy)) report("tracts.parquet", "geometry", "different row counts")
-  else {
-    exact <- vapply(seq_along(gx), function(i) identical(x$geometry[[i]], y$geometry[[i]]), logical(1))
-    if (!all(exact)) {
-      close <- vapply(which(!exact), function(i) isTRUE(sf::st_equals_exact(gx[i], gy[i], par = tolerance, sparse = FALSE)[1, 1]), logical(1))
-      if (!all(close)) report("tracts.parquet", "geometry", sprintf("%d geometries differ", sum(!close)))
+  if ("geometry" %in% names(x) && "geometry" %in% names(y)) {
+    gx <- sf::st_as_sfc(structure(lapply(x$geometry, as.raw), class = "WKB"))
+    gy <- sf::st_as_sfc(structure(lapply(y$geometry, as.raw), class = "WKB"))
+    if (length(gx) != length(gy)) report(rel, "geometry", "different row counts")
+    else {
+      exact <- vapply(seq_along(gx), function(i) identical(x$geometry[[i]], y$geometry[[i]]), logical(1))
+      if (!all(exact)) {
+        close <- vapply(which(!exact), function(i) isTRUE(sf::st_equals_exact(gx[i], gy[i], par = tolerance, sparse = FALSE)[1, 1]), logical(1))
+        if (!all(close)) report(rel, "geometry", sprintf("%d geometries differ", sum(!close)))
+      }
     }
   }
-  if (!identical(unname(tools::md5sum(a)), unname(tools::md5sum(b)))) notes <- c(notes, "tracts.parquet differs in bytes")
+  if (!identical(unname(tools::md5sum(a)), unname(tools::md5sum(b)))) notes <<- c(notes, paste(rel, "differs in bytes"))
 }
+
+parquets <- c(
+  "tracts.parquet",
+  if (dir.exists(file.path(committed, "geo"))) file.path("geo", list.files(file.path(committed, "geo"), "[.]parquet$")),
+  if (dir.exists(file.path(committed, "data"))) file.path("data", list.files(file.path(committed, "data"), "[.]parquet$", recursive = TRUE))
+)
+for (pq in parquets) compare_parquet(pq)
 
 if (length(notes)) message(paste("note:", notes, collapse = "\n"))
 if (length(problems)) {

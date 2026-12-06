@@ -141,6 +141,8 @@ export function regionCatalog(region, dir, { template, backdrop }) {
       },
     },
     library: template.library,
+    // Separated boundaries and wide indicator tables (scripts/prepare-geo-catalog.R).
+    ...(fs.existsSync(path.join(dir, "geo", "catalog.json")) && { geoCatalog: "geo/catalog.json" }),
     // Tile layers (scripts/build-tiles.mjs) join the library when built.
     ...(fs.existsSync(path.join(dir, "tiles", "tiles.json")) && { tiles: "tiles/tiles.json" }),
     layers: [layer],
