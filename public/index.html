@@ -119,8 +119,8 @@
       <section class="panel-body side-section" id="sec-layers">
         <div id="layer-list"></div>
         <div class="layer-actions">
-          <button class="small-btn" id="add-layer"><i data-icon="layers"></i>Add layer</button>
-          <button class="small-btn" id="add-data"><i data-icon="plus"></i>Add data</button>
+          <button class="small-btn" id="add-layer"><i data-icon="layers"></i>Add data</button>
+          <button class="small-btn" id="add-data"><i data-icon="plus"></i>Import</button>
           <button class="small-btn" id="add-group" title="A group to drag layers into"><i data-icon="folder"></i>Group</button>
         </div>
         <label class="checkbox"><input type="checkbox" id="roads-above" checked />Roads above areas</label>
@@ -153,6 +153,7 @@
               <label for="measure">Value</label><select id="measure"></select>
             </div>
           </div>
+          <button class="plain-btn" id="style-add-var" type="button" hidden>+ Add variable…</button>
           <div id="rules-editor" hidden></div>
           <button class="plain-btn" id="count-points" hidden>Count points in each area</button>
           <button class="plain-btn" id="smooth-rate" hidden>Smooth a rate…</button>

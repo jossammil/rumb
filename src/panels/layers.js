@@ -3,14 +3,16 @@
 // reorder; query layers that are not on the map; and the library dialog for
 // adding catalog layers (facilities, districts, health rankings).
 import { number, plural } from "../catalog/format.js";
+import { describeGeoLayer } from "../core/geo-layers.js";
 import { dropGroup, dropLayer, groupLayers, moveGroup, treeRows, ungroup, updateEntry, updateGroup } from "../core/stack.js";
 import { openMenu } from "../ui/menu.js";
 import { rankItems } from "../ui/palette.js";
 import { $, h, icon } from "../ui/dom.js";
 
-/** "1,043 points · 2020", "82 areas · 2025", "878 census tracts". */
-export function describeLayer(l, ref) {
+/** "1,043 points · 2020", "82 areas · 2025", "Counties · 2 variables", "878 census tracts". */
+export function describeLayer(l, ref, gc = null) {
   const n = l.collection.features.length;
+  if (l.geo) return describeGeoLayer(l, gc);
   if (l.web) return l.web.raster ? l.source : number(n) + " in view · " + l.source;
   if (l.raster) return "Raster " + number(l.raster.width) + " × " + number(l.raster.height) + " · " + plural(l.raster.bands, "band");
   if (l.meta) {
@@ -112,6 +114,7 @@ export function renderLayers(app) {
       anchor,
       [
         { label: "Zoom to layer", icon: "fit", action: () => app.atlas.fit(l.collection) },
+        ...(l.geo ? [{ label: "Add or remove variables…", icon: "plus", action: () => app.openAddData({ layerId: entry.id }) }] : []),
         { label: "Properties", icon: "sliders", action: () => app.showProperties(entry.id) },
         { label: "Open attribute table", icon: "table", action: () => app.table.open(entry.id) },
         { separator: true },
@@ -229,9 +232,21 @@ export function renderLayers(app) {
           "span",
           { class: "layer-text" },
           h("strong", { text: l.name + (entry.count ? " [" + number(l.collection.features.length) + "]" : "") }),
-          h("small", { text: describeLayer(l, app.ref) }),
+          h("small", { text: describeLayer(l, app.ref, app.ws.geoCatalogNow?.()) }),
         ),
       ),
+      l.geo &&
+        h("button", {
+          class: "plain-btn geo-vars-btn",
+          type: "button",
+          "data-add-vars": entry.id,
+          title: "Add or remove variables on " + l.name,
+          text: "+ Variables",
+          onclick: (e) => {
+            e.stopPropagation();
+            app.openAddData({ layerId: entry.id });
+          },
+        }),
       more,
       h("div", { class: "row-legend", "data-legend-for": entry.id, hidden: !!entry.fold }),
     );
@@ -322,12 +337,12 @@ export function renderLayers(app) {
         h("span", { class: "layer-text" }, h("strong", { text: x.name }), h("small", { text: describeLayer(x, app.ref) })),
       ),
     ),
-    l?.sql &&
+    (l?.sql || l?.geoSql) &&
       h("button", {
         class: "plain-btn",
         text: "Inspect layer SQL",
         onclick: () => {
-          app.store.set({ sql: l.sql });
+          app.store.set({ sql: l.sql || l.geoSql });
           app.setView("sql");
         },
       }),

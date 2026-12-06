@@ -21,6 +21,7 @@ import { drawnIds, groupLayers, isShown, moveLayer, setVisible, stackEntry, with
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
 import { overlaysHidden, THEMES, toggledOverlays } from "./core/settings.js";
 import { defaults, LAYER_VIEW_KEYS, layerViewDefaults, stateFields } from "./core/state.js";
+import { addVarsToGeoSpec, geoLayerId, removeVarFromGeoSpec } from "./core/geo-layers.js";
 import { callStats } from "./stats/client.js";
 import { poolOf } from "./stats/pool.js";
 import { RATE_METHODS, rateFields } from "./stats/rates.js";
@@ -188,6 +189,18 @@ async function start() {
      * counts) under "Measure", then one group per attribute table.
      */
     fieldGroups(l) {
+      if (l?.geo && l.meta?.measures) {
+        const byGroup = new Map();
+        for (const f of l.meta.measures) {
+          const g = l.meta.fields?.[f]?.group || "Variables";
+          if (!byGroup.has(g)) byGroup.set(g, []);
+          byGroup.get(g).push(f);
+        }
+        const groups = [...byGroup.entries()].map(([label, fields]) => ({ label, fields }));
+        if (l.countFields?.length) groups.push({ label: "Point counts", fields: l.countFields });
+        if (l.derivedFields?.length) groups.push({ label: "Derived", fields: l.derivedFields });
+        return groups.filter((g) => g.fields.length);
+      }
       const own = [...(l.id === ws.ref.id ? ws.ref.measures : ws.fieldList(l)), ...(l?.countFields || [])];
       const groups = [{ label: "Measure", fields: own }];
       if (l.id === ws.ref.id)
@@ -205,6 +218,7 @@ async function start() {
     },
     /** Fields that name, group and identify a layer's features (search, inspector, study areas). */
     searchFields(l) {
+      if (l?.geo && l.meta) return { labelField: l.meta.labelField, groupField: l.meta.groupField || null, idField: l.meta.idField };
       if (l?.meta) return { labelField: l.meta.labelField, groupField: l.meta.placeField, idField: null };
       return { labelField: ws.ref.labelField, groupField: ws.ref.groupField, idField: ws.ref.idField };
     },
@@ -370,8 +384,16 @@ async function start() {
         (app.live ||= import("./web/live.js").then((m) => m.startLive(app))).then((live) => live.refresh()).catch(report);
     },
     mapped: new Set(),
-    /** Reads the library layers a stack needs (after a restore); drops any that are gone. */
+    /** Reads the library and geo layers a stack needs (after a restore); drops any that are gone. */
     async loadStack() {
+      // Hydrate any unhydrated geo boundary layers in state.layers.
+      if (store.state.layers.some((l) => l.geo && !l.collection?.features?.length)) {
+        const nextLayers = [];
+        for (const l of store.state.layers) {
+          nextLayers.push(l.geo && !l.collection?.features?.length ? await ws.hydrateGeoLayer(l) : l);
+        }
+        store.set({ layers: nextLayers });
+      }
       const missing = [];
       for (const e of store.state.stack)
         if (!app.layerById(e.id))
@@ -383,6 +405,81 @@ async function start() {
         store.set({ stack: stack.length ? stack : [stackEntry(ws.ref.id)], active });
         app.notify("Some layers in this project are not available: " + missing.join(", ") + ".");
       }
+    },
+    /** Opens the unified Add data dialog (By boundary, By variable, Reference layers, Import). */
+    async openAddData(opts = {}) {
+      const { openAddData } = await import("./panels/add-data.js");
+      return openAddData(app, opts);
+    },
+    /** Adds a new geo-catalog boundary layer (`{ kind: "geo", level, vars }`) and focuses it. */
+    async addGeoLayer({ level, vars = [], name = "" } = {}) {
+      const taken = [
+        ws.ref.id,
+        ...store.state.layers.map((l) => l.id),
+        ...store.state.stack.map((e) => e.id),
+      ];
+      const id = geoLayerId(level, taken);
+      const hydrated = await ws.hydrateGeoLayer({ id, name: name || undefined, geo: { kind: "geo", level, vars } });
+      const nextLayers = [...store.state.layers, hydrated];
+      store.set({ layers: nextLayers });
+      await ws.syncGeoViews(nextLayers);
+      focusLayer(hydrated.id);
+      const suffix = hydrated.geo.vars.length ? " (" + plural(hydrated.geo.vars.length, "variable") + ")" : "";
+      app.notify("Added " + hydrated.name + suffix + " to the map.");
+      return hydrated;
+    },
+    /** Updates the variable list of an existing geo boundary layer, re-joining only needed Parquet columns. */
+    async updateGeoLayerVars(layerId, nextVars, { selectMeasure = null } = {}) {
+      const current = store.state.layers.find((l) => l.id === layerId && l.geo);
+      if (!current) throw new Error("Boundary layer not found: " + layerId);
+      const hydrated = await ws.hydrateGeoLayer({ ...current, geo: { ...current.geo, vars: nextVars } });
+      const nextLayers = store.state.layers.map((l) => (l.id === layerId ? hydrated : l));
+      const measures = hydrated.meta.measures || [];
+      const pickMeasure = (cur) => {
+        if (selectMeasure && measures.includes(selectMeasure)) return selectMeasure;
+        if (cur && measures.includes(cur)) return cur;
+        return measures[0] || "";
+      };
+      if (store.state.active === layerId) {
+        const nextMeasure = pickMeasure(store.state.measure);
+        store.set({ layers: nextLayers, measure: nextMeasure, ...(nextMeasure ? { category: null, symbolRules: null } : {}) });
+      } else {
+        const prevView = store.state.layerViews?.[layerId] || layerViewDefaults(catalog, "");
+        const nextMeasure = pickMeasure(prevView.measure);
+        store.set({
+          layers: nextLayers,
+          layerViews: { ...store.state.layerViews, [layerId]: { ...prevView, measure: nextMeasure } },
+        });
+      }
+      await ws.syncGeoViews(nextLayers);
+      renderAll();
+      app.notify("Updated " + hydrated.name + " (" + plural(hydrated.geo.vars.length, "variable") + ").");
+      return hydrated;
+    },
+    /** Variable-first action: adds `(var, year)` to an existing boundary layer at `level`, or creates one. */
+    async addGeoVariable({ var: varId, level, year }) {
+      const existing = store.state.layers.find(
+        (l) => l.geo?.level === level && store.state.stack.some((e) => e.id === l.id),
+      );
+      if (existing) {
+        const nextSpec = addVarsToGeoSpec(existing.geo, [{ var: varId, year }]);
+        const updated = await app.updateGeoLayerVars(existing.id, nextSpec.vars, { selectMeasure: varId });
+        const alias = updated.meta.measures.find((m) => m === varId || m === `${varId}_${year}`) || varId;
+        if (store.state.active !== existing.id) focusLayer(existing.id);
+        if (alias && store.state.measure !== alias) {
+          store.set({ measure: alias, category: null, symbolRules: null });
+          renderAll();
+        }
+        return updated;
+      }
+      return app.addGeoLayer({ level, vars: [{ var: varId, year }] });
+    },
+    /** Removes a variable from a geo boundary layer. */
+    async removeGeoVariable(layerId, varId, year = null) {
+      const current = store.state.layers.find((l) => l.id === layerId && l.geo);
+      if (!current) return;
+      const nextSpec = removeVarFromGeoSpec(current.geo, varId, year);
+      return app.updateGeoLayerVars(layerId, nextSpec.vars);
     },
     /** Reads a library layer, puts it on top of the map and makes it the focus. */
     async addLibraryLayer(id) {
@@ -636,6 +733,13 @@ async function start() {
           ? { title: l.name, subtitle: describeLayer(l, ref), credit: shortCredit(l.web.raster?.attribution) || l.source, context: l.source }
         : l.raster
           ? { title: l.name, subtitle: describeLayer(l, ref) + " · " + l.source, credit: l.source, context: l.source }
+        : l.geo && l.meta
+          ? {
+              title: l.name,
+              subtitle: describeLayer(l, ref, ws.geoCatalogNow()),
+              credit: l.meta.credit,
+              context: l.meta.credit,
+            }
         : l.meta
           ? {
               title: l.name,
@@ -905,6 +1009,8 @@ async function start() {
   async function contiguityRows(view) {
     const graph = view.reference
       ? (await ws.neighbors()).queen
+      : view.geo && view.meta?.neighbors
+        ? (await ws.loadGeoNeighbors(view.geo.level))?.queen
       : view.library && view.meta?.neighbors
         ? (await ws.loadLayerNeighbors(view.id)).queen
         : ws.graphs.get(view.id + "-queen") ||
@@ -1665,7 +1771,7 @@ function wire(app) {
     coords: () => update({ coords: getSettings().coords === "dms" ? "dd" : "dms" }),
     help: () => openHelp(app.version),
     graticule: () => store.set({ graticule: !app.state.graticule }),
-    "add-layer": () => openLibrary(app),
+    "add-layer": () => app.openAddData(),
     browser: () => app.docks.show("browser"),
     toolbox: () => {
       app.docks.show("toolbox");
@@ -1855,7 +1961,11 @@ function wire(app) {
   on(compass, "click", () => app.atlas.map.resetNorthPitch());
   for (const id of ["open-palette", "sb-palette"]) on(id, "click", () => runCommand("palette"));
   for (const id of ["add-data", "import-data"]) on(id, "click", () => $("file-picker").click());
-  on("add-layer", "click", () => openLibrary(app));
+  on("add-layer", "click", () => app.openAddData());
+  on("style-add-var", "click", () => {
+    const l = app.layer();
+    if (l?.geo) app.openAddData({ layerId: l.id });
+  });
   on("roads-above", "change", (ev) => {
     store.set({ roads: ev.target.checked ? "above" : "below" });
     app.renderAll();

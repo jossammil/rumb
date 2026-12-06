@@ -203,6 +203,14 @@ const ready = (p) =>
     { timeout: 60000 },
   );
 
+/** Picks a reference/library layer inside the unified Add data dialog (switching to Reference layers if needed). */
+async function pickLibrary(p, id) {
+  await p.waitForSelector("#dialog[open] .add-data-tabs, #dialog[open] #library-results");
+  const refTab = p.locator('#dialog[open] [data-add-tab="reference"]');
+  if (await refTab.isVisible()) await refTab.click();
+  await p.click(`#dialog[open] [data-library="${id}"]`);
+}
+
 let passed = 0,
   failed = 0,
   skipped = 0;
@@ -701,7 +709,7 @@ await check("gpu-parity", async () => {
   await compare("Gi*");
   // The scan: replicate maxima bounded on the GPU, near ones redone on the CPU.
   await p.keyboard.press("n");
-  await p.click('[data-library="chr_counties_2025"]');
+  await pickLibrary(p, "chr_counties_2025");
   await waitText("#toast", "Added County Health Rankings", p);
   await p.evaluate(() => window.rumb.app.setMeasure("v138_rawvalue"));
   await p.selectOption("#method", "scan");
@@ -718,7 +726,7 @@ await check("rates", async () => {
   const small = chr.filter((f) => Number.isFinite(f.properties.v138_rawvalue) && f.properties.v138_numerator < 20).length;
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="chr_counties_2025"]');
+  await pickLibrary(p, "chr_counties_2025");
   await waitText("#toast", "Added County Health Rankings", p);
   await p.evaluate(() => window.rumb.app.setMeasure("v138_rawvalue"));
   await p.click("#smooth-rate");
@@ -763,7 +771,7 @@ await check("scan", async () => {
   const ref = JSON.parse(await readFile("tests/stats-reference.json", "utf8")).scan.chr;
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="chr_counties_2025"]');
+  await pickLibrary(p, "chr_counties_2025");
   await waitText("#toast", "Added County Health Rankings", p);
   await p.evaluate(() => window.rumb.app.setMeasure("v138_rawvalue"));
   await p.selectOption("#method", "scan");
@@ -833,7 +841,7 @@ await check("counts-model", async () => {
   const ref = JSON.parse(await readFile("tests/models-reference.json", "utf8")).counts;
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="chr_counties_2025"]');
+  await pickLibrary(p, "chr_counties_2025");
   await waitText("#toast", "Added County Health Rankings", p);
   await p.evaluate(() => window.rumb.app.setMeasure("v138_rawvalue"));
   await p.selectOption("#method", "model");
@@ -906,7 +914,7 @@ await check("points", async () => {
   const ref = JSON.parse(await readFile("tests/models-reference.json", "utf8")).points.health;
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="public_health_departments_2010"]');
+  await pickLibrary(p, "public_health_departments_2010");
   await waitText("#toast", "Added Public health departments", p);
   await p.selectOption("#method", "points");
   await p.waitForSelector("#point-weight");
@@ -942,7 +950,7 @@ await check("points", async () => {
 await check("hexbin", async () => {
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="places_of_worship_2020"]');
+  await pickLibrary(p, "places_of_worship_2020");
   await waitText("#toast", "Added Places of worship", p);
   const canvas = () => p.evaluate(() => window.rumb.map.getCanvas().toDataURL("image/png"));
   const changed = (a, b) =>
@@ -1343,7 +1351,7 @@ const autosaved = (p) => p.waitForFunction(() => window.rumb.app.autosave).then(
 const stackIds = (p) => p.evaluate(() => window.rumb.state.stack.map((e) => e.id));
 const addLibrary = async (p, id) => {
   await p.keyboard.press("n");
-  await p.click(`[data-library="${id}"]`);
+  await pickLibrary(p, id);
   await p.waitForFunction((id) => window.rumb.state.stack.some((e) => e.id === id), id);
 };
 
@@ -1478,10 +1486,10 @@ await check("mobile", async () => {
 await check("layers", async () => {
   const p = await openPage();
   await p.click("#add-layer");
-  await p.click('[data-library="fire_stations_2020"]');
+  await pickLibrary(p, "fire_stations_2020");
   await waitText("#toast", /Added Fire stations/, p);
   await p.keyboard.press("n");
-  await p.click('[data-library="chr_counties_2025"]');
+  await pickLibrary(p, "chr_counties_2025");
   await waitText("#toast", /Added County Health Rankings/, p);
   const ids = () => p.evaluate(() => window.rumb.state.stack.map((e) => e.id + (e.visible ? "" : ":hidden")).join());
   expect((await ids()) === "tracts,fire_stations_2020,chr_counties_2025", "stack " + (await ids()));
@@ -1534,7 +1542,7 @@ await check("symbology", async () => {
   const p = await openPage();
   const add = async (id, name) => {
     await p.keyboard.press("n");
-    await p.click(`[data-library="${id}"]`);
+    await pickLibrary(p, id);
     await waitText("#toast", "Added " + name, p);
   };
   await add("law_enforcement_2017", "Law enforcement sites");
@@ -1586,7 +1594,7 @@ await check("layer-tree", async () => {
   const p = await openPage();
   const add = async (id, name) => {
     await p.keyboard.press("n");
-    await p.click(`[data-library="${id}"]`);
+    await pickLibrary(p, id);
     await waitText("#toast", "Added " + name, p);
   };
   await add("fire_stations_2020", "Fire stations");
@@ -1664,7 +1672,7 @@ await check("layer-tree", async () => {
 await check("categorized", async () => {
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="law_enforcement_2017"]');
+  await pickLibrary(p, "law_enforcement_2017");
   await waitText("#toast", "Added Law enforcement sites", p);
   // Categorized: Okabe–Ito colors by type.
   await symbolize(p, "categorized", "category:type");
@@ -1708,7 +1716,7 @@ await check("categorized", async () => {
 await check("labels", async () => {
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="fire_stations_2020"]');
+  await pickLibrary(p, "fire_stations_2020");
   await waitText("#toast", "Added Fire stations", p);
   await openPanel(p, "style");
   await p.click("#ptab-labels");
@@ -2215,7 +2223,7 @@ await check("filters", async () => {
   const p = await openPage();
   const add = async (id, name) => {
     await p.keyboard.press("n");
-    await p.click(`[data-library="${id}"]`);
+    await pickLibrary(p, id);
     await waitText("#toast", "Added " + name, p);
   };
   await add("fire_stations_2020", "Fire stations");
@@ -2272,7 +2280,7 @@ await check("pooled", async () => {
   const p = await openPage();
   const add = async (id, name) => {
     await p.keyboard.press("n");
-    await p.click(`[data-library="${id}"]`);
+    await pickLibrary(p, id);
     await waitText("#toast", "Added " + name, p);
   };
   await add("chr_counties_2025", "County Health Rankings");
@@ -2361,7 +2369,7 @@ await check("tables", async () => {
 await check("share", async () => {
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="fire_stations_2020"]');
+  await pickLibrary(p, "fire_stations_2020");
   await waitText("#toast", "Added Fire stations", p);
   await p.click("#look summary");
   await p.selectOption("#look-shape", "diamond");
@@ -2681,7 +2689,7 @@ await check("us-tracts", async () => {
   await ready(p);
   await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.2, 38.63], zoom: 9 }));
   await p.keyboard.press("n");
-  await p.click('[data-library="tracts_tiles"]');
+  await pickLibrary(p, "tracts_tiles");
   await waitText("#toast", "Added All U.S. tracts", p);
   await p.evaluate(() => window.rumb.app.setMeasure("places_diabetes"));
   const tract = "29510125500";
@@ -2723,7 +2731,7 @@ await check("exports", async () => {
   const ref = JSON.parse(await readFile("tests/filter-reference.json", "utf8"));
   const p = await openPage();
   await p.keyboard.press("n");
-  await p.click('[data-library="fire_stations_2020"]');
+  await pickLibrary(p, "fire_stations_2020");
   await waitText("#toast", "Added Fire stations", p);
   await p.evaluate((c) => window.rumb.app.filter.set({ kind: "radius", center: c, miles: 25 }), ref.center);
   // CSV of what the filter keeps, with distances and the drawn color.
@@ -4557,7 +4565,7 @@ await check("offline", async () => {
   await waitText("#legend", "No health insurance: empirical Bayes", p);
   // The library, its layers, the roads, filters and the report work offline too.
   await p.keyboard.press("n");
-  await p.click('[data-library="fire_stations_2020"]');
+  await pickLibrary(p, "fire_stations_2020");
   await waitText("#toast", "Added Fire stations", p);
   await p.waitForFunction(() => window.rumb.map.querySourceFeatures("roads").length > 0);
   await p.evaluate(() => window.rumb.app.filter.set({ kind: "radius", center: [-90.18, 32.3], miles: 25 }));
@@ -4832,6 +4840,136 @@ await check("web-link-png", async () => {
   await q.waitForFunction(() => window.rumb.state.layers.some((l) => l.web?.service === "xyz"));
   await served(from, /^\/xyz\//, "the shared layer's tiles");
   await ctx.close();
+  await p.context().close();
+});
+
+await check("add-boundary-variables", async () => {
+  const p = await openPage();
+  await p.click("#add-layer");
+  await p.waitForSelector('[data-geo-level="county"]');
+  await p.click('[data-geo-level="county"]');
+  await p.check('[data-geo-var="v085_rawvalue"]');
+  await p.check('[data-geo-var="census_density"]');
+  await p.click("#add-data-submit");
+  await waitText("#toast", /Added Counties \(2 variables\)/, p);
+  await waitText('[data-row="county"] .layer small', "Counties · 2 variables", p);
+  expect((await p.inputValue("#measure")) === "v085_rawvalue", "active measure " + (await p.inputValue("#measure")));
+  await waitText("#legend", "Uninsured", p);
+
+  // Add a 3rd variable via the Layers row "+ Variables" button.
+  await p.click('[data-add-vars="county"]');
+  await p.waitForSelector('[data-geo-var="v063_rawvalue"]');
+  await p.check('[data-geo-var="v063_rawvalue"]');
+  await p.click("#add-data-submit");
+  await waitText('[data-row="county"] .layer small', "Counties · 3 variables", p);
+
+  // Open Properties -> Fields and remove one variable.
+  await p.click("#ptab-fields");
+  await p.waitForSelector('[data-remove-var="census_density"]');
+  await p.click('[data-remove-var="census_density"]');
+  await waitText('[data-row="county"] .layer small', "Counties · 2 variables", p);
+
+  // Verify the layer's values match real Parquet data and share link round-trips.
+  const info = await p.evaluate(() => {
+    const l = window.rumb.app.layerById("county");
+    return {
+      count: l.collection.features.length,
+      vars: l.geo.vars.map((v) => v.var),
+      hasUninsured: l.collection.features.every((f) => Number.isFinite(f.properties.v085_rawvalue)),
+      hasDensity: "census_density" in l.collection.features[0].properties,
+    };
+  });
+  expect(info.count === 82, "82 counties, got " + info.count);
+  expect(info.vars.join(",") === "v085_rawvalue,v063_rawvalue", "remaining vars " + info.vars.join(","));
+  expect(info.hasUninsured && !info.hasDensity, "joined values updated cleanly");
+
+  // Share link round-trip for geo boundary layer.
+  await p.keyboard.press("u");
+  await p.locator("#share-link").waitFor();
+  const url = await p.inputValue("#share-link");
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+  const q = await ctx.newPage();
+  q.setDefaultTimeout(35000);
+  watchErrors(q);
+  await q.goto(url.replace(/^https?:\/\/[^/]+/, origin));
+  await ready(q);
+  await q.waitForFunction(() => window.rumb.app.layerById("county")?.collection?.features?.length === 82);
+  await waitText('[data-row="county"] .layer small', "Counties · 2 variables", q);
+  await ctx.close();
+  await p.context().close();
+});
+
+await check("variable-first", async () => {
+  const p = await openPage();
+  await p.click("#add-layer");
+  await p.click('[data-add-tab="variable"]');
+  await p.fill("#add-data-search", "Population (2020)");
+  // Multi-level availability chips: both Counties and School districts appear.
+  await p.waitForSelector('[data-avail-var="census_population"][data-avail-level="county"]');
+  await p.waitForSelector('[data-avail-var="census_population"][data-avail-level="school_district"]');
+  await p.click('[data-avail-var="census_population"][data-avail-level="school_district"]');
+  await waitText("#toast", /Added School districts \(1 variable\)/, p);
+  await waitText('[data-row="school_district"] .layer small', "School districts · 1 variable", p);
+  const count = await p.evaluate(() => window.rumb.app.layerById("school_district")?.collection?.features?.length);
+  expect(count === 138, "138 school districts, got " + count);
+  expect((await p.inputValue("#measure")) === "census_population", "measure " + (await p.inputValue("#measure")));
+  await p.context().close();
+});
+
+await check("old-project-migrates", async () => {
+  const p = await openPage();
+  // Simulate opening an older saved project referencing census_county_poverty_2020 without a bundled GeoJSON.
+  await p.evaluate(async () => {
+    const saved = {
+      ...window.rumb.state,
+      active: "census_county_poverty_2020",
+      measure: "poverty_pct",
+      layers: [],
+      stack: [
+        { id: "tracts", visible: true },
+        { id: "census_county_poverty_2020", visible: true },
+      ],
+    };
+    await window.rumb.app.files.openProject({ state: saved, inputs: new Map(), base: null });
+  });
+  await p.waitForFunction(() => window.rumb.state.active === "county");
+  const migrated = await p.evaluate(() => {
+    const l = window.rumb.app.layerById("county");
+    return {
+      active: window.rumb.state.active,
+      measure: window.rumb.state.measure,
+      level: l?.geo?.level,
+      count: l?.collection?.features?.length,
+      sample: l?.collection?.features?.[0]?.properties?.census_poverty_pct,
+    };
+  });
+  expect(migrated.active === "county", "migrated active " + migrated.active);
+  expect(migrated.measure === "census_poverty_pct", "remapped measure " + migrated.measure);
+  expect(migrated.level === "county" && migrated.count === 82, "82 counties hydrated");
+  expect(Number.isFinite(migrated.sample), "real poverty value joined: " + migrated.sample);
+  await p.context().close();
+});
+
+await check("geo-view-sql", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.app.addGeoLayer({ level: "county", vars: [{ var: "v085_rawvalue", year: 2025 }] }));
+  await p.waitForFunction(() => window.rumb.app.layerById("county")?.collection?.features?.length === 82);
+  // Open DuckDB and query catalog, geo_county, and the generated county join view!
+  const sqlRes = await p.evaluate(async () => {
+    const db = await window.rumb.app.ws.db();
+    const cat = await db.query("SELECT COUNT(*) AS n FROM catalog WHERE level = 'county'");
+    const geo = await db.query("SELECT COUNT(*) AS n FROM geo_county");
+    const joined = await db.query("SELECT GEOID, name, v085_rawvalue FROM county WHERE v085_rawvalue IS NOT NULL ORDER BY v085_rawvalue DESC LIMIT 3");
+    return {
+      catCount: Number(cat.rows[0].n),
+      geoCount: Number(geo.rows[0].n),
+      topRows: joined.rows.length,
+      topVal: Number(joined.rows[0].v085_rawvalue),
+    };
+  });
+  expect(sqlRes.catCount >= 70, "catalog county vars " + sqlRes.catCount);
+  expect(sqlRes.geoCount === 82, "geo_county rows " + sqlRes.geoCount);
+  expect(sqlRes.topRows === 3 && Number.isFinite(sqlRes.topVal) && sqlRes.topVal > 0, "joined county view " + JSON.stringify(sqlRes));
   await p.context().close();
 });
 

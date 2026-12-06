@@ -97,10 +97,16 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     it or group it. Alt+↑/↓ moves the selected layer, F2 renames it.
   - Points always draw above areas; the order decides which areas cover
     which.
-  - **Add layer** (**N**) opens the library: 33 public layers for Mississippi.
-    These include fire stations, schools, hospitals and pharmacies, districts,
-    2020 Census county and school-district tables, and County Health Rankings
-    2025. Each loads only when added.
+  - **Add data** (**Ctrl+Alt+N** or **N**) opens a unified dialog with four
+    tabs: **By boundary** (pick State, Counties, Census tracts, or Districts
+    and multi-select variables across ACS, CDC PLACES, County Health Rankings,
+    and 2020 Census), **By variable** (search across all catalog indicators
+    and add via level · year availability chips), **Reference layers**
+    (facilities, point/line layers, and tile layers), and **Import** (local
+    files and web services). Boundary layers load only the requested Parquet
+    columns and expose `geo_<level>`, `catalog`, and per-layer joined views
+    in DuckDB SQL; add or remove variables anytime from **+ Variables** on a
+    layer row, **Properties ▸ Fields**, or **Symbology**.
   - **Properties** (**S**) for the current layer, in five tabs:
     - Symbology: single symbol, categorized, graduated, or rule-based (each
       feature takes the first rule it matches; "everything else" catches
