@@ -116,6 +116,7 @@ export const COMMANDS = [
   { id: "run-analysis", label: "Run the chosen spatial analysis", group: "Analysis" },
   { id: "hot-spots", label: "Find hot and cold spots (Getis–Ord Gi*)", group: "Analysis" },
   { id: "export-stats", label: "Export analysis statistics as CSV", group: "Analysis" },
+  { id: "connect-denr", label: "Connect to DENR (R workspace)…", short: "Connect to DENR…", group: "Analysis" },
   { id: "import", label: "Import data files", group: "File" },
   { id: "new-project", label: "New project", group: "File" },
   { id: "projects", label: "Projects on this device…", group: "File" },
@@ -270,7 +271,7 @@ export const MENUS = [
   {
     id: "analysis",
     label: "Analysis",
-    items: ["toolbox", "tool-history", "-", "analyze", "run-analysis", "hot-spots", "export-stats", "-", "smooth-rate", "density", "access", "flows", "-", "view-compare"],
+    items: ["toolbox", "tool-history", "-", "analyze", "run-analysis", "hot-spots", "export-stats", "-", "smooth-rate", "density", "access", "flows", "-", "view-compare", "-", "connect-denr"],
   },
   { id: "web", label: "Web", items: ["browser", "add-service"] },
   { id: "help", label: "Help", items: ["palette", "help"] },

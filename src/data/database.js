@@ -673,6 +673,38 @@ export async function openDatabase({ reference }) {
       await engine.dropFile(file).catch(() => {});
     }
   }
+  /** Parquet with an explicit standard WKB BLOB column (`geometry`), for bridge transfer to R/hyparquet. */
+  async function exportGeoParquetBytes(geojson) {
+    const stem = "rumb_export_" + crypto.randomUUID();
+    const source = stem + ".geojson",
+      file = stem + ".parquet";
+    await engine.registerFileBuffer(source, new TextEncoder().encode(geojson));
+    try {
+      await conn.query(
+        "COPY (SELECT * EXCLUDE (geom), CAST(ST_AsWKB(geom) AS BLOB) AS geometry FROM ST_Read(" + sqlString(source) + ")) TO " + sqlString(file) + " (FORMAT PARQUET, COMPRESSION SNAPPY)",
+      );
+      return new Uint8Array(await engine.copyFileToBuffer(file));
+    } finally {
+      await engine.dropFile(source).catch(() => {});
+      await engine.dropFile(file).catch(() => {});
+    }
+  }
+  /** Writes a JSON array of row objects as Parquet bytes (Uint8Array). */
+  async function exportParquetRows(jsonText) {
+    const stem = "rumb_export_" + crypto.randomUUID();
+    const source = stem + ".json",
+      file = stem + ".parquet";
+    await engine.registerFileBuffer(source, new TextEncoder().encode(jsonText));
+    try {
+      await conn.query(
+        "COPY (SELECT * FROM read_json_auto(" + sqlString(source) + ")) TO " + sqlString(file) + " (FORMAT PARQUET, COMPRESSION SNAPPY)",
+      );
+      return new Uint8Array(await engine.copyFileToBuffer(file));
+    } finally {
+      await engine.dropFile(source).catch(() => {});
+      await engine.dropFile(file).catch(() => {});
+    }
+  }
   // ---- Editable layers (edit/tables.js) --------------------------------------
   /** Runs fn(path) with features written as a rows file for the editable-table SQL. */
   async function withRows(features, fields, fn) {
@@ -794,6 +826,8 @@ export async function openDatabase({ reference }) {
       pointCountSQL,
       exportCSV: serial(exportCSV),
       exportGeoParquet: serial(exportGeoParquet),
+      exportGeoParquetBytes: serial(exportGeoParquetBytes),
+      exportParquetRows: serial(exportParquetRows),
       addFeatures: serial(addFeatures),
       addQuery: serial(addQuery),
       dropTemp: serial(dropTemp),

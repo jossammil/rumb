@@ -385,6 +385,7 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | F10 | The menu bar (arrow keys move through it) |
 | Ctrl+Alt+L / S / A / I | Layers, layer properties, spatial analysis, inspector |
 | Ctrl+Alt+T / Q / B / X / P | Attribute table, SQL editor, Browser, Toolbox, Print layout |
+| Ctrl+Alt+D | Connect to DENR (two-way R workspace bridge over BroadcastChannel) |
 | Ctrl+Alt+N, Ctrl+Alt+↑ / ↓ | Add a layer from the library; layer above / below (or N, J / K) |
 | Alt+↑ / ↓, F2 | In the Layers panel: move the layer, rename it |
 | Ctrl+Alt+R / H | Run spatial analysis; find hot spots (or R, H) |

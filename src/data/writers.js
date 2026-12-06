@@ -453,6 +453,71 @@ export function toWKB(geometry) {
   return new Uint8Array(buf);
 }
 
+/** Decodes standard WKB / EWKB bytes (2D/Z/M/SRID, LE or BE) into a GeoJSON geometry. */
+export function fromWKB(input) {
+  if (!input) return null;
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input.buffer || input, input.byteOffset || 0, input.byteLength || input.length || 0);
+  if (bytes.byteLength < 5) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 0;
+  const read = () => {
+    const le = view.getUint8(at) === 1;
+    at += 1;
+    let raw = view.getUint32(at, le);
+    at += 4;
+    const hasZ = !!(raw & 0x80000000) || (raw >= 1000 && raw < 2000) || (raw >= 3000 && raw < 4000);
+    const hasM = !!(raw & 0x40000000) || (raw >= 2000 && raw < 4000);
+    const hasSrid = !!(raw & 0x20000000);
+    if (hasSrid) at += 4;
+    const type = (raw & 0x0fffffff) % 1000;
+    const stride = 2 + (hasZ ? 1 : 0) + (hasM ? 1 : 0);
+    const point = () => {
+      const x = view.getFloat64(at, le);
+      const y = view.getFloat64(at + 8, le);
+      at += stride * 8;
+      return [x, y];
+    };
+    const ring = () => {
+      const n = view.getUint32(at, le);
+      at += 4;
+      const out = new Array(n);
+      for (let i = 0; i < n; i++) out[i] = point();
+      return out;
+    };
+    if (type === 1) {
+      const p = point();
+      return Number.isNaN(p[0]) || Number.isNaN(p[1]) ? null : { type: "Point", coordinates: p };
+    }
+    if (type === 2) return { type: "LineString", coordinates: ring() };
+    if (type === 3) {
+      const n = view.getUint32(at, le);
+      at += 4;
+      const rings = new Array(n);
+      for (let i = 0; i < n; i++) rings[i] = ring();
+      return { type: "Polygon", coordinates: rings };
+    }
+    if (type === 4 || type === 5 || type === 6) {
+      const n = view.getUint32(at, le);
+      at += 4;
+      const parts = new Array(n);
+      for (let i = 0; i < n; i++) parts[i] = read()?.coordinates || [];
+      return { type: type === 4 ? "MultiPoint" : type === 5 ? "MultiLineString" : "MultiPolygon", coordinates: parts };
+    }
+    if (type === 7) {
+      const n = view.getUint32(at, le);
+      at += 4;
+      const geometries = [];
+      for (let i = 0; i < n; i++) {
+        const g = read();
+        if (g) geometries.push(g);
+      }
+      return { type: "GeometryCollection", geometries };
+    }
+    throw new Error("Unsupported WKB geometry type: " + type);
+  };
+  return read();
+}
+
 /**
  * A GeoPackage geometry blob: the "GP" header (version 0, little endian, an
  * xy envelope, the SRS id), then WKB.

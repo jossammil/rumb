@@ -3058,6 +3058,81 @@ await check("ux-keys-overlays", async () => {
   await p.context().close();
 });
 
+await check("bridge", async () => {
+  const room = "11111111-2222-3333-4444-555555555555";
+  const p = await openPage();
+  await p.goto(base + "?bridge=" + room);
+  await ready(p);
+  const info = await p.evaluate(() => window.rumb.bridge.info());
+  expect(info.version === 1 && info.region === "ms" && info.usable, "bridge info wrong: " + JSON.stringify(info));
+  const targets = await p.evaluate(() => window.rumb.bridge.targets());
+  expect(targets.list.some((t) => t.id === "tracts") && targets.capabilities.parquet, "bridge targets missing tracts/parquet");
+  // Export active layer as JSON, and receive a joined table + binary Parquet+WKB geometry via BroadcastChannel.
+  const exported = await p.evaluate(() => window.rumb.bridge.exportLayer({ format: "table", transport: "json" }));
+  expect(exported.kind === "table" && exported.count === 878, "bridge export count wrong: " + exported.count);
+  const result = await p.evaluate(async (r) => {
+    const ch = new BroadcastChannel("rumb-denr-v1-" + r);
+    const id = crypto.randomUUID();
+    let peer = null;
+    const reqs = new Map();
+    const readyCh = new Promise((resolve) => {
+      ch.onmessage = ({ data: m }) => {
+        if (!m || m.side !== "map") return;
+        if (m.type === "hello" || m.type === "ack") {
+          peer = m.id;
+          if (m.type === "hello") ch.postMessage({ type: "ack", side: "denr", id, to: peer, capabilities: { version: 1, parquet: true } });
+          resolve();
+        } else if (m.type === "reply" && reqs.has(m.req)) {
+          const w = reqs.get(m.req);
+          reqs.delete(m.req);
+          m.error ? w.reject(new Error(m.error)) : w.resolve(m.value);
+        }
+      };
+    });
+    ch.postMessage({ type: "hello", side: "denr", id, capabilities: { version: 1, parquet: true } });
+    await readyCh;
+    const call = (action, value) =>
+      new Promise((resolve, reject) => {
+        const req = crypto.randomUUID();
+        reqs.set(req, { resolve, reject });
+        ch.postMessage({ type: "request", side: "denr", id, to: peer, req, action, value });
+      });
+    const t = await call("targets");
+    const firstId = [...window.rumb.app.values.keys()][0];
+    const msg = await call("layer", {
+      object: "demo_df",
+      name: "DENR Demo",
+      mode: "update",
+      field: "score",
+      numeric: true,
+      region: "ms",
+      kind: "table",
+      target: "tracts",
+      key: "GEOID",
+      mapKey: "GEOID",
+      data: [{ GEOID: firstId, score: 42.5 }],
+    });
+    // Binary Parquet+WKB round-trip: export the 1-feature layer as Parquet+WKB and send back over BroadcastChannel.
+    const pq = await window.rumb.bridge.exportLayer({ format: "geometry", transport: "parquet" });
+    const pqMsg = await call("layer", {
+      object: "demo_sf",
+      name: "DENR Parquet SF",
+      mode: "new",
+      field: "score",
+      numeric: true,
+      region: "ms",
+      kind: "geometry",
+      parquet: pq.parquet,
+    });
+    ch.postMessage({ type: "bye", side: "denr", id, to: peer });
+    ch.close();
+    return { targets: t.list.length, msg, pqBytes: pq.parquet?.byteLength || 0, pqMsg };
+  }, room);
+  expect(result.targets >= 1 && result.msg.includes("Added DENR Demo"), "bridge channel table failed: " + JSON.stringify(result));
+  expect(result.pqBytes > 100 && result.pqMsg.includes("Added DENR Parquet SF"), "bridge Parquet+WKB round-trip failed: " + JSON.stringify(result));
+  await p.context().close();
+});
+
 await check("docks", async () => {
   const p = await openPage();
   const paneOf = (panel) => p.evaluate((id) => document.querySelector(`.pane-tab-wrap[data-panel="${id}"]`)?.closest(".pane").dataset.pane, panel);
