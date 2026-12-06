@@ -1,6 +1,7 @@
 // Files in and out: importing data, saving a .rumb project and opening one
 // (including Field Atlas .bgis projects from before the rename).
 import { normalizeState } from "../core/state.js";
+import { migrateLegacyState } from "../core/geo-layers.js";
 import { palettes } from "../map/classify.js";
 import { saveBlob } from "../ui/dom.js";
 
@@ -59,14 +60,28 @@ export function createFiles(app) {
    * `base` may be left out; the reference files then come from the app.
    */
   async function openProject(next) {
-    const saved = next.state;
+    let saved = next.state;
     await app.ws.library().catch(() => null);
+    const gc = app.catalog.geoCatalog ? await app.ws.geoCatalog().catch(() => null) : null;
     if (
       !Array.isArray(saved.layers) ||
-      saved.layers.some((l) => !Array.isArray(l.collection?.features)) ||
-      !(saved.active === app.ref.id || saved.layers.some((l) => l.id === saved.active) || app.ws.meta(saved.active))
+      saved.layers.some((l) => !l.geo && !Array.isArray(l.collection?.features)) ||
+      !(saved.active === app.ref.id || saved.layers.some((l) => l.id === saved.active) || app.ws.meta(saved.active) || gc?.legacyMap?.[saved.active])
     )
       throw new Error("Project contains invalid layer or style definitions.");
+    // Migrate legacy polygon layers whose files are not bundled in the archive into geo boundary layers.
+    if (gc) {
+      const skipIds = new Set([app.ref.id]);
+      if (next.base) {
+        for (const e of saved.stack || []) {
+          const id = typeof e === "string" ? e : e?.id;
+          const m = id && app.ws.meta(id);
+          if (m?.file && next.base[m.file]) skipIds.add(id);
+        }
+      }
+      const res = migrateLegacyState(saved, gc, { skipIds });
+      if (res.migrated.length) saved = res.state;
+    }
     // A palette this version does not know falls back to the default.
     if (!palettes[saved.palette] && saved.palette !== "Custom") {
       app.notify("The project's color palette is not available here; using Lagoon.");
@@ -83,8 +98,15 @@ export function createFiles(app) {
     // The project's GeoTIFFs replace the open ones (the worker forgets those).
     app.rasterFiles = next.rasterFiles || new Map();
     app.rasterClient?.then((m) => m.openIds().forEach(m.close));
-    app.store.replace(normalizeState(saved, app.catalog, (id) => !!app.ws.meta(id)));
+    // Hydrate any geo-catalog boundary layers (either saved directly or migrated from legacy layers).
+    const layers = [];
+    for (const l of saved.layers || []) {
+      layers.push(l.geo ? await app.ws.hydrateGeoLayer(l) : l);
+    }
+    const normalized = normalizeState({ ...saved, layers }, app.catalog, (id) => !!app.ws.meta(id));
+    app.store.replace(normalized);
     await app.loadStack();
+    await app.ws.syncGeoViews(normalized.layers);
     await app.ensureTables();
     await app.ensureDerived();
     app.filter.drawShape();

@@ -187,7 +187,7 @@ export function createAnalysis(app) {
    */
   async function locations(l, items) {
     const projection = app.tools.projection;
-    const centers = l.reference || l.library ? await app.ws.centers(l.id).catch(() => null) : null;
+    const centers = l.reference || l.library || l.geo ? await app.ws.centers(l.id, l.geo?.level).catch(() => null) : null;
     const points = {};
     if (centers) centers.ids.forEach((id, i) => (points[id] = projection.forward([centers.lon[i], centers.lat[i]])));
     for (const f of projectedIndex(l.collection, projection, featureId))
@@ -200,6 +200,8 @@ export function createAnalysis(app) {
     const cacheKey = l.id + "-" + weights.kind;
     let graph = l.reference
       ? (await app.ws.neighbors())[graphKey(weights)]
+      : l.geo && l.meta?.neighbors
+        ? (await app.ws.loadGeoNeighbors(l.geo.level))?.[weights.kind]
       : l.library && l.meta.neighbors
         ? (await app.ws.loadLayerNeighbors(l.id))[weights.kind]
         : app.ws.graphs.get(cacheKey);
@@ -469,6 +471,8 @@ export function createAnalysis(app) {
       const graphs = l.reference && (await app.ws.neighbors());
       const graph = l.reference
         ? graphs[graphKey(spec.weights)] || graphs[spec.weights.kind]
+        : l.geo && l.meta?.neighbors
+          ? (await app.ws.loadGeoNeighbors(l.geo.level))?.[spec.weights.kind]
         : l.library && l.meta.neighbors
           ? (await app.ws.loadLayerNeighbors(l.id))[spec.weights.kind]
           : app.ws.graphs.get(l.id + "-" + spec.weights.kind) ||

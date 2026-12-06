@@ -52,6 +52,8 @@ export function createInspector(app) {
       rule = state.rule === "rook" ? "rook" : "queen";
     return l.reference
       ? app.ws.neighborData?.[state.land && app.ref.shoreline ? rule + "Shore" : rule] ?? app.ws.neighborData?.[rule]
+      : l.geo
+        ? app.ws.geoNeighbors(l.geo.level)?.[rule]
       : l.library
         ? app.ws.layerNeighbors(l.id)?.[rule]
         : app.ws.graphs.get(l.id + "-" + rule);
@@ -378,6 +380,13 @@ export function createInspector(app) {
     );
     // Reference-layer and library neighbors load on first selection.
     const l = app.layer();
+    if (state.selected && l.geo && l.meta?.neighbors && app.ws.geoNeighbors(l.geo.level) === undefined)
+      app.ws
+        .loadGeoNeighbors(l.geo.level)
+        .then(() => {
+          if (app.state.selected && app.state.inspector) render();
+        })
+        .catch(app.fail);
     if (state.selected && l.library && l.meta.neighbors && app.ws.layerNeighbors(l.id) === undefined)
       app.ws
         .loadLayerNeighbors(l.id)

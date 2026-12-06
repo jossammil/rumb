@@ -121,6 +121,8 @@ export function createStyle(app) {
     measure.value =
       renderer === "categorized" ? "category:" + state.category : renderer === "graduated" ? state.measure : renderer === "proportional" ? "size:" + look.sizeField : "";
     $("field-row").hidden = renderer === "single" || renderer === "rules";
+    const addVarBtn = $("style-add-var");
+    if (addVarBtn) addVarBtn.hidden = !l?.geo;
     // Polygon layers can count the map's point layers in each area.
     const entry = state.stack.find((e) => e.id === l.id);
     const pointsShown = state.stack.some((e) => isShown(e, state.groups) && e.id !== l.id && app.kindOf(app.layerById(e.id)) === "point");
