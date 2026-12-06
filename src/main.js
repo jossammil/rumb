@@ -15,6 +15,7 @@ import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
 import { bindCommands, COMMANDS, MENUS } from "./core/commands.js";
+import { createBridge, isBridgeRoom } from "./core/bridge.js";
 import { featureId } from "./core/features.js";
 import { captureStyle, fitStyle, saveStyle } from "./map/styles.js";
 import { drawnIds, groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
@@ -1332,6 +1333,7 @@ async function start() {
     version: VERSION,
     timings,
     app,
+    bridge: (app.bridge = createBridge(app)),
     map: app.atlas.map,
     runCommand: app.runCommand,
     /** The print modules, loaded on first use (the e2e checks). */
@@ -1368,6 +1370,15 @@ async function start() {
       return openDatabase(options || { reference: await ws.reference() });
     },
   };
+  // Auto-pair with DENR when opened with ?bridge=<uuid> (never in read-only viewer).
+  if (!app.viewer) {
+    const room = new URLSearchParams(location.search).get("bridge");
+    if (isBridgeRoom(room)) {
+      import("./panels/bridge.js")
+        .then((m) => m.connectBridge(app, room))
+        .catch(report);
+    }
+  }
 }
 
 /** Counts the map's shown point layers in each area of the focus layer, or stops counting. */
@@ -1619,6 +1630,7 @@ function wire(app) {
       if (app.state.view !== "map") app.setView("map");
       import("./panels/access.js").then((m) => m.openAccess(app), report);
     },
+    "connect-denr": () => import("./panels/bridge.js").then((m) => m.openBridge(app), report),
     "smooth-rate": () => {
       if (app.state.view !== "map") app.setView("map");
       import("./panels/smooth.js").then((m) => m.openSmooth(app), report);

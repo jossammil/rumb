@@ -55,6 +55,27 @@ async function openRemote(url) {
   return cachedAsyncBuffer(await asyncBufferFromUrl({ url, byteLength: Number(total) }));
 }
 
+/** Reads a Parquet ArrayBuffer/Uint8Array into plain row objects (keeping Uint8Array binary columns intact). */
+export async function readObjects(input) {
+  const file =
+    input instanceof ArrayBuffer
+      ? input
+      : input instanceof Uint8Array
+        ? input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength)
+        : input;
+  const rows = await parquetReadObjects({ file, utf8: false });
+  return rows.map((row) => {
+    const out = {};
+    for (const [k, v] of Object.entries(row)) {
+      if (v == null || (typeof v === "number" && Number.isNaN(v))) out[k] = null;
+      else if (typeof v === "bigint") out[k] = Number.isSafeInteger(Number(v)) ? Number(v) : v.toString();
+      else if (v instanceof Date) out[k] = v.toISOString();
+      else out[k] = v;
+    }
+    return out;
+  });
+}
+
 /** Some columns of a remote Parquet file as { ids, columns }, like readTable. */
 export async function readColumns(url, names, { idColumn = "GEOID" } = {}) {
   const file = await remoteFile(url);
