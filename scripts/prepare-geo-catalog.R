@@ -157,6 +157,8 @@ write_data_parquet <- function(source_id, level_id, year, df, id_field, target_i
   idx <- match(target_ids, df[[id_field]])
   aligned <- df[idx, , drop = FALSE]
   aligned[[id_field]] <- as.character(target_ids)
+  col_order <- c(id_field, sort(setdiff(names(aligned), id_field)))
+  aligned <- aligned[, col_order, drop = FALSE]
   rownames(aligned) <- NULL
 
   rel <- sprintf("data/source=%s/level=%s/year=%d.parquet", source_id, level_id, as.integer(year))

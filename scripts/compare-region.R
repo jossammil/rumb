@@ -121,19 +121,35 @@ compare_parquet <- function(rel) {
   if (!file.exists(a) || !file.exists(b)) return(report(rel, character(), "exists on one side only"))
   x <- as.data.frame(arrow::read_parquet(a))
   y <- as.data.frame(arrow::read_parquet(b))
-  if (!identical(names(x), names(y))) report(rel, character(), "different columns")
+  same_cols <- if (rel == "tracts.parquet") identical(names(x), names(y)) else identical(sort(names(x)), sort(names(y)))
+  if (!same_cols) report(rel, character(), "different columns")
   for (col in setdiff(intersect(names(x), names(y)), "geometry")) {
     if (!identical(x[[col]], y[[col]])) report(rel, col, "values differ")
   }
   if ("geometry" %in% names(x) && "geometry" %in% names(y)) {
-    gx <- sf::st_as_sfc(structure(lapply(x$geometry, as.raw), class = "WKB"))
-    gy <- sf::st_as_sfc(structure(lapply(y$geometry, as.raw), class = "WKB"))
+    gx <- sf::st_as_sfc(structure(lapply(x$geometry, as.raw), class = "WKB"), crs = 4326)
+    gy <- sf::st_as_sfc(structure(lapply(y$geometry, as.raw), class = "WKB"), crs = 4326)
     if (length(gx) != length(gy)) report(rel, "geometry", "different row counts")
     else {
       exact <- vapply(seq_along(gx), function(i) identical(x$geometry[[i]], y$geometry[[i]]), logical(1))
       if (!all(exact)) {
-        close <- vapply(which(!exact), function(i) isTRUE(sf::st_equals_exact(gx[i], gy[i], par = tolerance, sparse = FALSE)[1, 1]), logical(1))
-        if (!all(close)) report(rel, "geometry", sprintf("%d geometries differ", sum(!close)))
+        diff_idx <- which(!exact)
+        close <- vapply(diff_idx, function(i) isTRUE(sf::st_equals_exact(gx[i], gy[i], par = tolerance, sparse = FALSE)[1, 1]), logical(1))
+        bad <- diff_idx[!close]
+        # District/county geo/*.parquet files derive from display GeoJSONs where Linux vs macOS
+        # GEOS can differ by a vertex; compare those by the same 1% area tolerance as same_shape().
+        if (length(bad) && startsWith(rel, "geo/")) {
+          shape_ok <- vapply(bad, function(i) {
+            ga <- sf::st_transform(sf::st_make_valid(gx[i]), 5070)
+            gb <- sf::st_transform(sf::st_make_valid(gy[i]), 5070)
+            area <- as.numeric(sf::st_area(ga))
+            diff_area <- as.numeric(sf::st_area(sf::st_sym_difference(ga, gb)))
+            if (length(diff_area) == 0) diff_area <- 0
+            diff_area <= 0.01 * area
+          }, logical(1))
+          bad <- bad[!shape_ok]
+        }
+        if (length(bad)) report(rel, "geometry", sprintf("%d geometries differ", length(bad)))
       }
     }
   }
