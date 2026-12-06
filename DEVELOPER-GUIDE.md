@@ -476,7 +476,8 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
-| `ui/themes.js`, `ui/help.js`, `ui/statusbar.js`, `ui/drop.js` | no | Appearance, help sheet, status bar slots, drag-and-drop | — |
+| `ui/themes.js`, `ui/help.js`, `ui/statusbar.js`, `ui/drop.js`, `ui/fullscreen.js` | partly | Appearance, help sheet, status bar slots, drag-and-drop, browser Fullscreen API toggle with Apple touch detection | — |
+| `panels/reset.js` | partly | **Project ▸ Reset rumb…** confirmation dialog and origin-safe `clearBrowserData` (wipes `rumb-projects`, `rumb.*` preferences, `rumb-pending`, and optionally offline `rumb-*` caches) | `openReset`, `clearBrowserData` |
 | `ui/layout-tree.js` | yes | The dock layout: splits, panes, panels, presets, moves | `normalizeLayout`, `movePanel`, `splitPane`, `restorePanel`, `preset` |
 | `ui/docks.js`, `ui/tab-drag.js` | no | Renders the layout: dividers, tab strips, tab dragging, pane menus, the phone switcher | `createDocks`, `dragTabs` |
 | `ui/menu.js`, `ui/menubar.js` | no | Popover menus; the ARIA menu bar built from `MENUS` | `openMenu`, `createMenubar` |
@@ -742,6 +743,13 @@ says so.
   - `rumb.layout`: the dock layout, `{ tree, known }` (`normalizeLayout`
     adds panels a newer version brings, in their home docks).
   - `rumb.boot`: the app version the boot screen last showed for.
+  - `rumb.services`: saved web service connections in the Browser panel.
+  - **Project ▸ Reset rumb…** (`src/panels/reset.js`) removes only `rumb.*`
+    keys, empties and deletes IndexedDB `rumb-projects`, clears `rumb-pending`
+    (and optionally `rumb-shell-*`/`rumb-data-*`/`rumb-vendor-*` caches and
+    rumb's service worker), then navigates to `location.pathname` so the app
+    reopens in the default Mississippi state without affecting sibling apps on
+    the same host.
 - **IndexedDB `rumb-projects`** (`src/data/idb.js`):
   - `projects`: `{ id, name, region, createdAt, updatedAt, deletedAt,
     revision, fingerprint, head }`. A head is `{ state, camera, inputs }`,

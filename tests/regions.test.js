@@ -23,8 +23,11 @@ test("the region comes from ?r=, then the last one used, then the default", () =
 test("the address for another region keeps the page and its other parameters", () => {
   const href = "https://example.org/rumb/?x=1#state=1.abc";
   assert.equal(regionHref(href, "de", { index }), "/rumb/?x=1&r=de");
-  assert.equal(regionHref("https://example.org/rumb/?r=de", "ms", { index, hash: "state=1.abc" }), "/rumb/#state=1.abc");
+  assert.equal(regionHref("https://example.org/rumb/?r=de", "ms", { index, hash: "state=1.abc" }), "/rumb/?r=ms#state=1.abc");
   assert.equal(regionHref("https://example.org/rumb/", "tx", { index, extra: { restore: "1" } }), "/rumb/?r=tx&restore=1");
+  // Returning to the default region (ms) overrides a stored non-default region.
+  const back = new URL(regionHref("https://example.org/rumb/?r=de", "ms", { index }), "https://example.org");
+  assert.equal(chooseRegion(index, { search: back.search, stored: "de" }), "ms");
 });
 
 test("projects saved without a region are Mississippi's", () => {

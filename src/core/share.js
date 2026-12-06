@@ -289,8 +289,9 @@ export function readShare(data, { known, palettes, region }) {
   return { state, camera, dropped };
 }
 
-/** The link for shared text, on the page's own address. */
-export const shareUrl = (location, text) => `${location.origin}${location.pathname}#state=${text}`;
+/** The link for shared text, on the page's own address, with ?r= when a region is given. */
+export const shareUrl = (location, text, region) =>
+  `${location.origin}${location.pathname}${region ? `?r=${encodeURIComponent(region)}` : ""}#state=${text}`;
 
 /** The shared text in a location hash, or null. */
 export function shareFromHash(hash) {

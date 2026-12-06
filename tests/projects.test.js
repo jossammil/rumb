@@ -13,6 +13,8 @@ import {
   structural,
   UndoStack,
 } from "../src/core/projects.js";
+import { clearPrefs } from "../src/core/storage.js";
+import { clearBrowserData, scopeDir } from "../src/panels/reset.js";
 
 const T = 1_000_000_000;
 
@@ -109,4 +111,71 @@ test("undo stack: labels, redo cleared by a new step, limit", () => {
   stack.push({ label: "e" });
   assert.equal(stack.canRedo, false);
   assert.equal(changes.length, 8);
+});
+
+test("browser reset clears only rumb's storage, preserving sibling apps on the same host", async () => {
+  const map = new Map([
+    ["rumb.settings", '{"theme":"hud"}'],
+    ["rumb.region", '"de"'],
+    ["rumb.layout", '{"tree":{}}'],
+    ["plank.theme", '"starship"'],
+    ["pocketr.settings", '{"theme":"dark"}'],
+  ]);
+  const storage = {
+    get length() {
+      return map.size;
+    },
+    key: (i) => [...map.keys()][i] ?? null,
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    removeItem: (k) => map.delete(k),
+  };
+  assert.equal(clearPrefs(storage), 3);
+  assert.deepEqual([...map.keys()], ["plank.theme", "pocketr.settings"]);
+
+  // Full clearBrowserData: default preserves offline caches & other apps' caches/workers.
+  map.set("rumb.region", '"tx"');
+  const cacheNames = new Set(["rumb-pending", "rumb-shell-v1", "rumb-data-ms-abc", "rumb-vendor-v1", "denr-shell-v1"]);
+  const cachesApi = {
+    keys: async () => [...cacheNames],
+    delete: async (k) => cacheNames.delete(k),
+  };
+  let autosaveReset = 0,
+    deletedDb = null;
+  const unreg = [];
+  const serviceWorker = {
+    getRegistrations: async () => [
+      { scope: "https://jossammil.github.io/rumb/", unregister: async () => (unreg.push("rumb"), true) },
+      { scope: "https://jossammil.github.io/denr/", unregister: async () => (unreg.push("denr"), true) },
+    ],
+  };
+  const first = await clearBrowserData({
+    autosave: { reset: async () => autosaveReset++ },
+    storage,
+    cachesApi,
+    serviceWorker,
+    deleteDB: async (name) => (deletedDb = name),
+    includeOffline: false,
+    scopePath: "/rumb/index.html",
+  });
+  assert.equal(scopeDir("/rumb/index.html"), "/rumb/");
+  assert.equal(autosaveReset, 1);
+  assert.equal(deletedDb, "rumb-projects");
+  assert.equal(first.clearedPrefs, 1);
+  assert.deepEqual(first.deletedCaches, ["rumb-pending"]);
+  assert.equal(first.unregisteredWorkers, 0);
+  assert.deepEqual([...cacheNames], ["rumb-shell-v1", "rumb-data-ms-abc", "rumb-vendor-v1", "denr-shell-v1"]);
+
+  // With includeOffline: true, rumb's offline caches and worker go; denr stays untouched.
+  const second = await clearBrowserData({
+    storage,
+    cachesApi,
+    serviceWorker,
+    deleteDB: async () => {},
+    includeOffline: true,
+    scopePath: "/rumb/",
+  });
+  assert.deepEqual(second.deletedCaches.sort(), ["rumb-data-ms-abc", "rumb-shell-v1", "rumb-vendor-v1"]);
+  assert.equal(second.unregisteredWorkers, 1);
+  assert.deepEqual(unreg, ["rumb"]);
+  assert.deepEqual([...cacheNames], ["denr-shell-v1"]);
 });

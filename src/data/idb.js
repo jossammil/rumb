@@ -86,6 +86,7 @@ export async function openProjects({ name = "rumb-projects", onRemote } = {}) {
       get: (s, key) => done(tx.objectStore(s).get(key)),
       put: (s, value, key) => done(tx.objectStore(s).put(value, key)),
       delete: (s, key) => done(tx.objectStore(s).delete(key)),
+      clear: (s) => done(tx.objectStore(s).clear()),
       all: (s) => done(tx.objectStore(s).getAll()),
       keys: (s) => done(tx.objectStore(s).getAllKeys()),
       by: (s, index, value) => done(tx.objectStore(s).index(index).getAll(value)),
@@ -210,10 +211,40 @@ export async function openProjects({ name = "rumb-projects", onRemote } = {}) {
       }),
     getKV: (key) => run(["kv"], "readonly", (t) => t.get("kv", key)),
     setKV: (key, value) => run(["kv"], "readwrite", (t) => (value == null ? t.delete("kv", key) : t.put("kv", value, key))),
+    /** Empties every store and tells other windows to release the database. */
+    async clearAll() {
+      await run(Object.keys(STORES), "readwrite", async (t) => {
+        for (const s of Object.keys(STORES)) await t.clear(s);
+      });
+      tell({ type: "reset" });
+    },
     close() {
       channel?.close();
       db.close();
     },
   };
   return api;
+}
+
+/** Deletes the rumb-projects database; resolves even if another tab briefly blocks deletion. */
+export function deleteProjects(name = "rumb-projects") {
+  if (!globalThis.indexedDB) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, 1500);
+    try {
+      const req = indexedDB.deleteDatabase(name);
+      req.onsuccess = finish;
+      req.onerror = finish;
+      req.onblocked = finish;
+    } catch {
+      finish();
+    }
+  });
 }

@@ -8,19 +8,21 @@ import { number, plural } from "../catalog/format.js";
 import { $, fill, h, report, saveBlob } from "../ui/dom.js";
 
 export function createPublish(app) {
-  // The dialog's choices last while the app is open.
-  const choice = { legend: true, layers: true, width: 800, height: 600, title: "" };
+  // The dialog's choices last while the app is open; the default title follows
+  // the current map until the reader edits it.
+  const choice = { legend: true, layers: true, width: 800, height: 600, title: "", customTitle: false };
 
   async function open() {
     const share = await app.loadShare();
     const { text, trimmed, local } = await share.current();
-    if (!choice.title) choice.title = $("map-title").textContent.trim() || "Map";
+    if (!choice.customTitle) choice.title = $("map-title").textContent.trim() || "Map";
 
     const link = h("input", { id: "publish-link", type: "text", readonly: true, "aria-label": "Viewer link" });
     const code = h("textarea", { id: "publish-embed", readonly: true, rows: 3, "aria-label": "Embed code" });
     const preview = h("a", { id: "publish-preview", target: "_blank", rel: "noopener", text: "Open the viewer ↗" });
+    const region = app.catalog.region.id === app.catalog.index.default ? undefined : app.catalog.region.id;
     const update = () => {
-      const url = viewerUrl(location.href, text, choice);
+      const url = viewerUrl(location.href, text, { ...choice, region });
       link.value = url;
       preview.href = url;
       code.value = embedCode(url, choice);
@@ -103,6 +105,7 @@ export function createPublish(app) {
               "aria-describedby": "publish-title-note",
               oninput: (e) => {
                 choice.title = e.target.value;
+                choice.customTitle = choice.title.trim() !== "";
                 update();
               },
             }),

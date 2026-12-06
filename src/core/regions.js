@@ -23,14 +23,14 @@ export function unknownRegion(index, search = "") {
 }
 
 /**
- * The address that opens region `id` from `href`: ?r= set (or removed for the
- * default region), other query parameters kept, and `hash` (without "#") as
- * the fragment. `extra` adds query parameters, such as restore=1.
+ * The address that opens region `id` from `href`: ?r= set explicitly (even for
+ * the default region, so it overrides the last-used region stored on this
+ * device), other query parameters kept, and `hash` (without "#") as the
+ * fragment. `extra` adds query parameters, such as restore=1.
  */
-export function regionHref(href, id, { index, hash = "", extra = {} } = {}) {
+export function regionHref(href, id, { hash = "", extra = {} } = {}) {
   const url = new URL(href);
-  if (index && id === index.default) url.searchParams.delete("r");
-  else url.searchParams.set("r", id);
+  url.searchParams.set("r", id);
   for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
   url.hash = hash;
   return url.pathname + url.search + url.hash;

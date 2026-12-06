@@ -23,6 +23,12 @@ export async function openProjects(app) {
   const trash = h("ul", { class: "project-list trash", id: "projects-trash" });
   const usage = h("p", { class: "subtle", id: "projects-usage" });
   const persist = h("button", { class: "secondary", id: "projects-persist", text: "Keep my projects on this device" });
+  const reset = h("button", {
+    class: "secondary danger",
+    id: "projects-reset",
+    text: "Reset rumb…",
+    onclick: () => import("./reset.js").then((m) => m.openReset(app), report),
+  });
   const act = (fn) => (ev) => {
     ev.stopPropagation();
     Promise.resolve()
@@ -155,7 +161,7 @@ export async function openProjects(app) {
       h("h3", { text: "Trash" }),
       trash,
       usage,
-      persist,
+      h("div", { class: "dialog-actions start" }, persist, reset),
     ),
   );
   await render();

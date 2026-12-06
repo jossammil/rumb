@@ -2427,7 +2427,17 @@ await check("regions", async () => {
   await Promise.all([p.waitForURL(/\?r=de/), p.keyboard.press("Enter")]);
   await ready(p);
   await waitText("#foot-status", "262 features", p);
-  await p.goto(base + "?r=ms");
+  // Returning to Mississippi through the state picker overrides the stored Delaware preference.
+  await p.click("#brand-region");
+  await p.locator("#region-results [data-region=de][aria-current=true]").waitFor();
+  await p.fill("#region-term", "mississippi");
+  expect((await p.locator("#region-results [data-region]").count()) === 1, "one match for mississippi");
+  await Promise.all([p.waitForURL(/\?r=ms/), p.keyboard.press("Enter")]);
+  await ready(p);
+  await waitText("#foot-status", "878 features", p);
+  expect((await p.textContent("#brand-region")).trim() === "MS", "brand back to MS");
+  // Visiting the bare address now stays on Mississippi.
+  await p.goto(base);
   await ready(p);
   await waitText("#foot-status", "878 features", p);
   await p.goto(base + "?r=de");
@@ -2446,6 +2456,7 @@ await check("regions", async () => {
   await p.keyboard.press("u");
   await p.locator("#share-link").waitFor();
   const url = (await p.inputValue("#share-link")).replace(/^https?:\/\/[^/]+/, origin);
+  expect(url.includes("?r=de#state="), "Delaware share link carries ?r=de: " + url);
   const plain = url.replace(/[?&]r=de/, "").replace(/\?(?=#)/, "");
   expect(!plain.includes("r=de") && plain.includes("#state="), "link without ?r=: " + plain);
   const q = await openPage();
@@ -2470,6 +2481,75 @@ await check("regions", async () => {
   expect(after.region === "de" && after.palette === "Viridis" && !after.search.includes("restore") && after.pending === 0, JSON.stringify(after));
   await m.context().close();
   await q.context().close();
+  await p.context().close();
+});
+
+await check("fullscreen", async () => {
+  const p = await openPage();
+  const supported = await p.evaluate(() => !!document.fullscreenEnabled);
+  if (supported) {
+    await p.locator("#fullscreen-btn").waitFor({ state: "visible" });
+    expect((await p.getAttribute("#fullscreen-btn", "aria-pressed")) === "false", "starts not pressed");
+  }
+  await p.click('.menubar-item[data-menu="view"]');
+  await p.locator('.menu-item[data-command="fullscreen"]').waitFor({ state: "visible" });
+  await p.keyboard.press("Escape");
+  if (supported) {
+    await p.click("#fullscreen-btn");
+    const entered = await p.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 2000 }).then(() => true, () => false);
+    if (entered) {
+      await p.waitForFunction(() => document.getElementById("fullscreen-btn")?.getAttribute("aria-pressed") === "true");
+      expect((await p.getAttribute("#fullscreen-btn", "aria-label")) === "Leave full screen", "leave label");
+      await p.click("#fullscreen-btn");
+      await p.waitForFunction(() => !document.fullscreenElement);
+      await p.waitForFunction(() => document.getElementById("fullscreen-btn")?.getAttribute("aria-pressed") === "false");
+    }
+  }
+  await p.context().close();
+});
+
+await check("reset-browser", async () => {
+  const p = await openPage();
+  // Seed a sibling app key on the same origin (e.g. Plank) to verify reset leaves it alone.
+  await p.evaluate(() => localStorage.setItem("plank.test", "keep"));
+  // Switch to Delaware, change theme and autosave a project.
+  await p.click("#brand-region");
+  await p.fill("#region-term", "dela");
+  await Promise.all([p.waitForURL(/\?r=de/), p.keyboard.press("Enter")]);
+  await ready(p);
+  await waitText("#foot-status", "262 features", p);
+  await p.evaluate(() => {
+    window.rumb.appearance({ theme: "hud" });
+    window.rumb.app.store.set({ palette: "Ember" });
+  });
+  await autosaved(p);
+  // Reach Reset rumb from Projects on this device (also verifies modal transition).
+  await p.evaluate(() => window.rumb.app.runCommand("projects"));
+  await p.locator("#projects-list li.open").waitFor();
+  await p.click("#projects-reset");
+  await p.locator("#reset-confirm").waitFor({ state: "visible" });
+  expect((await p.isChecked("#reset-offline")) === false, "offline cache checkbox starts unchecked");
+  await Promise.all([p.waitForURL((u) => u.pathname === basePath && !u.search && !u.hash), p.click("#reset-confirm")]);
+  await ready(p);
+  await waitText("#foot-status", "878 features", p);
+  await p.waitForFunction(() => window.rumb.app.autosave);
+  const after = await p.evaluate(async () => ({
+    region: window.rumb.app.catalog.region.id,
+    theme: document.documentElement.dataset.theme,
+    palette: window.rumb.state.palette,
+    stack: window.rumb.state.stack.length,
+    projects: (await window.rumb.app.autosave.store.list()).length,
+    sibling: localStorage.getItem("plank.test"),
+  }));
+  expect(
+    after.region === "ms" &&
+      after.theme.startsWith("workstation-") &&
+      after.palette === "Lagoon" &&
+      after.stack === 1 &&
+      after.projects === 0 &&
+      after.sibling === "keep",
+    JSON.stringify(after),
+  );
   await p.context().close();
 });
 
@@ -4248,6 +4328,11 @@ await check("viewer-link", async () => {
   expect(look.legend && look.title === "Mississippi", "legend or title " + JSON.stringify(look));
   expect(look.boxes.join() === look.stack.join(), "layer list " + look.boxes + " vs " + look.stack);
   expect(look.autosave === null, "autosave ran in a viewer");
+  const vfs = await v.evaluate(() => ({
+    supported: !!document.fullscreenEnabled,
+    visible: !!document.getElementById("viewer-fullscreen")?.offsetParent,
+  }));
+  if (vfs.supported) expect(vfs.visible, "viewer fullscreen button hidden");
   // A click opens the feature's popup, with nothing to change.
   const box = await v.locator("#map").boundingBox();
   await v.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.5);

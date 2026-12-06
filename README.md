@@ -32,6 +32,10 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   - The status bar shows the cursor position, a scale you can type (1:24000),
     the zoom, the CRS, timings, whether the project is saved, and new
     messages.
+  - **Full screen** (the toolbar button beside Layout, **View ▸ Full screen**,
+    or **Ctrl/⌘ Alt F**) hides the browser's bars on computers and Android.
+    On iPhone and iPad, Safari cannot keep pages full screen while you type,
+    so the button points to Share › Add to Home Screen instead.
   - On a phone, one panel at a time, picked along the foot.
 - **Maps.** Choropleths of any numeric field (graduated), colors by category,
   proportional symbols, rules, or a single color, picked QGIS-style: a
@@ -333,6 +337,11 @@ navigator's course of constant bearing. It was called Field Atlas (repository
   project file** writes a `.rumb` file (a ZIP) with your imported files,
   reference data, settings, SQL and results, to move or share; **Open a
   project file** restores it. Field Atlas `.bgis` projects still open.
+  **Project ▸ Reset rumb…** (also in **Projects on this device**) clears
+  rumb's autosaved projects, version history, imported files and browser
+  settings and returns to the default Mississippi workspace (with an option to
+  also clear cached offline files); other apps on the same host and exported
+  `.rumb` files are untouched.
 - **Offline.** Install it as an app, or choose **Download for offline** in the
   palette. The map, SQL and statistics then work with no network. Web
   service layers are not kept offline; download their features first.
@@ -366,6 +375,7 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 | --- | --- |
 | Ctrl/⌘ K or `:` | Command palette: commands, layers, measures, themes, places, coordinates |
 | 1 2 3 4 5 | Layouts: Workstation, Compare, Data and SQL, Map only, Print |
+| Ctrl/⌘ Alt F | Full screen |
 | F10 | The menu bar (arrow keys move through it) |
 | L S A | Layers, layer properties, spatial analysis settings |
 | N, J / K | Add a layer from the library; the layer below / above becomes current |

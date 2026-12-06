@@ -52,6 +52,7 @@ test("a share keeps catalog layers and settings, never imports, SQL or results",
   assert.ok(encoded.startsWith("1.") && encoded.length < 600, "compressed: " + encoded.length);
   assert.equal(shareFromHash("#state=" + encoded), encoded);
   assert.equal(shareUrl({ origin: "https://x.org", pathname: "/rumb/" }, encoded), "https://x.org/rumb/#state=" + encoded);
+  assert.equal(shareUrl({ origin: "https://x.org", pathname: "/rumb/" }, encoded, "de"), "https://x.org/rumb/?r=de#state=" + encoded);
   // And back.
   const { state, camera, dropped } = readShare(await decodeShare(encoded), options);
   assert.deepEqual(dropped, []);

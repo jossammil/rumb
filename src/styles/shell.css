@@ -2,12 +2,12 @@
 
 /* Top bar */
 .appbar {
-  height: var(--appbar-h);
+  height: calc(var(--appbar-h) + env(safe-area-inset-top));
   flex: none;
   display: flex;
   align-items: center;
   gap: 18px;
-  padding: 0 12px 0 0;
+  padding: env(safe-area-inset-top) calc(12px + env(safe-area-inset-right)) 0 env(safe-area-inset-left);
   background: var(--bg1);
   border-bottom: 1px solid var(--line-strong);
 }
@@ -285,12 +285,12 @@
 
 /* Status bar */
 .statusbar {
-  height: var(--statusbar-h);
+  height: calc(var(--statusbar-h) + env(safe-area-inset-bottom));
   flex: none;
   display: flex;
   align-items: center;
   gap: 0;
-  padding: 0 0 0 10px;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) calc(10px + env(safe-area-inset-left));
   background: var(--bg1);
   border-top: 1px solid var(--line-strong);
   font: 0.76rem/1 var(--mono-font);
@@ -824,8 +824,22 @@ button.project-name:hover {
   padding: 2px 8px;
   font-size: 0.85em;
 }
-.project-actions button.danger {
-  color: var(--danger, #b42318);
+.project-actions button.danger,
+.dialog-body button.danger {
+  color: var(--sem-error, #b42318);
+  border-color: color-mix(in srgb, var(--sem-error, #b42318) 55%, var(--line-strong));
+}
+.dialog-body button.danger:hover {
+  background: color-mix(in srgb, var(--sem-error, #b42318) 12%, transparent);
+}
+.reset-list {
+  margin: 6px 0 10px;
+  padding-left: 18px;
+  color: var(--text2);
+  font-size: 0.9em;
+}
+.reset-list li {
+  margin: 3px 0;
 }
 .projects h3 {
   margin: 4px 0 0;
