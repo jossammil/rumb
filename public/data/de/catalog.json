@@ -89,6 +89,7 @@
   }
  },
  "library": "layers/library.json",
+ "geoCatalog": "geo/catalog.json",
  "tiles": "tiles/tiles.json",
  "layers": [
   {
