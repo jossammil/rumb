@@ -25,7 +25,7 @@ export function openHelp(version) {
       h("p", null, h("em", { text: ABOUT.credit })),
       h("h3", { text: "Keyboard" }),
       table,
-      h("p", { class: "subtle", text: "Single-letter keys work when the cursor is not in a text box." }),
+      h("p", { class: "subtle", text: "Ctrl and Ctrl+Alt combinations work from anywhere (including text boxes). Single-letter keys work when the cursor is not in a text box." }),
     ),
   );
   $("dialog").showModal();

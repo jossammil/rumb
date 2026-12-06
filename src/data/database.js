@@ -309,7 +309,11 @@ export async function openDatabase({ reference }) {
           expr = "ST_Transform(" + expr + ", " + sqlString(spatial.sourceCRS) + ", 'EPSG:4326', always_xy:=true)";
         select = "SELECT * " + (drop ? "EXCLUDE (" + ident(drop) + ")" : "") + ", " + expr + " AS geometry FROM " + from;
       }
-      await conn.query("CREATE TEMP VIEW " + ident(name) + " AS " + select);
+      if (choices.materialize) {
+        await conn.query("CREATE TEMP TABLE " + ident(name) + " AS " + select);
+      } else {
+        await conn.query("CREATE TEMP VIEW " + ident(name) + " AS " + select);
+      }
       const columns = await describe("SELECT * FROM " + ident(name));
       const geometry = columns.find((c) => isGeo(c.type))?.name || null;
       const rows = await count(name);
@@ -318,10 +322,12 @@ export async function openDatabase({ reference }) {
         await conn.query(
           "SELECT ST_AsText(ST_Centroid(" + ident(geometry) + ")) FROM " + ident(name) + " WHERE " + ident(geometry) + " IS NOT NULL LIMIT 1",
         );
-      sources.set(name, { paths: reg.paths, columns, geometry, rows });
+      // A materialized temp table holds its own decoded copy, so drop the raw input buffer.
+      if (choices.materialize) await unregister(reg);
+      sources.set(name, { paths: choices.materialize ? [] : reg.paths, columns, geometry, rows });
       return inspect(name);
     } catch (error) {
-      await conn.query("DROP VIEW IF EXISTS " + ident(name)).catch(() => {});
+      await conn.query((choices.materialize ? "DROP TABLE IF EXISTS " : "DROP VIEW IF EXISTS ") + ident(name)).catch(() => {});
       await unregister(reg);
       throw error;
     }
@@ -478,15 +484,24 @@ export async function openDatabase({ reference }) {
       seen = 0,
       truncated = false;
     for await (const batch of stream) {
-      for (const arrowRow of batch) {
-        const row = plain(arrowRow.toJSON());
-        const raw = row[gname];
+      const fields = batch.schema.fields;
+      const colCount = fields.length;
+      const names = fields.map((f) => f.name);
+      const vectors = fields.map((_, c) => batch.getChildAt(c));
+      const gCol = geom ? names.indexOf(gname) : -1;
+      for (let r = 0; r < batch.numRows; r++) {
+        const raw = gCol >= 0 ? vectors[gCol].get(r) : null;
         bytes += raw?.length || 0;
         if (++seen > limit || bytes > maxBytes) {
           truncated = seen > limit ? "rows" : "bytes";
           break;
         }
-        if (geom) delete row[gname];
+        const row = {};
+        for (let c = 0; c < colCount; c++) {
+          if (c === gCol) continue;
+          const v = vectors[c].get(r);
+          row[names[c]] = v == null || typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : plain(v);
+        }
         const geometry = geom
           ? JSON.parse(raw)
           : displayIndex.get(String(row[id]).trim());
@@ -514,7 +529,7 @@ export async function openDatabase({ reference }) {
       }
       used.add(feature.id);
     }
-    return { collection: { type: "FeatureCollection", features }, truncated };
+    return { collection: { type: "FeatureCollection", features }, truncated, seen };
   }
   function joinSQL(name, key) {
     const source = checkSource(name);
@@ -751,7 +766,7 @@ export async function openDatabase({ reference }) {
     await engine.terminate();
   }
   try {
-    await addSource({ files: [reference.file], main: reference.file.name, reader: "parquet" }, refTable);
+    await addSource({ files: [reference.file], main: reference.file.name, reader: "parquet" }, refTable, { materialize: true });
     // A streaming result owns the connection until its last batch. Queue concurrent
     // UI calls so a new preview cannot overwrite an in-flight export or map stream.
     let queue = Promise.resolve();
@@ -771,6 +786,7 @@ export async function openDatabase({ reference }) {
       extentOf: serial(extentOf),
       reproject: serial(reproject),
       addTable: serial(addTable),
+      describeQuery: serial(async (input) => describe("SELECT * FROM (" + (await selectStatement(input)) + ") AS described")),
       query: serial(query),
       mapQuery: serial(mapQuery),
       joinSQL,

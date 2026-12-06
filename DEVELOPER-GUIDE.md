@@ -1083,7 +1083,11 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
   GPU and on the CPU, and fails if their p-values differ. On 2026-12-02
   (Apple M-series): Chrome with Metal, local Moran 14.8 s on the CPU and
   2.2 s on the GPU, the scan 21.4 s and 2.1 s; WebKit 22.2 s and 3.4 s,
-  11.4 s and 3.0 s.
+  11.4 s and 3.0 s. `node scripts/benchmark-browser.mjs --lean` measures JS
+  heap and longest animation frame across stacked-layer Shift-clicks, restyle,
+  and a 9,129-row "In view" table pan (2026-12-06, SwiftShader Chrome: 20
+  Shift-clicks longest frame 167 ms → 83 ms, restyle longest frame
+  100 ms → 50 ms, post-table heap 19.15 MB → 18.65 MB).
 - CI (`.github/workflows/test.yml`) runs both on Chromium and WebKit, and a
   failure in either fails the run. On Linux, WebKit reports work it refuses
   for a page being left ("Cannot load blob:… due to access control checks",
@@ -1205,6 +1209,3 @@ Ideas that were tried or suggested and set aside, with what they wait on.
   at load with a fallback, the thread count in the status bar, and keeping
   only the needed build offline) is kept on the maintainer's
   `isolation-threads` branch.
-- **Calmer access links.** At state zoom, access links with a 30-mile
-  catchment cover the map. Lower opacity at low zoom, or a "nearest
-  facility only" option, would make the pattern easier to read.

@@ -3003,6 +3003,61 @@ await check("keys", async () => {
   await p.context().close();
 });
 
+await check("ux-keys-overlays", async () => {
+  const p = await openPage();
+  // No outer-page vertical or horizontal scroll.
+  const fitViewport = async (label) => {
+    const m = await p.evaluate(() => ({
+      sh: document.documentElement.scrollHeight,
+      ih: window.innerHeight,
+      sw: document.documentElement.scrollWidth,
+      iw: window.innerWidth,
+    }));
+    expect(m.sh <= m.ih && m.sw <= m.iw, label + " overflowed viewport: " + JSON.stringify(m));
+  };
+  await fitViewport("desktop");
+  await p.setViewportSize({ width: 900, height: 560 });
+  await fitViewport("compact desktop");
+  await p.setViewportSize({ width: 1280, height: 800 });
+
+  // Ctrl+Alt+O hides all map overlays and restores them on second press.
+  await p.locator(".map-title").waitFor();
+  await p.locator("#legend").waitFor();
+  await p.keyboard.press("Control+Alt+KeyO");
+  await p.locator(".map-title").waitFor({ state: "hidden" });
+  await p.locator("#legend").waitFor({ state: "hidden" });
+  await p.locator(".map-controls").waitFor({ state: "hidden" });
+  await p.locator(".attribution").waitFor({ state: "hidden" });
+  await p.keyboard.press("Control+Alt+KeyO");
+  await p.locator(".map-title").waitFor();
+  await p.locator("#legend").waitFor();
+
+  // Individual overlay toggle persists across reload.
+  await p.evaluate(() => window.rumb.runCommand("overlay-title"));
+  await p.locator(".map-title").waitFor({ state: "hidden" });
+  await p.locator("#legend").waitFor();
+  await p.reload();
+  await waitText("#foot-status", "878 features", p);
+  await p.locator(".map-title").waitFor({ state: "hidden" });
+  await p.locator("#legend").waitFor();
+  await p.evaluate(() => window.rumb.runCommand("overlay-title"));
+  await p.locator(".map-title").waitFor();
+
+  // Ctrl+` cycles pane focus; Ctrl+Alt+ArrowRight cycles tabs; Ctrl+Alt works inside inputs.
+  await p.keyboard.press("Control+Backquote");
+  const firstPane = await p.evaluate(() => document.activeElement?.closest(".pane")?.dataset.pane || null);
+  expect(!!firstPane, "Ctrl+` did not focus a pane");
+  await p.keyboard.press("Control+Backquote");
+  const secondPane = await p.evaluate(() => document.activeElement?.closest(".pane")?.dataset.pane || null);
+  expect(secondPane && secondPane !== firstPane, "second Ctrl+` did not move to another pane");
+  await openPanel(p, "sql");
+  await p.click("#sql-input");
+  await p.keyboard.press("Control+Alt+KeyL");
+  const activeInLayers = await p.evaluate(() => !!document.activeElement?.closest("#sec-layers"));
+  expect(activeInLayers, "Ctrl+Alt+L did not focus Layers from inside #sql-input");
+  await p.context().close();
+});
+
 await check("docks", async () => {
   const p = await openPage();
   const paneOf = (panel) => p.evaluate((id) => document.querySelector(`.pane-tab-wrap[data-panel="${id}"]`)?.closest(".pane").dataset.pane, panel);

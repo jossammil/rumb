@@ -81,6 +81,41 @@ export const BOOT_CHOICES = [
   ["off", "Never"],
 ];
 
+/** Floating boxes drawn over the main map canvas that the reader can hide. */
+export const MAP_OVERLAYS = [
+  ["title", "Map title"],
+  ["legend", "Legend"],
+  ["controls", "Zoom and scale"],
+  ["attribution", "Attribution"],
+];
+
+export function normalizeOverlays(raw) {
+  const o = raw && typeof raw === "object" ? raw : {};
+  return {
+    title: o.title !== false,
+    legend: o.legend !== false,
+    controls: o.controls !== false,
+    attribution: o.attribution !== false,
+  };
+}
+
+/** True when every map overlay box is hidden. */
+export const overlaysHidden = (overlays) => {
+  const o = normalizeOverlays(overlays);
+  return MAP_OVERLAYS.every(([k]) => !o[k]);
+};
+
+/**
+ * Toggles all map overlays off when any are visible, or restores `previous`
+ * (defaulting to all visible) when all are hidden.
+ */
+export function toggledOverlays(current, previous = null) {
+  const cur = normalizeOverlays(current);
+  if (!overlaysHidden(cur)) return { title: false, legend: false, controls: false, attribution: false };
+  const prev = normalizeOverlays(previous);
+  return overlaysHidden(prev) ? { title: true, legend: true, controls: true, attribution: true } : prev;
+}
+
 export function normalizeSettings(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
   return {
@@ -95,6 +130,7 @@ export function normalizeSettings(raw) {
     // Permutation tests on the GPU where WebGPU is available and the job is
     // large; "always" (set from the console, for tests) uses any adapter.
     gpu: s.gpu === "off" || s.gpu === "always" ? s.gpu : "auto",
+    overlays: normalizeOverlays(s.overlays),
   };
 }
 

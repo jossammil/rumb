@@ -10,6 +10,49 @@ export const HISTORY_LIMIT = 50;
 export const SNAPSHOT_INTERVAL = 5 * 60 * 1000;
 export const TRASH_DAYS = 30;
 export const UNDO_LIMIT = 100;
+export const UNDO_BYTE_BUDGET = 150 * 1024 * 1024;
+
+// Stable per-object token and cached byte estimate for GeoJSON collections so
+// changedKeys() and UndoStack stay O(1) without stringifying megabytes of geometry.
+const collectionIds = new WeakMap();
+const collectionSizes = new WeakMap();
+let nextCollectionId = 1;
+function collectionToken(c) {
+  if (!c || typeof c !== "object") return c;
+  let id = collectionIds.get(c);
+  if (!id) collectionIds.set(c, (id = nextCollectionId++));
+  return id;
+}
+function coordBytes(coords) {
+  if (!Array.isArray(coords)) return 0;
+  if (typeof coords[0] === "number") return 24;
+  let n = 0;
+  for (let i = 0; i < coords.length; i++) n += coordBytes(coords[i]);
+  return n;
+}
+function geomBytes(g) {
+  if (!g) return 0;
+  if (g.geometries) return g.geometries.reduce((s, x) => s + geomBytes(x), 0);
+  return coordBytes(g.coordinates);
+}
+/** Fast, cached estimate of a FeatureCollection's in-memory byte footprint. */
+export function estimateCollectionBytes(c) {
+  if (!c || typeof c !== "object" || !Array.isArray(c.features)) return 0;
+  const hit = collectionSizes.get(c);
+  if (hit != null) return hit;
+  let bytes = 64;
+  for (const f of c.features) {
+    const props = f?.properties ? Object.keys(f.properties).length * 48 : 0;
+    bytes += 128 + props + geomBytes(f?.geometry);
+  }
+  collectionSizes.set(c, bytes);
+  return bytes;
+}
+
+function normalizeLayersForDiff(layers) {
+  if (!Array.isArray(layers)) return layers;
+  return layers.map((l) => (l && typeof l === "object" && "collection" in l ? { ...l, collection: { __token: collectionToken(l.collection) } } : l));
+}
 
 /** State keys that change while looking around: not edits, not undo steps. */
 export const PASSING_KEYS = new Set(["view", "inspector", "selected", "picks", "result", "sql"]);
@@ -73,7 +116,12 @@ export function structural(before, after) {
 /** The keys whose values differ, ignoring PASSING_KEYS. */
 export function changedKeys(before, after) {
   const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
-  return [...keys].filter((k) => !PASSING_KEYS.has(k) && stableJSON(before?.[k]) !== stableJSON(after?.[k]));
+  return [...keys].filter((k) => {
+    if (PASSING_KEYS.has(k)) return false;
+    const a = k === "layers" ? normalizeLayersForDiff(before?.[k]) : before?.[k];
+    const b = k === "layers" ? normalizeLayersForDiff(after?.[k]) : after?.[k];
+    return stableJSON(a) !== stableJSON(b);
+  });
 }
 
 /**
@@ -122,21 +170,47 @@ export function describeChange(before, after, nameOf = (id) => id) {
 
 /**
  * Undo and redo of labelled steps, each { label, before, after }: the app
- * applies `before` to undo and `after` to redo. At most `max` are kept.
+ * applies `before` to undo and `after` to redo. At most `max` steps and
+ * `maxBytes` of unique retained layer collections are kept.
  * (Pocket R's UndoStack, holding states rather than functions.)
  */
 export class UndoStack {
-  constructor({ max = UNDO_LIMIT, onChange } = {}) {
+  constructor({ max = UNDO_LIMIT, maxBytes = UNDO_BYTE_BUDGET, onChange } = {}) {
     this.max = max;
+    this.maxBytes = maxBytes;
     this.onChange = onChange;
     this.done = [];
     this.undone = [];
   }
+  /** Estimated bytes of unique layer collections held across undo and redo. */
+  get bytes() {
+    const seen = new Set();
+    let total = 0;
+    const scan = (state) => {
+      for (const l of state?.layers || []) {
+        const c = l?.collection;
+        if (c && !seen.has(c)) {
+          seen.add(c);
+          total += estimateCollectionBytes(c);
+        }
+      }
+    };
+    for (const s of this.done) {
+      scan(s.before);
+      scan(s.after);
+    }
+    for (const s of this.undone) {
+      scan(s.before);
+      scan(s.after);
+    }
+    return total;
+  }
   /** Records a step that has just happened. */
   push(step) {
     this.done.push(step);
-    if (this.done.length > this.max) this.done.shift();
     this.undone = [];
+    while (this.done.length > this.max) this.done.shift();
+    while (this.done.length > 1 && this.maxBytes > 0 && this.bytes > this.maxBytes) this.done.shift();
     this.onChange?.(this);
   }
   get canUndo() {

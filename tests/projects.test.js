@@ -2,8 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  changedKeys,
   copyName,
   describeChange,
+  estimateCollectionBytes,
   expired,
   onlySwitch,
   prunable,
@@ -178,4 +180,38 @@ test("browser reset clears only rumb's storage, preserving sibling apps on the s
   assert.equal(second.unregisteredWorkers, 1);
   assert.deepEqual(unreg, ["rumb"]);
   assert.deepEqual([...cacheNames], ["denr-shell-v1"]);
+});
+
+test("UndoStack drops oldest steps past its byte budget and changedKeys diffs collections by identity", () => {
+  const makeCollection = (n) => ({
+    type: "FeatureCollection",
+    features: Array.from({ length: n }, (_, i) => ({
+      type: "Feature",
+      id: "f" + i,
+      properties: { a: i, b: "x" },
+      geometry: { type: "Point", coordinates: [i, i] },
+    })),
+  });
+  const c1 = makeCollection(10);
+  const c2 = makeCollection(10);
+  const c3 = makeCollection(10);
+  const oneSize = estimateCollectionBytes(c1);
+  assert.ok(oneSize > 1000, "collection estimate scales with features");
+  assert.deepEqual(
+    changedKeys({ layers: [{ id: "a", collection: c1 }] }, { layers: [{ id: "a", collection: c1 }] }),
+    [],
+    "identical collection reference reports no change",
+  );
+  assert.deepEqual(
+    changedKeys({ layers: [{ id: "a", collection: c1 }] }, { layers: [{ id: "a", collection: c2 }] }),
+    ["layers"],
+    "replaced collection reference reports layers changed",
+  );
+  const stack = new UndoStack({ maxBytes: Math.round(oneSize * 2.5) });
+  stack.push({ label: "s1", before: { layers: [] }, after: { layers: [{ id: "a", collection: c1 }] } });
+  stack.push({ label: "s2", before: { layers: [{ id: "a", collection: c1 }] }, after: { layers: [{ id: "a", collection: c2 }] } });
+  stack.push({ label: "s3", before: { layers: [{ id: "a", collection: c2 }] }, after: { layers: [{ id: "a", collection: c3 }] } });
+  assert.equal(stack.done.length, 1, "drops oldest steps until unique collections fit within byte budget");
+  assert.equal(stack.done[0].label, "s3");
+  assert.equal(stack.bytes, oneSize * 2);
 });

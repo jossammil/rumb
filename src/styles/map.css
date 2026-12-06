@@ -15,6 +15,14 @@
 .maplibregl-canvas:focus {
   outline: none;
 }
+/* User-toggled map overlays (View ▸ Map overlays; ignored in ?viewer=1 embeds). */
+:root:not(.viewer)[data-hide-title="1"] .map-title,
+:root:not(.viewer)[data-hide-legend="1"] #legend,
+:root:not(.viewer)[data-hide-controls="1"] .map-controls,
+:root:not(.viewer)[data-hide-controls="1"] .maplibregl-ctrl-scale,
+:root:not(.viewer)[data-hide-attribution="1"] .attribution {
+  display: none !important;
+}
 /* Cards over the map share one look. */
 .map-title,
 .map-controls,

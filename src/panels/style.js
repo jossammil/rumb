@@ -39,11 +39,33 @@ import { rasterLegend } from "../raster/layers.js";
 export function createStyle(app) {
   let items = [],
     others = [],
+    focusSizes = null,
     lastCuts = [],
     lookTitle = null,
     wasTall = false;
   /** Each layer's features as last drawn (with __rumb_color and __rumb_class), for exports. */
   const lastDrawn = new Map();
+  /** Per-layer draw cache: skips colorize/setData/deck when nothing affecting this layer changed. */
+  const drawCache = new Map();
+  let valuesCollection = null;
+  let lastNeutralKey = "";
+  const viewKeyOf = (v) =>
+    JSON.stringify([
+      v.measure,
+      v.category,
+      v.symbolRules,
+      v.palette,
+      v.classification,
+      v.count,
+      v.breaks,
+      v.reverse,
+      v.customRamp,
+      v.continuous,
+      v.classEdits,
+      v.categoryStyle,
+      v.legendFormat,
+      v.mode,
+    ]);
   /** Each stacked layer's legend as last drawn (rowLegend), by id. */
   let rowLegends = new Map();
   /** Features of the active layer by ID, as last drawn. */
@@ -468,7 +490,7 @@ export function createStyle(app) {
     return { colors: [drawn.uniform], items: [] };
   }
 
-  /** Colors every stacked layer, redraws the map and the legend, then the inspector. */
+  /** Colors every stacked layer that changed, redraws the map and the legend, then the inspector. */
   function draw() {
     const { state } = app;
     if (state.view === "compare") return;
@@ -477,6 +499,11 @@ export function createStyle(app) {
     others = [];
     const legends = new Map();
     const hide = state.filterMode === "hide";
+    const neutrals = neutralColors();
+    const neutralKey = neutrals.na + "|" + neutrals.ns;
+    const inStack = new Set(state.stack.map((e) => e.id));
+    for (const id of drawCache.keys()) if (!inStack.has(id)) drawCache.delete(id);
+    for (const id of lastDrawn.keys()) if (!inStack.has(id)) lastDrawn.delete(id);
     for (const e of state.stack) {
       const l = app.layerById(e.id);
       if (!l || !app.atlas.has(e.id)) continue;
@@ -498,30 +525,66 @@ export function createStyle(app) {
         continue;
       }
       // A layer being edited draws from the edit session.
-      const drawn = colorize(app.editing?.shown(l) || l, viewOf(l));
-      lastDrawn.set(e.id, drawn.annotated);
-      // The spatial filter dims (or hides) what it leaves out.
-      const kept = app.filter?.keptFor(l);
-      let features = drawn.annotated;
-      if (features.some((f) => f.properties.__rumb_hidden)) features = features.filter((f) => !f.properties.__rumb_hidden);
-      if (kept)
-        features = hide
-          ? features.filter((f) => kept.has(f.properties.__rumb_id))
-          : features.map((f) =>
-              kept.has(f.properties.__rumb_id) ? f : { ...f, properties: { ...f.properties, __rumb_out: true } },
-            );
-      // A point layer may be drawn as hexagons or a heatmap (deck.gl) instead.
-      const kind = app.kindOf(l);
-      app.atlas.setData(e.id, drawn.sized && kind === "polygon" ? features.concat(centrePoints(features)) : features);
-      const look =
-        kind === "point" ? pointLook(e.id, features, e.style, viewOf(l)) : kind === "line" ? lineLook(e.id, features, e.style, viewOf(l)) : null;
-      app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
+      const shown = app.editing?.shown(l) || l;
+      const view = viewOf(l);
+      const kept = app.filter?.keptFor(l) || null;
+      const gen = app.atlas.generation?.(e.id) || 0;
+      const vKey = viewKeyOf(view);
+      const sKey = JSON.stringify(e.style || null);
+      const hit = drawCache.get(e.id);
+      let drawn, look, row;
+      if (
+        hit &&
+        hit.gen === gen &&
+        hit.collection === shown.collection &&
+        hit.name === l.name &&
+        hit.vKey === vKey &&
+        hit.sKey === sKey &&
+        hit.result === view.result &&
+        hit.kept === kept &&
+        hit.hide === hide &&
+        hit.neutralKey === neutralKey
+      ) {
+        ({ drawn, look, row } = hit);
+      } else {
+        drawn = colorize(shown, view);
+        lastDrawn.set(e.id, drawn.annotated);
+        // The spatial filter dims (or hides) what it leaves out.
+        let features = drawn.annotated;
+        if (features.some((f) => f.properties.__rumb_hidden)) features = features.filter((f) => !f.properties.__rumb_hidden);
+        if (kept)
+          features = hide
+            ? features.filter((f) => kept.has(f.properties.__rumb_id))
+            : features.map((f) =>
+                kept.has(f.properties.__rumb_id) ? f : { ...f, properties: { ...f.properties, __rumb_out: true } },
+              );
+        // A point layer may be drawn as hexagons or a heatmap (deck.gl) instead.
+        const kind = app.kindOf(l);
+        app.atlas.setData(e.id, drawn.sized && kind === "polygon" ? features.concat(centrePoints(features)) : features);
+        look =
+          kind === "point" ? pointLook(e.id, features, e.style, view) : kind === "line" ? lineLook(e.id, features, e.style, view) : null;
+        app.atlas.setDeck("look:" + e.id, e.id, look?.descriptions || null);
+        row = rowLegend(l, drawn, look);
+        if (drawn.sized && !look) row.sizes = drawn.sized;
+        // Print lists a hexagon look's classes (the Layers panel shows its ramp).
+        if (look?.render === "hexbin") row.classes = classItems(look.legend.colors, look.legend.cuts, null).filter((x) => !x.missing);
+        drawCache.set(e.id, {
+          gen,
+          collection: shown.collection,
+          name: l.name,
+          vKey,
+          sKey,
+          result: view.result,
+          kept,
+          hide,
+          neutralKey,
+          drawn,
+          look,
+          row,
+        });
+      }
       // Access links an access spec asks for (main.js accessDecks).
       app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
-      const row = rowLegend(l, drawn, look);
-      if (drawn.sized && !look) row.sizes = drawn.sized;
-      // Print lists a hexagon look's classes (the Layers panel shows its ramp).
-      if (look?.render === "hexbin") row.classes = classItems(look.legend.colors, look.legend.cuts, null).filter((x) => !x.missing);
       legends.set(e.id, row);
       if (e.id === state.active) {
         focus = drawn;
@@ -544,8 +607,12 @@ export function createStyle(app) {
     if (tall !== wasTall) app.atlas.tilt(tall);
     wasTall = tall;
     const l = app.layer();
-    values.clear();
-    for (const f of l.collection.features) values.set(featureId(f), f);
+    if (valuesCollection !== l.collection) {
+      valuesCollection = l.collection;
+      values.clear();
+      for (const f of l.collection.features) values.set(featureId(f), f);
+    }
+    lastNeutralKey = neutralKey;
     const drawnFocus = focus || colorize(l, state);
     const { data, cuts, colors, cats, clustered, clusterColor, method, classes, uniform, na, suppressed, gaps, hatched } =
       drawnFocus;
@@ -630,8 +697,9 @@ export function createStyle(app) {
       });
     }
     // Proportional symbols add their sizes, above any action.
-    if (drawnFocus.sized && !focusLook) {
-      const sizes = sizeLegend(drawnFocus.sized),
+    focusSizes = drawnFocus.sized && !focusLook ? drawnFocus.sized : null;
+    if (focusSizes) {
+      const sizes = sizeLegend(focusSizes),
         button = legend.querySelector(":scope > button");
       if (button) button.before(sizes);
       else legend.append(sizes);
@@ -689,6 +757,8 @@ export function createStyle(app) {
     values,
     /** Legend entries as drawn, for the PNG export. */
     legendItems: () => items,
+    /** Proportional symbol size steps as drawn, for the PNG export (or null). */
+    legendSizes: () => focusSizes,
     /** The other shown layers' legend entries, top first: { name, kind, colors, note, credit }. */
     legendOthers: () => others,
     legendSpecs,

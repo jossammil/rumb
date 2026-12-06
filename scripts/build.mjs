@@ -75,6 +75,7 @@ for (const entry of await readdir("dist/data", { withFileTypes: true }))
   if (entry.isDirectory() && entry.name !== "shared") await rm(path.join("dist/data", entry.name, "world-land.geojson"), { force: true });
 await cp(`.cache/vendor/${duckdbFolder}`, `dist/vendor/${duckdbFolder}`, {
   recursive: true,
+  filter: (src) => !/(?:^|[\\/])(?:duckdb-[^\\/]*coi[^\\/]*|wasm_threads)(?:[\\/]|$)/.test(src),
 });
 await cp(
   "node_modules/@duckdb/duckdb-wasm/LICENSE",

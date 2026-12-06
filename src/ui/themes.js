@@ -1,7 +1,7 @@
 // Appearance: applies the saved settings to <html> (data-theme, data-size,
 // data-decor, data-scanlines) and runs the Appearance dialog. The CSS in
 // styles/tokens.css and styles/themes.css does the rest.
-import { BOOT_CHOICES, normalizeSettings, nextTheme, resolveTheme, SIZES, THEMES } from "../core/settings.js";
+import { BOOT_CHOICES, MAP_OVERLAYS, normalizeSettings, nextTheme, resolveTheme, SIZES, THEMES } from "../core/settings.js";
 import { load, save } from "../core/storage.js";
 import { $, h } from "./dom.js";
 import { reducedMotion } from "./motion.js";
@@ -26,6 +26,11 @@ export function applySettings(next = settings) {
   else root.dataset.decor = "off";
   if (settings.scanlines) root.dataset.scanlines = "on";
   else delete root.dataset.scanlines;
+  for (const [key] of MAP_OVERLAYS) {
+    const attr = "hide" + key[0].toUpperCase() + key.slice(1);
+    if (settings.overlays[key]) delete root.dataset[attr];
+    else root.dataset[attr] = "1";
+  }
   const theme = THEMES.find((t) => t.id === root.dataset.theme);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme.themeColor);
   save("settings", settings);
@@ -100,6 +105,19 @@ export function openAppearance() {
           onchange: (e) => update({ coords: e.target.checked ? "dms" : "dd" }),
         }),
         "Coordinates in degrees, minutes and seconds",
+      ),
+      h("h3", { text: "Map overlays" }),
+      ...MAP_OVERLAYS.map(([key, label]) =>
+        h(
+          "label",
+          { class: "checkbox" },
+          h("input", {
+            type: "checkbox",
+            checked: settings.overlays[key],
+            onchange: (e) => update({ overlays: { ...settings.overlays, [key]: e.target.checked } }),
+          }),
+          label,
+        ),
       ),
       h("h3", { text: "Motion" }),
       reducedMotion()

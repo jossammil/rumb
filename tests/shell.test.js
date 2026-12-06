@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { COMMANDS, MENUS, bindCommands } from "../src/core/commands.js";
-import { KEY_OF, SHORTCUTS, isTyping, keyHint, shortcutFor } from "../src/core/keys.js";
-import { formatPosition, nextTheme, normalizeSettings, resolveTheme, THEMES } from "../src/core/settings.js";
+import { CTRL_ALT_OF, CTRL_ONLY_OF, CTRL_SHIFT_OF, eventKey, KEY_OF, SHORTCUTS, isTyping, keyHint, shortcutFor } from "../src/core/keys.js";
+import { formatPosition, nextTheme, normalizeOverlays, normalizeSettings, overlaysHidden, resolveTheme, THEMES, toggledOverlays } from "../src/core/settings.js";
 import { bootWanted, moveDuration, readoutsAnimate } from "../src/ui/motion.js";
 import { fullscreenActive, fullscreenSupported, isAppleTouch, isInstalledApp } from "../src/ui/fullscreen.js";
 import { fuzzyScore, rankItems } from "../src/ui/palette.js";
@@ -13,13 +13,18 @@ test("every shortcut runs a known command, and no key does two things", () => {
   assert.equal(ids.size, COMMANDS.length, "duplicate command ids");
   for (const [id] of SHORTCUTS) if (id !== "escape") assert.ok(ids.has(id), id);
   for (const id of Object.values(KEY_OF)) assert.ok(ids.has(id), id);
+  for (const id of Object.values(CTRL_ALT_OF)) assert.ok(ids.has(id), id);
+  for (const id of Object.values(CTRL_ONLY_OF)) assert.ok(ids.has(id), id);
+  for (const id of Object.values(CTRL_SHIFT_OF)) assert.ok(ids.has(id), id);
   const keys = Object.keys(KEY_OF);
   assert.equal(new Set(keys.map((k) => k.toLowerCase())).size, keys.length, "keys differ only by case");
   // The help sheet lists every single key that does something.
   const listed = SHORTCUTS.flatMap(([, keys]) => keys.split("  or  "));
   for (const [key, id] of Object.entries(KEY_OF))
     assert.ok(listed.includes(key.toUpperCase()) || listed.includes(key) || id === "zoom-in" || id === "zoom-out", key);
-  assert.equal(keyHint("export"), "E");
+  assert.equal(keyHint("export"), "Ctrl+Alt+E");
+  assert.equal(keyHint("toggle-overlays"), "Ctrl+Alt+O");
+  assert.equal(keyHint("next-pane"), "Ctrl+`");
 });
 
 test("the menu bar names known commands, and reaches nearly all of them", () => {
@@ -52,7 +57,18 @@ test("key presses map to commands except while typing", () => {
   assert.equal(press("f", { ctrlKey: true, altKey: true }), "fullscreen");
   assert.equal(press("f", { metaKey: true, altKey: true }), "fullscreen");
   assert.equal(press("f", { ctrlKey: true, altKey: true, shiftKey: true }), null);
-  assert.equal(shortcutFor({ key: "f", ctrlKey: true, altKey: true, target: { tagName: "TEXTAREA" } }), "fullscreen");
+  assert.equal(shortcutFor({ key: "ƒ", code: "KeyF", ctrlKey: true, altKey: true, target: { tagName: "TEXTAREA" } }), "fullscreen");
+  assert.equal(shortcutFor({ key: "ø", code: "KeyO", ctrlKey: true, altKey: true, target: { tagName: "INPUT", type: "text" } }), "toggle-overlays");
+  assert.equal(shortcutFor({ key: "l", code: "KeyL", ctrlKey: true, altKey: true, target: { tagName: "TEXTAREA" } }), "layers");
+  assert.equal(shortcutFor({ key: "`", code: "Backquote", ctrlKey: true, target: { tagName: "TEXTAREA" } }), "next-pane");
+  assert.equal(shortcutFor({ key: "~", code: "Backquote", ctrlKey: true, shiftKey: true, target: { tagName: "TEXTAREA" } }), "prev-pane");
+  assert.equal(shortcutFor({ key: "ArrowRight", ctrlKey: true, altKey: true, target: { tagName: "TEXTAREA" } }), "next-tab");
+  assert.equal(shortcutFor({ key: "ArrowLeft", ctrlKey: true, altKey: true, target: { tagName: "TEXTAREA" } }), "prev-tab");
+  assert.equal(shortcutFor({ key: "3", code: "Digit3", ctrlKey: true, target: { tagName: "TEXTAREA" } }), "layout-data");
+  assert.equal(shortcutFor({ key: "3", code: "Digit3", metaKey: true, target: { tagName: "DIV" } }), null);
+  assert.equal(shortcutFor({ key: "P", code: "KeyP", ctrlKey: true, shiftKey: true, target: { tagName: "TEXTAREA" } }), "palette");
+  assert.equal(shortcutFor({ key: "K", code: "KeyK", altKey: true, shiftKey: true, target: { tagName: "TEXTAREA" } }), "help");
+  assert.equal(eventKey({ key: "ƒ", code: "KeyF" }), "f");
   assert.equal(press("c", { metaKey: true }), null);
   assert.equal(press("e", { altKey: true }), null);
   assert.equal(press("e", { repeat: true }), null);
@@ -80,9 +96,10 @@ test("settings are normalized and themes cycle", () => {
     boot: "first",
     readouts: true,
     gpu: "auto",
+    overlays: { title: true, legend: true, controls: true, attribution: true },
   });
   assert.deepEqual(
-    normalizeSettings({ theme: "hud", size: "huge", decor: false, scanlines: 1, coords: "dms", boot: "always", readouts: false, gpu: "off" }),
+    normalizeSettings({ theme: "hud", size: "huge", decor: false, scanlines: 1, coords: "dms", boot: "always", readouts: false, gpu: "off", overlays: { title: false, legend: false } }),
     {
       theme: "hud",
       size: "medium",
@@ -92,8 +109,23 @@ test("settings are normalized and themes cycle", () => {
       boot: "always",
       readouts: false,
       gpu: "off",
+      overlays: { title: false, legend: false, controls: true, attribution: true },
     },
   );
+  assert.equal(overlaysHidden(normalizeOverlays({})), false);
+  assert.equal(overlaysHidden({ title: false, legend: false, controls: false, attribution: false }), true);
+  assert.deepEqual(toggledOverlays({ title: true, legend: false, controls: true, attribution: true }), {
+    title: false,
+    legend: false,
+    controls: false,
+    attribution: false,
+  });
+  assert.deepEqual(toggledOverlays({ title: false, legend: false, controls: false, attribution: false }, { title: true, legend: false, controls: true, attribution: true }), {
+    title: true,
+    legend: false,
+    controls: true,
+    attribution: true,
+  });
   assert.equal(normalizeSettings({ boot: "sometimes" }).boot, "first");
   assert.equal(normalizeSettings({ gpu: "yes" }).gpu, "auto");
   assert.equal(nextTheme("workstation"), THEMES[1].id);

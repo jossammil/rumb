@@ -33,9 +33,12 @@ navigator's course of constant bearing. It was called Field Atlas (repository
     the zoom, the CRS, timings, whether the project is saved, and new
     messages.
   - **Full screen** (the toolbar button beside Layout, **View ▸ Full screen**,
-    or **Ctrl/⌘ Alt F**) hides the browser's bars on computers and Android.
+    or **Ctrl+Alt+F**) hides the browser's bars on computers and Android.
     On iPhone and iPad, Safari cannot keep pages full screen while you type,
     so the button points to Share › Add to Home Screen instead.
+  - **Map overlays** (**View ▸ Hide map overlays**, **Ctrl+Alt+O**, or
+    **Appearance**) hide or show the map title, legend, zoom/scale controls,
+    and attribution individually or all at once for a clean canvas.
   - On a phone, one panel at a time, picked along the foot.
 - **Maps.** Choropleths of any numeric field (graduated), colors by category,
   proportional symbols, rules, or a single color, picked QGIS-style: a
@@ -373,25 +376,28 @@ Press **?** for help, or Ctrl/⌘ K and start typing.
 
 | Key | Does |
 | --- | --- |
-| Ctrl/⌘ K or `:` | Command palette: commands, layers, measures, themes, places, coordinates |
-| 1 2 3 4 5 | Layouts: Workstation, Compare, Data and SQL, Map only, Print |
-| Ctrl/⌘ Alt F | Full screen |
+| Ctrl/⌘ K, Ctrl+Shift+P, or `:` | Command palette: commands, layers, measures, themes, places, coordinates |
+| Ctrl+\`, Ctrl+Shift+\` | Focus next / previous pane |
+| Ctrl+Alt+← / → | Previous / next tab in the focused pane |
+| Ctrl+1…5 or 1…5 | Layouts: Workstation, Compare, Data and SQL, Map only, Print |
+| Ctrl+Alt+F | Full screen |
+| Ctrl+Alt+O | Hide or show all map overlays (title, legend, zoom/scale, attribution) |
 | F10 | The menu bar (arrow keys move through it) |
-| L S A | Layers, layer properties, spatial analysis settings |
-| N, J / K | Add a layer from the library; the layer below / above becomes current |
+| Ctrl+Alt+L / S / A / I | Layers, layer properties, spatial analysis, inspector |
+| Ctrl+Alt+T / Q / B / X / P | Attribute table, SQL editor, Browser, Toolbox, Print layout |
+| Ctrl+Alt+N, Ctrl+Alt+↑ / ↓ | Add a layer from the library; layer above / below (or N, J / K) |
 | Alt+↑ / ↓, F2 | In the Layers panel: move the layer, rename it |
-| R | Run Find clusters |
-| F or `/` | Find a feature |
+| Ctrl+Alt+R / H | Run spatial analysis; find hot spots (or R, H) |
+| Ctrl+Shift+F or F or `/` | Find a feature |
 | C, B, D, X | Radius filter, buffer the selection, draw an area, clear the filter |
 | Q | Count the map's points in each area |
-| M, G | Measure distance and area; show my location |
-| V | Tilt the map, or lay it flat |
-| 0, +, − | Fit the layer, zoom in, zoom out |
+| Ctrl+Alt+M / G / V | Measure, locate, tilt 3D (or M, G, V) |
+| Ctrl+0 or 0, +, − | Fit the layer, zoom in, zoom out |
 | I, O, Ctrl/⌘ S | Import data, open a project file, save a project file |
 | Ctrl/⌘ Z, Shift Ctrl/⌘ Z | Undo, redo (not in a text box, which keeps its own) |
-| E, W, P, U | Export a PNG, export layer data, the quick report, copy a share link |
-| T | Next theme |
-| ? | About rumb and the shortcuts |
+| Ctrl+Alt+E / U, W, P | Export PNG, copy share link, export layer data, quick report (or E, U, W, P) |
+| Ctrl+, or T | Appearance and map overlays; next theme |
+| Ctrl+Alt+K, Alt+Shift+K, or `?` | About rumb and the shortcuts |
 | Esc | Close a panel or dialog; stop a drawing tool; leave a text box |
 
 Shift-click adds features to the selection. While measuring or drawing,
@@ -451,7 +457,7 @@ To rebuild the data or check a result against R, see the [reproducibility guide]
 
 ## How it stays fast
 
-- The first map needs about 1.1 MB of JavaScript (MapLibre is most of it) and
+- The first map needs about 1.8 MB of JavaScript (MapLibre is most of it) and
   1 MB of display geometry. DuckDB, GeoDaLib, jsts and zip.js are separate
   files loaded on first use; `dist/bundle-report.txt` lists what each file
   holds.
