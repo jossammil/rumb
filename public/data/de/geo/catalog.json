@@ -1,0 +1,2830 @@
+{
+  "version": 1,
+  "region": {
+    "id": "de",
+    "name": "Delaware"
+  },
+  "levels": [
+    {
+      "id": "state",
+      "name": "State",
+      "noun": "state",
+      "nouns": "state",
+      "category": "admin",
+      "count": 1,
+      "idField": "GEOID",
+      "labelField": "name",
+      "vintage": "state2024",
+      "credit": "U.S. Census Bureau",
+      "bbox": [-75.7887, 38.4513, -75.0489, 39.839],
+      "files": {
+        "display": "geo/state.geojson",
+        "parquet": "geo/state.parquet"
+      }
+    },
+    {
+      "id": "county",
+      "name": "Counties",
+      "noun": "county",
+      "nouns": "counties",
+      "category": "admin",
+      "count": 3,
+      "idField": "GEOID",
+      "labelField": "name",
+      "vintage": "county2024",
+      "credit": "U.S. Census Bureau",
+      "bbox": [-75.7887, 38.4512, -75.0489, 39.839],
+      "files": {
+        "display": "geo/county.geojson",
+        "parquet": "geo/county.parquet",
+        "neighbors": "geo/county.neighbors.json"
+      },
+      "centers": "tables/counties-centers.json",
+      "populationVar": "v051_rawvalue"
+    },
+    {
+      "id": "tract",
+      "name": "Census tracts",
+      "noun": "tract",
+      "nouns": "census tracts",
+      "category": "admin",
+      "count": 262,
+      "idField": "GEOID",
+      "labelField": "name",
+      "vintage": "tract2020",
+      "credit": "U.S. Census Bureau",
+      "bbox": [-75.7889, 38.4511, -74.9842, 39.8395],
+      "files": {
+        "display": "geo/tract.geojson",
+        "parquet": "geo/tract.parquet",
+        "neighbors": "geo/tract.neighbors.json"
+      },
+      "groupField": "county",
+      "centers": "tables/tracts-centers.json",
+      "populationVar": "acs_population"
+    }
+  ],
+  "sources": {
+    "acs_s1701": {
+      "id": "acs_s1701",
+      "name": "ACS Poverty (S1701)",
+      "shortName": "ACS",
+      "credit": "ACS 2020–2024 · U.S. Census Bureau",
+      "vintage": "2020–2024",
+      "confidence": 90,
+      "url": "https://data.census.gov/table/ACSST5Y2024.S1701"
+    },
+    "acs_dp": {
+      "id": "acs_dp",
+      "name": "ACS Data Profiles (DP02–DP05)",
+      "shortName": "ACS",
+      "credit": "ACS 2020–2024 · U.S. Census Bureau",
+      "vintage": "2020–2024",
+      "confidence": 90
+    },
+    "places": {
+      "id": "places",
+      "name": "CDC PLACES",
+      "shortName": "PLACES",
+      "credit": "CDC PLACES 2025",
+      "vintage": "BRFSS 2023 (2022 for five measures)",
+      "confidence": 95,
+      "modelBased": true,
+      "note": "Model-based estimates of crude prevalence among adults, with 95% confidence intervals. CDC's models use ACS and county-level covariates, so their spatial patterns partly reflect those covariates.",
+      "url": "https://data.cdc.gov/d/yjkw-uj5s",
+      "methodology": "https://www.cdc.gov/places/methodology/index.html"
+    },
+    "chr": {
+      "id": "chr",
+      "name": "County Health Rankings",
+      "shortName": "CHR",
+      "credit": "County Health Rankings & Roadmaps 2025 · U.S. Census Bureau",
+      "vintage": "2025",
+      "url": "https://www.countyhealthrankings.org/"
+    }
+  },
+  "variables": [
+    {
+      "var": "poverty_pct",
+      "label": "Population below poverty",
+      "topic": "Social & economic",
+      "source": "acs_s1701",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_s1701/level=tract/year=2024.parquet",
+          "column": "poverty_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "poverty_moe",
+      "count": "poverty_count",
+      "universe": "poverty_universe",
+      "countLabel": "Below poverty",
+      "universeLabel": "Population in universe"
+    },
+    {
+      "var": "child_poverty_pct",
+      "label": "Children below poverty",
+      "topic": "Social & economic",
+      "source": "acs_s1701",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_s1701/level=tract/year=2024.parquet",
+          "column": "child_poverty_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "child_poverty_moe",
+      "count": "child_poverty_count",
+      "universe": "child_poverty_universe",
+      "countLabel": "Below poverty",
+      "universeLabel": "Population in universe"
+    },
+    {
+      "var": "acs_population",
+      "label": "Total population",
+      "topic": "Demographics",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_population",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "integer",
+      "moe": "acs_population_moe"
+    },
+    {
+      "var": "acs_under18_pct",
+      "label": "Under 18 years",
+      "topic": "Demographics",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_under18_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_under18_moe",
+      "count": "acs_under18_count",
+      "universe": "acs_under18_universe",
+      "countLabel": "Under 18 years",
+      "universeLabel": "Total population"
+    },
+    {
+      "var": "acs_age65_pct",
+      "label": "65 years and over",
+      "topic": "Demographics",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_age65_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_age65_moe",
+      "count": "acs_age65_count",
+      "universe": "acs_age65_universe",
+      "countLabel": "65 years and over",
+      "universeLabel": "Total population"
+    },
+    {
+      "var": "acs_black_nh_pct",
+      "label": "Black, not Hispanic",
+      "topic": "Demographics",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_black_nh_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_black_nh_moe",
+      "count": "acs_black_nh_count",
+      "universe": "acs_black_nh_universe",
+      "countLabel": "Black, not Hispanic",
+      "universeLabel": "Total population"
+    },
+    {
+      "var": "acs_hispanic_pct",
+      "label": "Hispanic or Latino",
+      "topic": "Demographics",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_hispanic_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_hispanic_moe",
+      "count": "acs_hispanic_count",
+      "universe": "acs_hispanic_universe",
+      "countLabel": "Hispanic or Latino",
+      "universeLabel": "Total population"
+    },
+    {
+      "var": "acs_uninsured_pct",
+      "label": "No health insurance",
+      "topic": "Clinical care",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_uninsured_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_uninsured_moe",
+      "count": "acs_uninsured_count",
+      "universe": "acs_uninsured_universe",
+      "countLabel": "No health insurance",
+      "universeLabel": "Civilian noninstitutionalized population"
+    },
+    {
+      "var": "acs_disability_pct",
+      "label": "With a disability",
+      "topic": "Disability",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_disability_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_disability_moe",
+      "count": "acs_disability_count",
+      "universe": "acs_disability_universe",
+      "countLabel": "With a disability",
+      "universeLabel": "Civilian noninstitutionalized population"
+    },
+    {
+      "var": "acs_no_hs_pct",
+      "label": "No high school diploma (25 and over)",
+      "topic": "Social & economic",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_no_hs_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_no_hs_moe",
+      "count": "acs_no_hs_count",
+      "universe": "acs_no_hs_universe",
+      "countLabel": "No high school diploma (25 and over)",
+      "universeLabel": "Population 25 years and over"
+    },
+    {
+      "var": "acs_bachelors_pct",
+      "label": "Bachelor's degree or higher (25 and over)",
+      "topic": "Social & economic",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_bachelors_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_bachelors_moe",
+      "count": "acs_bachelors_count",
+      "universe": "acs_bachelors_universe",
+      "countLabel": "Bachelor's degree or higher (25 and over)",
+      "universeLabel": "Population 25 years and over"
+    },
+    {
+      "var": "acs_unemployed_pct",
+      "label": "Unemployment rate",
+      "topic": "Social & economic",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_unemployed_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_unemployed_moe",
+      "count": "acs_unemployed_count",
+      "universe": "acs_unemployed_universe",
+      "countLabel": "Unemployment rate",
+      "universeLabel": "Civilian labor force"
+    },
+    {
+      "var": "acs_median_income",
+      "label": "Median household income",
+      "topic": "Social & economic",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_median_income",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "currency",
+      "unit": "$",
+      "moe": "acs_median_income_moe"
+    },
+    {
+      "var": "acs_no_vehicle_pct",
+      "label": "Households with no vehicle",
+      "topic": "Physical environment",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_no_vehicle_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_no_vehicle_moe",
+      "count": "acs_no_vehicle_count",
+      "universe": "acs_no_vehicle_universe",
+      "countLabel": "Households with no vehicle",
+      "universeLabel": "Occupied housing units"
+    },
+    {
+      "var": "acs_broadband_pct",
+      "label": "Households with broadband",
+      "topic": "Physical environment",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_broadband_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_broadband_moe",
+      "count": "acs_broadband_count",
+      "universe": "acs_broadband_universe",
+      "countLabel": "Households with broadband",
+      "universeLabel": "Households"
+    },
+    {
+      "var": "acs_snap_pct",
+      "label": "Households receiving SNAP",
+      "topic": "Social & economic",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_snap_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_snap_moe",
+      "count": "acs_snap_count",
+      "universe": "acs_snap_universe",
+      "countLabel": "Households receiving SNAP",
+      "universeLabel": "Households"
+    },
+    {
+      "var": "acs_renter_pct",
+      "label": "Renter-occupied homes",
+      "topic": "Physical environment",
+      "source": "acs_dp",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2024,
+          "file": "data/source=acs_dp/level=tract/year=2024.parquet",
+          "column": "acs_renter_pct",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "moe": "acs_renter_moe",
+      "count": "acs_renter_count",
+      "universe": "acs_renter_universe",
+      "countLabel": "Renter-occupied homes",
+      "universeLabel": "Occupied housing units"
+    },
+    {
+      "var": "places_diabetes",
+      "label": "Diagnosed diabetes",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_diabetes",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_diabetes_lcl",
+      "ucl": "places_diabetes_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_diabetes",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_obesity",
+      "label": "Obesity",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_obesity",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_obesity_lcl",
+      "ucl": "places_obesity_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_obesity",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_bphigh",
+      "label": "High blood pressure",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_bphigh",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_bphigh_lcl",
+      "ucl": "places_bphigh_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_bphigh",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_chd",
+      "label": "Coronary heart disease",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_chd",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_chd_lcl",
+      "ucl": "places_chd_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_chd",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_stroke",
+      "label": "Stroke",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_stroke",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_stroke_lcl",
+      "ucl": "places_stroke_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_stroke",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_copd",
+      "label": "COPD",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_copd",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_copd_lcl",
+      "ucl": "places_copd_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_copd",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_casthma",
+      "label": "Current asthma",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_casthma",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_casthma_lcl",
+      "ucl": "places_casthma_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_casthma",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_arthritis",
+      "label": "Arthritis",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_arthritis",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_arthritis_lcl",
+      "ucl": "places_arthritis_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_arthritis",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_cancer",
+      "label": "Cancer (non-skin) or melanoma",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_cancer",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_cancer_lcl",
+      "ucl": "places_cancer_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_cancer",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_depression",
+      "label": "Depression",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_depression",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_depression_lcl",
+      "ucl": "places_depression_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_depression",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_highchol",
+      "label": "High cholesterol (among those screened)",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_highchol",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_highchol_lcl",
+      "ucl": "places_highchol_ucl",
+      "ci": 95,
+      "modelBased": true
+    },
+    {
+      "var": "places_teethlost",
+      "label": "All teeth lost (65 and over)",
+      "topic": "Health outcomes",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_teethlost",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_teethlost_lcl",
+      "ucl": "places_teethlost_ucl",
+      "ci": 95,
+      "modelBased": true
+    },
+    {
+      "var": "places_ghlth",
+      "label": "Fair or poor health",
+      "topic": "Health status",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_ghlth",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_ghlth_lcl",
+      "ucl": "places_ghlth_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_ghlth",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_mhlth",
+      "label": "Frequent mental distress",
+      "topic": "Health status",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_mhlth",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_mhlth_lcl",
+      "ucl": "places_mhlth_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_mhlth",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_phlth",
+      "label": "Frequent physical distress",
+      "topic": "Health status",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_phlth",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_phlth_lcl",
+      "ucl": "places_phlth_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_phlth",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_csmoking",
+      "label": "Current smoking",
+      "topic": "Health risk behaviors",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_csmoking",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_csmoking_lcl",
+      "ucl": "places_csmoking_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_csmoking",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_binge",
+      "label": "Binge drinking",
+      "topic": "Health risk behaviors",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_binge",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_binge_lcl",
+      "ucl": "places_binge_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_binge",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_lpa",
+      "label": "No leisure-time physical activity",
+      "topic": "Health risk behaviors",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_lpa",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_lpa_lcl",
+      "ucl": "places_lpa_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_lpa",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_sleep",
+      "label": "Short sleep duration",
+      "topic": "Health risk behaviors",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_sleep",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_sleep_lcl",
+      "ucl": "places_sleep_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_sleep",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_access2",
+      "label": "No health insurance (18–64)",
+      "topic": "Prevention",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_access2",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_access2_lcl",
+      "ucl": "places_access2_ucl",
+      "ci": 95,
+      "modelBased": true
+    },
+    {
+      "var": "places_checkup",
+      "label": "Routine checkup in the past year",
+      "topic": "Prevention",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_checkup",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_checkup_lcl",
+      "ucl": "places_checkup_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_checkup",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_dental",
+      "label": "Dental visit in the past year",
+      "topic": "Prevention",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_dental",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_dental_lcl",
+      "ucl": "places_dental_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_dental",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_bpmed",
+      "label": "Taking blood pressure medicine (with high blood pressure)",
+      "topic": "Prevention",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_bpmed",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_bpmed_lcl",
+      "ucl": "places_bpmed_ucl",
+      "ci": 95,
+      "modelBased": true
+    },
+    {
+      "var": "places_cholscreen",
+      "label": "Cholesterol screening in the past 5 years",
+      "topic": "Prevention",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_cholscreen",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_cholscreen_lcl",
+      "ucl": "places_cholscreen_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_cholscreen",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_colon_screen",
+      "label": "Colorectal cancer screening (45–75)",
+      "topic": "Prevention",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_colon_screen",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_colon_screen_lcl",
+      "ucl": "places_colon_screen_ucl",
+      "ci": 95,
+      "modelBased": true
+    },
+    {
+      "var": "places_mammouse",
+      "label": "Mammography (women 50–74)",
+      "topic": "Prevention",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_mammouse",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_mammouse_lcl",
+      "ucl": "places_mammouse_ucl",
+      "ci": 95,
+      "modelBased": true
+    },
+    {
+      "var": "places_disability",
+      "label": "Any disability",
+      "topic": "Disability",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_disability",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_disability_lcl",
+      "ucl": "places_disability_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_disability",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_hearing",
+      "label": "Hearing disability",
+      "topic": "Disability",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_hearing",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_hearing_lcl",
+      "ucl": "places_hearing_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_hearing",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_vision",
+      "label": "Vision disability",
+      "topic": "Disability",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_vision",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_vision_lcl",
+      "ucl": "places_vision_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_vision",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_cognition",
+      "label": "Cognitive disability",
+      "topic": "Disability",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_cognition",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_cognition_lcl",
+      "ucl": "places_cognition_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_cognition",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_mobility",
+      "label": "Mobility disability",
+      "topic": "Disability",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_mobility",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_mobility_lcl",
+      "ucl": "places_mobility_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_mobility",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_selfcare",
+      "label": "Self-care disability",
+      "topic": "Disability",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_selfcare",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_selfcare_lcl",
+      "ucl": "places_selfcare_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_selfcare",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_indeplive",
+      "label": "Independent living disability",
+      "topic": "Disability",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_indeplive",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_indeplive_lcl",
+      "ucl": "places_indeplive_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_indeplive",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_loneliness",
+      "label": "Loneliness",
+      "topic": "Health-related social needs",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_loneliness",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_loneliness_lcl",
+      "ucl": "places_loneliness_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_loneliness",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_emotionspt",
+      "label": "Lack of social and emotional support",
+      "topic": "Health-related social needs",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_emotionspt",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_emotionspt_lcl",
+      "ucl": "places_emotionspt_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_emotionspt",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_foodstamp",
+      "label": "Received food stamps in the past year",
+      "topic": "Health-related social needs",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_foodstamp",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_foodstamp_lcl",
+      "ucl": "places_foodstamp_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_foodstamp",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_foodinsecu",
+      "label": "Food insecurity",
+      "topic": "Health-related social needs",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_foodinsecu",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_foodinsecu_lcl",
+      "ucl": "places_foodinsecu_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_foodinsecu",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_housinsecu",
+      "label": "Housing insecurity",
+      "topic": "Health-related social needs",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_housinsecu",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_housinsecu_lcl",
+      "ucl": "places_housinsecu_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_housinsecu",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_shututility",
+      "label": "Utility shutoff threat",
+      "topic": "Health-related social needs",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_shututility",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_shututility_lcl",
+      "ucl": "places_shututility_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_shututility",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "places_lacktrpt",
+      "label": "Lack of reliable transportation",
+      "topic": "Health-related social needs",
+      "source": "places",
+      "availability": [
+        {
+          "level": "tract",
+          "year": 2025,
+          "file": "data/source=places/level=tract/year=2025.parquet",
+          "column": "places_lacktrpt",
+          "boundary": "tract2020"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "lcl": "places_lacktrpt_lcl",
+      "ucl": "places_lacktrpt_ucl",
+      "ci": 95,
+      "pool": {
+        "kind": "weighted",
+        "numerator": "places_lacktrpt",
+        "weight": "places_pop18"
+      },
+      "modelBased": true
+    },
+    {
+      "var": "v085_rawvalue",
+      "label": "Uninsured",
+      "topic": "Clinical care",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v085_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v085_numerator",
+        "kind": "ratio",
+        "denominator": "v085_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v023_rawvalue",
+      "label": "Unemployment",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v023_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v023_numerator",
+        "kind": "ratio",
+        "denominator": "v023_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v138_rawvalue",
+      "label": "Drug overdose deaths (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v138_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v138_numerator",
+        "kind": "ratio",
+        "denominator": "v138_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v002_rawvalue",
+      "label": "Poor or fair health",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v002_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%"
+    },
+    {
+      "var": "v063_rawvalue",
+      "label": "Median household income",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v063_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "currency"
+    },
+    {
+      "var": "v003_rawvalue",
+      "label": "Uninsured adults",
+      "topic": "Clinical care",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v003_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v003_numerator",
+        "kind": "ratio",
+        "denominator": "v003_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v122_rawvalue",
+      "label": "Uninsured children",
+      "topic": "Clinical care",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v122_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v122_numerator",
+        "kind": "ratio",
+        "denominator": "v122_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v004_rawvalue",
+      "label": "Primary care physicians (per 100,000)",
+      "topic": "Clinical care",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v004_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v004_numerator",
+        "kind": "ratio",
+        "denominator": "v004_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v088_rawvalue",
+      "label": "Dentists (per 100,000)",
+      "topic": "Clinical care",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v088_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v088_numerator",
+        "kind": "ratio",
+        "denominator": "v088_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v062_rawvalue",
+      "label": "Mental health providers (per 100,000)",
+      "topic": "Clinical care",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v062_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v062_numerator",
+        "kind": "ratio",
+        "denominator": "v062_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v131_rawvalue",
+      "label": "Other primary care providers (per 100,000)",
+      "topic": "Clinical care",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v131_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v131_numerator",
+        "kind": "ratio",
+        "denominator": "v131_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v037_rawvalue",
+      "label": "Low birth weight",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v037_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "flag": "v037_flag",
+      "pool": {
+        "numerator": "v037_numerator",
+        "kind": "ratio",
+        "denominator": "v037_denominator",
+        "scale": 100,
+        "flag": "v037_flag"
+      }
+    },
+    {
+      "var": "v014_rawvalue",
+      "label": "Teen births (per 1,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v014_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v014_numerator",
+        "kind": "ratio",
+        "denominator": "v014_denominator",
+        "scale": 1000
+      }
+    },
+    {
+      "var": "v129_rawvalue",
+      "label": "Infant mortality (per 1,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v129_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v129_numerator",
+        "kind": "ratio",
+        "denominator": "v129_denominator",
+        "scale": 1000
+      }
+    },
+    {
+      "var": "v128_rawvalue",
+      "label": "Child mortality (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v128_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v128_numerator",
+        "kind": "ratio",
+        "denominator": "v128_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v135_rawvalue",
+      "label": "Injury deaths (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v135_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v135_numerator",
+        "kind": "ratio",
+        "denominator": "v135_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v127_rawvalue",
+      "label": "Premature age-adjusted mortality (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v127_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v127_numerator",
+        "kind": "ratio",
+        "denominator": "v127_denominator",
+        "scale": 100000,
+        "crude": true
+      },
+      "ageAdjusted": true
+    },
+    {
+      "var": "v161_rawvalue",
+      "label": "Suicides (age-adjusted, per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v161_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v161_numerator",
+        "kind": "ratio",
+        "denominator": "v161_denominator",
+        "scale": 100000,
+        "crude": true
+      },
+      "ageAdjusted": true
+    },
+    {
+      "var": "v015_rawvalue",
+      "label": "Homicides (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v015_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v015_numerator",
+        "kind": "ratio",
+        "denominator": "v015_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v039_rawvalue",
+      "label": "Motor vehicle crash deaths (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v039_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v039_numerator",
+        "kind": "ratio",
+        "denominator": "v039_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v148_rawvalue",
+      "label": "Firearm fatalities (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v148_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v148_numerator",
+        "kind": "ratio",
+        "denominator": "v148_denominator",
+        "scale": 100000
+      }
+    },
+    {
+      "var": "v134_rawvalue",
+      "label": "Alcohol-impaired driving deaths",
+      "topic": "Health behaviors",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v134_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v134_numerator",
+        "kind": "ratio",
+        "denominator": "v134_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v083_rawvalue",
+      "label": "Limited access to healthy foods",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v083_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v083_numerator",
+        "kind": "ratio",
+        "denominator": "v083_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v132_rawvalue",
+      "label": "Access to exercise opportunities",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v132_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v132_numerator",
+        "kind": "ratio",
+        "denominator": "v132_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v179_rawvalue",
+      "label": "Access to parks",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v179_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v179_numerator",
+        "kind": "ratio",
+        "denominator": "v179_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v045_rawvalue",
+      "label": "Sexually transmitted infections (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v045_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v045_numerator",
+        "kind": "count"
+      }
+    },
+    {
+      "var": "v061_rawvalue",
+      "label": "HIV prevalence (per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v061_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v061_numerator",
+        "kind": "count"
+      }
+    },
+    {
+      "var": "v021_rawvalue",
+      "label": "High school graduation",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v021_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v021_numerator",
+        "kind": "ratio",
+        "denominator": "v021_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v168_rawvalue",
+      "label": "High school completion",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v168_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v168_numerator",
+        "kind": "ratio",
+        "denominator": "v168_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v069_rawvalue",
+      "label": "Some college",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v069_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v069_numerator",
+        "kind": "ratio",
+        "denominator": "v069_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v065_rawvalue",
+      "label": "Children eligible for free or reduced-price lunch",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v065_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v065_numerator",
+        "kind": "ratio",
+        "denominator": "v065_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v149_rawvalue",
+      "label": "Disconnected youth",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v149_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v149_numerator",
+        "kind": "ratio",
+        "denominator": "v149_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v153_rawvalue",
+      "label": "Homeownership",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v153_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v153_numerator",
+        "kind": "ratio",
+        "denominator": "v153_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v154_rawvalue",
+      "label": "Severe housing cost burden",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v154_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v154_numerator",
+        "kind": "ratio",
+        "denominator": "v154_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v136_rawvalue",
+      "label": "Severe housing problems",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v136_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v136_numerator",
+        "kind": "ratio",
+        "denominator": "v136_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v166_rawvalue",
+      "label": "Broadband access",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v166_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v166_numerator",
+        "kind": "ratio",
+        "denominator": "v166_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v067_rawvalue",
+      "label": "Driving alone to work",
+      "topic": "Physical environment",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v067_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v067_numerator",
+        "kind": "ratio",
+        "denominator": "v067_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v177_rawvalue",
+      "label": "Voter turnout",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v177_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v177_numerator",
+        "kind": "ratio",
+        "denominator": "v177_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v082_rawvalue",
+      "label": "Children in single-parent households",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v082_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v082_numerator",
+        "kind": "ratio",
+        "denominator": "v082_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v140_rawvalue",
+      "label": "Social associations (per 10,000)",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v140_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v140_numerator",
+        "kind": "ratio",
+        "denominator": "v140_denominator",
+        "scale": 10000
+      }
+    },
+    {
+      "var": "v172_rawvalue",
+      "label": "Child care centers (per 1,000 children)",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v172_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate",
+      "pool": {
+        "numerator": "v172_numerator",
+        "kind": "ratio",
+        "denominator": "v172_denominator",
+        "scale": 1000
+      }
+    },
+    {
+      "var": "v024_rawvalue",
+      "label": "Children in poverty",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v024_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v024_numerator",
+        "kind": "count"
+      }
+    },
+    {
+      "var": "v139_rawvalue",
+      "label": "Food insecurity",
+      "topic": "Social & economic",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v139_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v139_numerator",
+        "kind": "count"
+      }
+    },
+    {
+      "var": "v052_rawvalue",
+      "label": "Below 18 years of age",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v052_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v052_numerator",
+        "kind": "ratio",
+        "denominator": "v052_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v053_rawvalue",
+      "label": "65 and older",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v053_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v053_numerator",
+        "kind": "ratio",
+        "denominator": "v053_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v054_rawvalue",
+      "label": "Non-Hispanic Black",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v054_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v054_numerator",
+        "kind": "ratio",
+        "denominator": "v054_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v055_rawvalue",
+      "label": "American Indian or Alaska Native",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v055_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v055_numerator",
+        "kind": "ratio",
+        "denominator": "v055_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v056_rawvalue",
+      "label": "Hispanic",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v056_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v056_numerator",
+        "kind": "ratio",
+        "denominator": "v056_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v057_rawvalue",
+      "label": "Female",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v057_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v057_numerator",
+        "kind": "ratio",
+        "denominator": "v057_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v058_rawvalue",
+      "label": "Rural",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v058_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v058_numerator",
+        "kind": "ratio",
+        "denominator": "v058_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v059_rawvalue",
+      "label": "Not proficient in English",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v059_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v059_numerator",
+        "kind": "ratio",
+        "denominator": "v059_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v080_rawvalue",
+      "label": "Native Hawaiian or Other Pacific Islander",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v080_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v080_numerator",
+        "kind": "ratio",
+        "denominator": "v080_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v081_rawvalue",
+      "label": "Asian",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v081_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v081_numerator",
+        "kind": "ratio",
+        "denominator": "v081_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v126_rawvalue",
+      "label": "Non-Hispanic White",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v126_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%",
+      "pool": {
+        "numerator": "v126_numerator",
+        "kind": "ratio",
+        "denominator": "v126_denominator",
+        "scale": 100
+      }
+    },
+    {
+      "var": "v001_rawvalue",
+      "label": "Premature death (YPLL per 100,000)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v001_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "rate"
+    },
+    {
+      "var": "v009_rawvalue",
+      "label": "Adult smoking",
+      "topic": "Health behaviors",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v009_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%"
+    },
+    {
+      "var": "v011_rawvalue",
+      "label": "Adult obesity",
+      "topic": "Health behaviors",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v011_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%"
+    },
+    {
+      "var": "v049_rawvalue",
+      "label": "Excessive drinking",
+      "topic": "Health behaviors",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v049_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%"
+    },
+    {
+      "var": "v070_rawvalue",
+      "label": "Physical inactivity",
+      "topic": "Health behaviors",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v070_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "percent",
+      "unit": "%"
+    },
+    {
+      "var": "v147_rawvalue",
+      "label": "Life expectancy (years)",
+      "topic": "Health outcomes",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v147_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "number"
+    },
+    {
+      "var": "v051_rawvalue",
+      "label": "Population",
+      "topic": "Demographics",
+      "source": "chr",
+      "availability": [
+        {
+          "level": "county",
+          "year": 2025,
+          "file": "data/source=chr/level=county/year=2025.parquet",
+          "column": "v051_rawvalue",
+          "boundary": "county2024"
+        }
+      ],
+      "format": "integer"
+    }
+  ],
+  "legacyMap": {
+    "tracts": {
+      "level": "tract",
+      "defaultVar": "poverty_pct",
+      "vars": [
+        {
+          "var": "poverty_pct",
+          "year": 2024
+        },
+        {
+          "var": "child_poverty_pct",
+          "year": 2024
+        }
+      ]
+    },
+    "chr_counties_2025": {
+      "level": "county",
+      "source": "chr",
+      "year": 2025,
+      "defaultVar": "v085_rawvalue"
+    }
+  }
+}

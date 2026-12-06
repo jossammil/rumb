@@ -72,7 +72,7 @@ export const COMMANDS = [
   { id: "select-location", label: "Select features by location…", short: "Select by location…", group: "Select" },
   { id: "invert-selection", label: "Invert the selection", group: "Select" },
   { id: "layers", label: "Show layers", short: "Layers panel", group: "Map" },
-  { id: "add-layer", label: "Add a layer from the library…", group: "Map" },
+  { id: "add-layer", label: "Add data…", group: "Map" },
   { id: "browser", label: "Show the Browser (library and web services)", short: "Browser panel", group: "Web" },
   { id: "add-service", label: "Add a web service (ArcGIS, WMS, WMTS, OGC API, XYZ)…", short: "Add a web service…", group: "Web" },
   { id: "add-raster", label: "Add a raster from a GeoTIFF file…", short: "Add a GeoTIFF file…", group: "Raster" },

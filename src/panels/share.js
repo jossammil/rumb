@@ -1,7 +1,8 @@
 // Share links in the app: "Copy a share link" (U) packs the map into the
 // link (core/share.js); opening a link with #state= puts that map on screen.
 // The link carries only built-in data, never imported files or SQL.
-import { decodeShare, encodeShare, generatedOf, readShare, shareFromHash, shareState, shareUrl, webLayersOf } from "../core/share.js";
+import { decodeShare, encodeShare, generatedOf, geoLayersOf, readShare, shareFromHash, shareState, shareUrl, webLayersOf } from "../core/share.js";
+import { migrateLegacyState } from "../core/geo-layers.js";
 import { hostOf } from "../web/layers.js";
 import { densityId } from "../core/derived.js";
 import { defaults, normalizeState } from "../core/state.js";
@@ -10,8 +11,8 @@ import { $, h } from "../ui/dom.js";
 
 export function createShare(app) {
   const { store, ws, catalog } = app;
-  // The reference layer, library layers and generated layers (rebuilt from their specs) can travel.
-  const isShared = (id) => id === ws.ref.id || !!ws.meta(id) || store.state.layers.some((l) => l.id === id && (l.generated || l.web));
+  // The reference layer, library layers, geo boundary layers, and generated/web layers can travel.
+  const isShared = (id) => id === ws.ref.id || !!ws.meta(id) || store.state.layers.some((l) => l.id === id && (l.generated || l.web || l.geo));
 
   /** The current map as share text: { text, trimmed (what was cut to fit), local (whether some of it cannot travel) }. */
   async function current() {
@@ -19,7 +20,7 @@ export function createShare(app) {
     const { state } = app;
     const data = shareState(state, { camera: app.atlas.camera(), isShared, reference: ws.ref.id });
     const { text, trimmed } = await encodeShare(data);
-    const local = state.layers.some((l) => !l.generated && !l.web) || state.stack.some((e) => !isShared(e.id)) || !isShared(state.active);
+    const local = state.layers.some((l) => !l.generated && !l.web && !l.geo) || state.stack.some((e) => !isShared(e.id)) || !isShared(state.active);
     return { text, trimmed, local };
   }
 
@@ -87,25 +88,42 @@ export function createShare(app) {
       return;
     }
     await ws.library().catch(() => null);
+    const gc = catalog.geoCatalog ? await ws.geoCatalog().catch(() => null) : null;
     // Density surfaces in the link are rebuilt here from their specs.
     const specs = generatedOf(data),
       generatedIds = specs.map(densityId);
     // Web service layers come back from their addresses.
     const web = webLayersOf(data),
       webIds = web.map((l) => l.id);
-    const { state: patch, camera, dropped } = readShare(data, {
-      known: (id) => isShared(id) || generatedIds.includes(id) || webIds.includes(id),
+    // Geo-catalog boundary layers come back from their level + variable specs.
+    const geoSpecs = geoLayersOf(data),
+      geoIds = geoSpecs.map((l) => l.id);
+    const { state: rawPatch, camera, dropped } = readShare(data, {
+      known: (id) => isShared(id) || generatedIds.includes(id) || webIds.includes(id) || geoIds.includes(id) || !!gc?.legacyMap?.[id],
       palettes: Object.keys(palettes),
       region: catalog.region.id,
     });
-    const { comparisons: shared, ...rest } = patch;
+    // Legacy polygon ids in share links migrate cleanly to geo boundary layers when not in library.
+    const skipIds = new Set([ws.ref.id, ...((await ws.library().catch(() => null))?.layers?.map((l) => l.id) || [])]);
+    const { state: patch } = migrateLegacyState(rawPatch, gc, { skipIds });
+    const { comparisons: shared, layers: migratedLayers = [], ...rest } = patch;
     const now = store.state;
     const generated = [];
     for (const spec of specs) generated.push(await app.generateDensity(spec));
+    const hydratedGeo = [];
+    for (const gl of [...geoSpecs, ...migratedLayers.filter((l) => l.geo)]) {
+      hydratedGeo.push(await ws.hydrateGeoLayer(gl));
+    }
+    const hydratedGeoIds = hydratedGeo.map((l) => l.id);
     const next = normalizeState(
       {
         ...defaults(catalog),
-        layers: [...now.layers.filter((l) => !generatedIds.includes(l.id) && !webIds.includes(l.id)), ...generated, ...web],
+        layers: [
+          ...now.layers.filter((l) => !generatedIds.includes(l.id) && !webIds.includes(l.id) && !hydratedGeoIds.includes(l.id)),
+          ...generated,
+          ...web,
+          ...hydratedGeo,
+        ],
         sql: now.sql,
         comparisons: { ...now.comparisons, ...(shared && { [ws.ref.id]: shared.__reference }) },
         ...rest,
@@ -116,6 +134,7 @@ export function createShare(app) {
     app.analysis.cancel();
     store.replace(next);
     await app.loadStack();
+    await ws.syncGeoViews(next.layers);
     await app.ensureTables();
     await app.ensureDerived();
     // A measure the layer does not have falls back to its first one.

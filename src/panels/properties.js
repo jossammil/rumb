@@ -3,6 +3,7 @@
 // zoom range a layer shows in, field aliases and which fields show, and what
 // the layer is. Symbology's other controls are panels/style.js.
 import { number, plural } from "../catalog/format.js";
+import { sourceById, variableById } from "../catalog/geo-catalog.js";
 import { QUALITATIVE } from "../map/classify.js";
 import { normalizeFieldConfig } from "../core/fields.js";
 import { specLabel } from "../data/formats.js";
@@ -382,11 +383,66 @@ export function createProperties(app) {
     const set = (patch) => setEntry({ fields: normalizeFieldConfig({ ...config, ...patch }) });
     const toggle = (list, f, on) => (on ? [...list, f] : list.filter((x) => x !== f));
     const popup = config.popup?.length ? config.popup : l.meta?.popupFields || [];
+    const gc = app.ws.geoCatalogNow?.();
+    const geoVarsBlock = l.geo
+      ? h(
+          "div",
+          { class: "fields-vars-box" },
+          h(
+            "div",
+            { class: "fields-vars-head" },
+            h("strong", { text: "Loaded variables (" + (l.geo.vars?.length || 0) + ")" }),
+            h("button", {
+              class: "plain-btn",
+              type: "button",
+              "data-fields-add-vars": l.id,
+              text: "+ Add variables…",
+              onclick: () => app.openAddData({ layerId: l.id }),
+            }),
+          ),
+          l.geo.vars?.length
+            ? h(
+                "ul",
+                { class: "fields-vars-list" },
+                l.geo.vars.map((item) => {
+                  const v = gc && variableById(gc, item.var);
+                  const src = v && sourceById(gc, v.source);
+                  return h(
+                    "li",
+                    { "data-geo-loaded-var": item.var },
+                    h(
+                      "span",
+                      { class: "fields-var-info" },
+                      h("span", { text: v?.label || item.var }),
+                      h(
+                        "small",
+                        { class: "subtle" },
+                        [src?.shortName || v?.source, item.year].filter(Boolean).join(" · "),
+                      ),
+                    ),
+                    h("button", {
+                      class: "iconbtn",
+                      type: "button",
+                      "data-remove-var": item.var,
+                      "aria-label": "Remove " + (v?.label || item.var),
+                      title: "Remove variable",
+                      text: "×",
+                      onclick: () => app.perform(null, () => app.removeGeoVariable(l.id, item.var, item.year)),
+                    }),
+                  );
+                }),
+              )
+            : h("p", { class: "subtle", text: "No variables loaded on this boundary layer yet." }),
+        )
+      : null;
     $("fields-table").replaceChildren(
-      h("p", {
-        class: "subtle",
-        text: "An alias renames a field in legends, popups and tables. Hidden fields leave the popup and the attribute table; popup fields choose what a click shows.",
-      }),
+      ...[
+        geoVarsBlock,
+        h("p", {
+          class: "subtle",
+          text: "An alias renames a field in legends, popups and tables. Hidden fields leave the popup and the attribute table; popup fields choose what a click shows.",
+        }),
+      ].filter(Boolean),
       h(
         "table",
         { class: "fields-table" },
@@ -488,6 +544,8 @@ export function createProperties(app) {
             ? SERVICE_NAMES[web.service] + (web.raster ? ": pictures the server draws" + (web.basemap ? ", as a basemap" : "") : ": features in the map's view, fetched as it moves")
           : spec
             ? "Imported file" + (spec.label ? " (" + spec.label + ")" : "")
+            : l.geo
+              ? "Boundary layer (geo-catalog)"
             : l.sql
             ? "Query layer (SQL)"
             : l.generated
@@ -505,6 +563,9 @@ export function createProperties(app) {
       ...(l.raster ? rasterRows(l.raster) : []),
       web?.raster?.attribution && ["Source", web.raster.attribution],
       spec && ["File", specLabel(input) + (spec.files?.length > 1 ? " and " + plural(spec.files.length - 1, "sidecar file") : "")],
+      l.geo && ["Boundary level", l.geo.level],
+      l.geo && ["Variables", String(l.geo.vars?.length || 0)],
+      l.geo && ["SQL view", l.id],
       spec && ["SQL table", table],
       !l.raster && ["CRS", web?.raster ? "EPSG:3857 (Web Mercator) pictures" : "EPSG:4326 (WGS 84) data, drawn in EPSG:3857"],
       spec?.choices?.crs && ["Source CRS", spec.choices.crs + ", reprojected on import"],
@@ -525,14 +586,14 @@ export function createProperties(app) {
           h("dd", null, k === "Link" ? h("a", { href: v, target: "_blank", rel: "noopener", text: v }) : v),
         ]),
       ),
-      l.sql && h("pre", { class: "source-sql", text: l.sql }),
-      l.sql &&
+      (l.sql || l.geoSql) && h("pre", { class: "source-sql", text: l.sql || l.geoSql }),
+      (l.sql || l.geoSql) &&
         h("button", {
           class: "plain-btn",
           type: "button",
           text: "Open in the SQL editor",
           onclick: () => {
-            app.store.set({ sql: l.sql });
+            app.store.set({ sql: l.sql || l.geoSql });
             app.setView("sql");
           },
         }),

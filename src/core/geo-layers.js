@@ -1,0 +1,184 @@
+// Boundary layers backed by the geo-catalog: `{ kind: "geo", level, vars: [{ var, year }] }`.
+// Pure helpers for normalizing geo layer specs, generating layer ids, updating variable lists,
+// building compact subtitles, and migrating legacy polygon layers in saved projects / share links.
+import { levelById, migrateLegacyLayer, sourceById } from "../catalog/geo-catalog.js";
+import { number, plural } from "../catalog/format.js";
+
+export const MAX_GEO_VARS = 80;
+
+/**
+ * Normalizes a geo layer spec `{ kind: "geo", level, vars }`, or returns null if invalid.
+ * Deduplicates `(var, year)` pairs while preserving order.
+ */
+export function normalizeGeoSpec(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.kind && raw.kind !== "geo") return null;
+  const level = typeof raw.level === "string" ? raw.level.trim() : "";
+  if (!level || level.length > 80) return null;
+  const vars = [];
+  const seen = new Set();
+  for (const item of Array.isArray(raw.vars) ? raw.vars : []) {
+    const varId = typeof item === "string" ? item : typeof item?.var === "string" ? item.var.trim() : "";
+    const year = typeof item === "object" && item?.year != null ? Number(item.year) : null;
+    if (!varId || varId.length > 120) continue;
+    if (year != null && (!Number.isInteger(year) || year < 1900 || year > 2100)) continue;
+    const key = `${varId}:${year ?? ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    vars.push(year != null ? { var: varId, year } : { var: varId });
+    if (vars.length >= MAX_GEO_VARS) break;
+  }
+  return { kind: "geo", level, vars };
+}
+
+/** Stable, unique layer id for a new boundary layer at `levelId` (avoids colliding with `geo_<level>` / `catalog`). */
+export function geoLayerId(levelId, existingIds = []) {
+  const taken = new Set([...existingIds, "geo_" + levelId, "catalog"]);
+  if (!taken.has(levelId)) return levelId;
+  let n = 2;
+  while (taken.has(levelId + "_" + n)) n++;
+  return levelId + "_" + n;
+}
+
+/** Returns a new geo spec with `added` variables appended (deduplicated). */
+export function addVarsToGeoSpec(spec, added = []) {
+  const base = normalizeGeoSpec(spec);
+  if (!base) return null;
+  return normalizeGeoSpec({ ...base, vars: [...base.vars, ...added] });
+}
+
+/** Returns a new geo spec with `(varId, year)` removed. If `year` is omitted, removes all years of `varId`. */
+export function removeVarFromGeoSpec(spec, varId, year = null) {
+  const base = normalizeGeoSpec(spec);
+  if (!base) return null;
+  return {
+    ...base,
+    vars: base.vars.filter((v) => !(v.var === varId && (year == null || v.year === Number(year)))),
+  };
+}
+
+/** Human-readable subtitle for a boundary layer row: `"Counties · 2 variables"` or `"Counties · 82 areas"`. */
+export function describeGeoLayer(layer, gc) {
+  const level = levelById(gc, layer?.geo?.level);
+  const levelName = level?.name || layer?.geo?.level || "Boundaries";
+  const varCount = layer?.geo?.vars?.length || 0;
+  if (varCount > 0) return `${levelName} · ${plural(varCount, "variable")}`;
+  const n = layer?.collection?.features?.length ?? level?.count ?? 0;
+  return `${levelName} · ${number(n)} ${level?.nouns || "areas"}`;
+}
+
+/** Compact attribution string combining the boundary credit and every loaded variable's source credit. */
+export function geoLayerCredit(gc, levelId, resolvedItems = []) {
+  const level = levelById(gc, levelId);
+  const parts = [];
+  const add = (text) => {
+    if (text && !parts.includes(text)) parts.push(text);
+  };
+  for (const item of resolvedItems) {
+    const src = sourceById(gc, item.variable.source);
+    add(src?.credit || src?.name);
+  }
+  add(level?.credit);
+  return parts.join(" · ");
+}
+
+/**
+ * Migrates legacy polygon library layer IDs in a saved project or share state into
+ * `{ kind: "geo", level, vars }` boundary layers using `gc.legacyMap`.
+ *
+ * - `skipIds`: Set of IDs to leave untouched (e.g. reference layer `"tracts"`, or legacy layers
+ *   whose files are already bundled inside a `.rumb` project archive).
+ * - Preserves stack order, visibility, styles, labels, groups, layerViews, active focus, and
+ *   remaps `measure` / `yField` through each legacy entry's `fieldMap`.
+ * Returns `{ state, migrated: [{ from, to, level }] }`.
+ */
+export function migrateLegacyState(saved, gc, { skipIds = new Set() } = {}) {
+  if (!saved || !gc?.legacyMap) return { state: saved, migrated: [] };
+
+  const existingIds = new Set([
+    ...(saved.layers || []).map((l) => l.id),
+    ...(saved.stack || []).map((e) => (typeof e === "string" ? e : e?.id)).filter(Boolean),
+  ]);
+
+  const stackEntries = Array.isArray(saved.stack) ? saved.stack : [];
+  const candidateIds = new Set();
+  for (const e of stackEntries) {
+    const id = typeof e === "string" ? e : e?.id;
+    if (id && !skipIds.has(id) && gc.legacyMap[id]) candidateIds.add(id);
+  }
+  if (saved.active && !skipIds.has(saved.active) && gc.legacyMap[saved.active]) candidateIds.add(saved.active);
+
+  if (!candidateIds.size) return { state: saved, migrated: [] };
+
+  const idMap = new Map(); // legacyId -> new geoLayerId
+  const fieldMaps = new Map(); // legacyId -> fieldMap
+  const addedLayers = [];
+  const migrated = [];
+
+  for (const legacyId of candidateIds) {
+    const view = legacyId === saved.active ? saved : saved.layerViews?.[legacyId] || {};
+    const extraFields = [view?.yField, ...(view?.model?.xs || [])].filter(Boolean);
+    const mig = migrateLegacyLayer(gc, legacyId, { measure: view?.measure, fields: extraFields });
+    if (!mig) continue;
+
+    const newId = geoLayerId(mig.level, existingIds);
+    existingIds.add(newId);
+    idMap.set(legacyId, newId);
+    fieldMaps.set(legacyId, gc.legacyMap[legacyId]?.fieldMap || {});
+
+    const level = levelById(gc, mig.level);
+    addedLayers.push({
+      id: newId,
+      name: level?.name || mig.level,
+      geo: { kind: "geo", level: mig.level, vars: mig.vars },
+      collection: { type: "FeatureCollection", features: [] },
+    });
+    migrated.push({ from: legacyId, to: newId, level: mig.level, measure: mig.measure });
+  }
+
+  if (!idMap.size) return { state: saved, migrated: [] };
+
+  const remapId = (id) => idMap.get(id) || id;
+  const remapView = (v, legacyId) => {
+    if (!v || typeof v !== "object") return v;
+    const fmap = fieldMaps.get(legacyId) || {};
+    const mig = migrated.find((m) => m.from === legacyId);
+    const next = { ...v };
+    if (next.measure && fmap[next.measure]) next.measure = fmap[next.measure];
+    else if (!next.measure && mig?.measure) next.measure = mig.measure;
+    if (next.yField && fmap[next.yField]) next.yField = fmap[next.yField];
+    if (next.model?.xs) next.model = { ...next.model, xs: next.model.xs.map((x) => fmap[x] || x) };
+    return next;
+  };
+
+  let next = {
+    ...saved,
+    layers: [...(saved.layers || []), ...addedLayers],
+    stack: stackEntries.map((e) => {
+      if (typeof e === "string") return remapId(e);
+      const mapped = remapId(e.id);
+      const counts = Array.isArray(e.counts) ? e.counts.map(remapId) : e.counts;
+      return mapped !== e.id || counts !== e.counts ? { ...e, id: mapped, ...(counts ? { counts } : {}) } : e;
+    }),
+  };
+
+  if (saved.active && idMap.has(saved.active)) {
+    next = { ...remapView(next, saved.active), active: idMap.get(saved.active) };
+  }
+  if (saved.compareLayer && idMap.has(saved.compareLayer)) {
+    next.compareLayer = idMap.get(saved.compareLayer);
+  }
+  if (saved.layerViews && typeof saved.layerViews === "object") {
+    const layerViews = {};
+    for (const [id, v] of Object.entries(saved.layerViews)) {
+      if (idMap.has(id)) layerViews[idMap.get(id)] = remapView(v, id);
+      else layerViews[id] = v;
+    }
+    next.layerViews = layerViews;
+  }
+  if (saved.filter?.kind === "buffer" && idMap.has(saved.filter.layer)) {
+    next.filter = { ...saved.filter, layer: idMap.get(saved.filter.layer) };
+  }
+
+  return { state: next, migrated };
+}

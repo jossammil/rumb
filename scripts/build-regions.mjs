@@ -67,7 +67,7 @@ async function build(region) {
   fs.writeFileSync(log, new Date().toISOString() + " " + region.name + "\n");
   const common = ["--state", region.id, "--out", out, ...(pin ? ["--pin"] : [])];
   const started = Date.now();
-  for (const script of ["prepare-data.R", "prepare-layers.R", "prepare-tables.R", "prepare-outline.R", "prepare-basemap.R"])
+  for (const script of ["prepare-data.R", "prepare-layers.R", "prepare-tables.R", "prepare-outline.R", "prepare-basemap.R", "prepare-geo-catalog.R"])
     await run("Rscript", ["scripts/" + script, ...common], log);
   // The comparison reference is a tract extract; the national counties have none.
   const places = path.join(process.env.RUMB_SOURCE_CACHE || ".cache/sources", "us", "PLACES_tract_GIS_2025.csv");

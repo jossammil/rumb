@@ -28,6 +28,7 @@
     }
   },
   "library": "layers/library.json",
+  "geoCatalog": "geo/catalog.json",
   "layers": [
     {
       "id": "tracts",
