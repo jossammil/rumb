@@ -127,8 +127,8 @@ test("neighborLinks draws each pair once, one-way pairs too, and caps the count"
   assert.equal(capped.truncated, true);
 });
 
-test("accessLinks draws every catchment pair, or each area's nearest past the limit", async () => {
-  const { accessLinks } = await import("../src/map/flows.js");
+test("accessLinks draws every catchment pair, or each area's nearest past the limit or when requested", async () => {
+  const { accessLinkOpacity, accessLinks } = await import("../src/map/flows.js");
   const demand = [[0, 0], [1, 1], null];
   const supply = [[5, 5], [6, 6]];
   const result = { pairs: [0, 0, 1, 0, 1, 0.25, 1, 1, 0.5, 2, 0, 1], nearestIndex: [0, 1, -1] };
@@ -139,6 +139,11 @@ test("accessLinks draws every catchment pair, or each area's nearest past the li
   const near = accessLinks(result, demand, supply, { max: 2 });
   assert.equal(near.nearestOnly, true);
   assert.deepEqual(near.links.map((l) => l.target), [[5, 5], [6, 6]]);
+  const opt = accessLinks(result, demand, supply, { nearestOnly: true });
+  assert.equal(opt.nearestOnly, true);
+  assert.equal(opt.links.length, 2);
+  assert.ok(accessLinkOpacity(5, false) < accessLinkOpacity(10, false), "access links soften at low zoom");
+  assert.ok(accessLinkOpacity(5, true) > accessLinkOpacity(5, false), "nearest-only links stay slightly firmer at state zoom");
 });
 
 test("idLookup matches ids a table holds as numbers or without leading zeros", async () => {

@@ -23,6 +23,12 @@
         if (s.size) root.dataset.size = s.size;
         if (s.decor === false) root.dataset.decor = "off";
         if (s.scanlines) root.dataset.scanlines = "on";
+        if (s.overlays && typeof s.overlays === "object") {
+          if (s.overlays.title === false) root.dataset.hideTitle = "1";
+          if (s.overlays.legend === false) root.dataset.hideLegend = "1";
+          if (s.overlays.controls === false) root.dataset.hideControls = "1";
+          if (s.overlays.attribution === false) root.dataset.hideAttribution = "1";
+        }
       } catch {}
     </script>
   </head>

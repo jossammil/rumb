@@ -14,7 +14,7 @@ function paper() {
   };
 }
 
-export async function exportMapImage(map, { title, subtitle, legend, others = [], notes, file = "rumb-map.png" }) {
+export async function exportMapImage(map, { title, subtitle, legend, sizes = null, others = [], notes, file = "rumb-map.png" }) {
   await new Promise((resolve) => {
     map.once("idle", resolve);
     map.triggerRepaint();
@@ -24,8 +24,9 @@ export async function exportMapImage(map, { title, subtitle, legend, others = []
     input = map.getCanvas();
   const ratio = input.width / Math.max(1, input.clientWidth),
     header = 75,
+    sizeExtra = sizes?.items?.length ? 42 : 0,
     extra = others.length ? 26 : 0,
-    bottom = 74 + extra;
+    bottom = 74 + sizeExtra + extra;
   canvas.width = input.width;
   canvas.height = input.height + (header + bottom) * ratio;
   const ctx = canvas.getContext("2d");
@@ -50,11 +51,39 @@ export async function exportMapImage(map, { title, subtitle, legend, others = []
     ctx.fillText(text, x, h + header + 35, cell - 4);
     x += cell;
   }
+  // Proportional symbol sizes: a row of scaled circles and their values.
+  if (sizeExtra) {
+    const cy = h + header + 62;
+    let sx = 16;
+    ctx.font = "12px " + look.body;
+    ctx.fillStyle = look.ink;
+    const prefix = (sizes.title ? sizes.title + ": " : "Size: ");
+    ctx.fillText(prefix, sx, cy + 4);
+    sx += ctx.measureText(prefix).width + 8;
+    for (const step of sizes.items) {
+      const r = Math.max(3, Math.min(15, Number(step.radius) || 6));
+      ctx.beginPath();
+      ctx.arc(sx + r, cy, r, 0, Math.PI * 2);
+      ctx.save();
+      ctx.fillStyle = sizes.color || look.ink;
+      ctx.globalAlpha = sizes.color ? 0.45 : 0.14;
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = look.ink;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      sx += r * 2 + 6;
+      ctx.fillStyle = look.ink;
+      ctx.fillText(step.text, sx, cy + 4);
+      sx += ctx.measureText(step.text).width + 18;
+      if (sx > w - 40) break;
+    }
+  }
   // Other shown layers: a swatch of their colors and their names, in one row.
   if (others.length) {
     ctx.font = "12px " + look.body;
     let ox = 16;
-    const y = h + header + 52;
+    const y = h + header + 52 + sizeExtra;
     for (const o of others) {
       const colors = o.colors.slice(0, 4);
       colors.forEach((c, i) => {
@@ -74,7 +103,7 @@ export async function exportMapImage(map, { title, subtitle, legend, others = []
     }
   }
   ctx.font = "11px " + look.body;
-  ctx.fillText(notes, 16, h + header + 59 + extra, w - 32);
+  ctx.fillText(notes, 16, h + header + 59 + sizeExtra + extra, w - 32);
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("This browser could not encode the map image.");
   saveBlob(blob, file);

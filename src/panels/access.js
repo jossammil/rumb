@@ -47,6 +47,11 @@ export async function openAccess(app) {
     ]),
   );
   const links = h("input", { id: "access-links", type: "checkbox" });
+  const nearestOnly = h("input", { id: "access-nearest", type: "checkbox", disabled: true });
+  links.onchange = () => {
+    nearestOnly.disabled = !links.checked;
+    if (!links.checked) nearestOnly.checked = false;
+  };
   async function apply() {
     const spec = {
       kind: "access",
@@ -57,6 +62,7 @@ export async function openAccess(app) {
       catchment: Number(catchment.value),
       decay: decay.value,
       links: links.checked,
+      nearestOnly: links.checked && nearestOnly.checked,
     };
     if (!app.state.stack.some((e) => e.id === spec.layer)) await app.ws.loadLayer(spec.layer);
     const others = (app.state.stack.find((e) => e.id === l.id)?.derived || []).filter((d) => !(d.kind === "access" && d.layer === spec.layer));
@@ -91,6 +97,7 @@ export async function openAccess(app) {
       h("label", { for: "access-decay", text: "Distance decay" }),
       decay,
       h("label", { class: "checkbox" }, links, "Draw a line from each area to the facilities in its catchment"),
+      h("label", { class: "checkbox" }, nearestOnly, "Nearest facility only (cleaner at state zoom)"),
       h("div", { class: "actions" }, h("button", { class: "primary", id: "access-go", text: "Add fields", onclick: (ev) => app.perform(ev.currentTarget, apply) })),
     ),
   );

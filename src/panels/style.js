@@ -39,6 +39,7 @@ import { rasterLegend } from "../raster/layers.js";
 export function createStyle(app) {
   let items = [],
     others = [],
+    focusSizes = null,
     lastCuts = [],
     lookTitle = null,
     wasTall = false;
@@ -630,8 +631,9 @@ export function createStyle(app) {
       });
     }
     // Proportional symbols add their sizes, above any action.
-    if (drawnFocus.sized && !focusLook) {
-      const sizes = sizeLegend(drawnFocus.sized),
+    focusSizes = drawnFocus.sized && !focusLook ? drawnFocus.sized : null;
+    if (focusSizes) {
+      const sizes = sizeLegend(focusSizes),
         button = legend.querySelector(":scope > button");
       if (button) button.before(sizes);
       else legend.append(sizes);
@@ -689,6 +691,8 @@ export function createStyle(app) {
     values,
     /** Legend entries as drawn, for the PNG export. */
     legendItems: () => items,
+    /** Proportional symbol size steps as drawn, for the PNG export (or null). */
+    legendSizes: () => focusSizes,
     /** The other shown layers' legend entries, top first: { name, kind, colors, note, credit }. */
     legendOthers: () => others,
     legendSpecs,

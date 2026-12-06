@@ -39,15 +39,25 @@ export const MAX_ACCESS_PAIRS = 50000;
  * per pair inside the catchment, wider for a larger decay weight. Past `max`
  * pairs, each area's nearest facility only. Returns { links, pairs, nearestOnly }.
  */
-export function accessLinks({ pairs, nearestIndex }, demand, supply, { color = [128, 128, 128], targetColor, max = MAX_ACCESS_PAIRS } = {}) {
+export function accessLinks({ pairs, nearestIndex }, demand, supply, { color = [128, 128, 128], targetColor, max = MAX_ACCESS_PAIRS, nearestOnly = false } = {}) {
   const count = pairs.length / 3;
   const links = [];
   const add = (i, j, g) => {
     if (demand[i] && supply[j]) links.push({ source: demand[i], target: supply[j], color, targetColor, width: 0.4 + 2.6 * g, weight: g });
   };
-  if (count <= max) for (let k = 0; k < pairs.length; k += 3) add(pairs[k], pairs[k + 1], pairs[k + 2]);
+  const slim = nearestOnly || count > max;
+  if (!slim) for (let k = 0; k < pairs.length; k += 3) add(pairs[k], pairs[k + 1], pairs[k + 2]);
   else nearestIndex.forEach((j, i) => j >= 0 && add(i, j, 1));
-  return { links, pairs: count, nearestOnly: count > max };
+  return { links, pairs: count, nearestOnly: slim };
+}
+
+/** Calmer access-link opacity at low (state) zoom, firmer when zoomed in. */
+export function accessLinkOpacity(zoom, nearestOnly = false) {
+  const z = Number.isFinite(zoom) ? zoom : 7;
+  const t = Math.max(0, Math.min(1, (z - 6) / 4));
+  const lo = nearestOnly ? 0.45 : 0.26;
+  const hi = nearestOnly ? 0.75 : 0.7;
+  return +(lo + (hi - lo) * t).toFixed(2);
 }
 
 /** Most rows of an origin–destination table read into flows. */

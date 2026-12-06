@@ -19,7 +19,7 @@ import { featureId } from "./core/features.js";
 import { captureStyle, fitStyle, saveStyle } from "./map/styles.js";
 import { drawnIds, groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
-import { THEMES } from "./core/settings.js";
+import { overlaysHidden, THEMES, toggledOverlays } from "./core/settings.js";
 import { defaults, LAYER_VIEW_KEYS, layerViewDefaults, stateFields } from "./core/state.js";
 import { callStats } from "./stats/client.js";
 import { poolOf } from "./stats/pool.js";
@@ -38,7 +38,7 @@ import { parseBreaks } from "./map/classify.js";
 import { ANCHORS, entryStyle, kindOf } from "./map/layer-specs.js";
 import { demSource, rasterSource } from "./raster/layers.js";
 import { mapColors } from "./map/basemap-style.js";
-import { accessLinks } from "./map/flows.js";
+import { accessLinkOpacity, accessLinks } from "./map/flows.js";
 import { rgb } from "./map/hexbin.js";
 import { initMap } from "./map/map.js";
 import { readout, startReadouts } from "./ui/readouts.js";
@@ -764,8 +764,8 @@ async function start() {
     if (!derivedValues.has(collection)) derivedValues.set(collection, new Map());
     return derivedValues.get(collection);
   };
-  // An access spec's `links` only changes the drawing, so its fields are stored without it.
-  const storeKey = (spec) => JSON.stringify(spec.kind === "access" ? { ...spec, links: undefined } : spec);
+  // An access spec's `links` / `nearestOnly` only change drawing, so its fields are stored without them.
+  const storeKey = (spec) => JSON.stringify(spec.kind === "access" ? { ...spec, links: undefined, nearestOnly: undefined } : spec);
   const derivedOf = (view, spec) => derivedValues.get(view.collection)?.get(storeKey(spec));
   /** A layer with the derived fields its stack entry asks for, once computed. */
   function withDerived(view, specs) {
@@ -865,22 +865,35 @@ async function start() {
     const view = specs.length && countedLayer(entry.id);
     if (!view) return null;
     const { selected, neighbor } = mapColors();
+    const zoom = app.atlas.map.getZoom();
     const out = [];
     for (const spec of specs) {
       const stored = derivedOf(view, spec);
       if (!stored?.links) continue;
-      const key = selected + neighbor;
+      const key = selected + neighbor + (spec.nearestOnly ? ":near" : "");
       let made = accessArcs.get(stored);
       if (made?.key !== key) {
-        const drawn = accessLinks(stored.links, stored.links.demand, stored.links.supply, { color: rgb(neighbor), targetColor: rgb(selected) });
+        const drawn = accessLinks(stored.links, stored.links.demand, stored.links.supply, {
+          color: rgb(neighbor),
+          targetColor: rgb(selected),
+          nearestOnly: !!spec.nearestOnly,
+        });
         made = { key, drawn };
         accessArcs.set(stored, made);
-        if (drawn.nearestOnly)
+        if (!spec.nearestOnly && drawn.nearestOnly)
           app.notify(
             "Access links to " + stored.links.name + ": " + number(drawn.pairs, 0) + " area–facility pairs are too many to draw, so each area shows its nearest facility.",
           );
       }
-      out.push({ kind: "arcs", id: "deck-access-" + entry.id + "-" + spec.layer, beforeId: ANCHORS.point, data: made.drawn.links, height: 0.35, opacity: 0.7, pickable: false });
+      out.push({
+        kind: "arcs",
+        id: "deck-access-" + entry.id + "-" + spec.layer,
+        beforeId: ANCHORS.point,
+        data: made.drawn.links,
+        height: 0.35,
+        opacity: accessLinkOpacity(zoom, made.drawn.nearestOnly),
+        pickable: false,
+      });
     }
     return out.length ? out : null;
   };
@@ -1427,6 +1440,11 @@ function wire(app) {
   });
   const keysOf = Object.fromEntries(SHORTCUTS.map(([id, keys]) => [id, keys.split("  or  ")[0]]));
   /** Which menu items show a check, and whether it is on. */
+  let savedOverlays = null;
+  const toggleOverlay = (key) => {
+    const cur = getSettings().overlays;
+    update({ overlays: { ...cur, [key]: !cur[key] } });
+  };
   const checks = {
     "tool-pan": () => app.tools.active !== "measure" && app.atlas.mode === "pan",
     "tool-identify": () => app.tools.active !== "measure" && app.atlas.mode === "identify",
@@ -1440,6 +1458,11 @@ function wire(app) {
     tilt: () => app.atlas.tilted(),
     "view-compare": () => app.state.view === "compare",
     fullscreen: () => fullscreen.active,
+    "toggle-overlays": () => overlaysHidden(getSettings().overlays),
+    "overlay-title": () => getSettings().overlays.title,
+    "overlay-legend": () => getSettings().overlays.legend,
+    "overlay-controls": () => getSettings().overlays.controls,
+    "overlay-attribution": () => getSettings().overlays.attribution,
   };
   /** A menu's items for ui/menu.js, from command ids, "-" and "@panels" / "@layouts". */
   function menuItems(list) {
@@ -1505,6 +1528,22 @@ function wire(app) {
     "layout-minimal": () => app.docks.applyPreset("minimal"),
     "layout-print": () => app.docks.applyPreset("print"),
     fullscreen: () => fullscreen.toggle(),
+    "toggle-overlays": () => {
+      const cur = getSettings().overlays;
+      if (!overlaysHidden(cur)) savedOverlays = cur;
+      const next = toggledOverlays(cur, savedOverlays);
+      update({ overlays: next });
+      app.notify(overlaysHidden(next) ? "Hid map overlays (Ctrl+Alt+O to restore)." : "Restored map overlays.");
+    },
+    "overlay-title": () => toggleOverlay("title"),
+    "overlay-legend": () => toggleOverlay("legend"),
+    "overlay-controls": () => toggleOverlay("controls"),
+    "overlay-attribution": () => toggleOverlay("attribution"),
+    "next-pane": () => app.docks.cyclePane(1),
+    "prev-pane": () => app.docks.cyclePane(-1),
+    "next-tab": () => app.docks.cycleTab(1),
+    "prev-tab": () => app.docks.cycleTab(-1),
+    inspector: () => focusSection(app, "inspector"),
     "print-layout": () => app.docks.show("print"),
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
@@ -1801,6 +1840,12 @@ function wire(app) {
   };
   app.atlas.map.on("rotate", turned);
   app.atlas.map.on("pitch", turned);
+  // Access links soften at state zoom and firm up when zoomed in.
+  app.atlas.map.on("zoomend", () => {
+    for (const e of app.state.stack) {
+      if ((e.derived || []).some((d) => d?.kind === "access" && d.links)) app.atlas.setDeck("access:" + e.id, e.id, app.accessDecks(e));
+    }
+  });
   on(compass, "click", () => app.atlas.map.resetNorthPitch());
   for (const id of ["open-palette", "sb-palette"]) on(id, "click", () => runCommand("palette"));
   for (const id of ["add-data", "import-data"]) on(id, "click", () => $("file-picker").click());
@@ -2008,6 +2053,7 @@ function wire(app) {
           " · " +
           $("map-subtitle").textContent,
         legend: app.style.legendItems(),
+        sizes: app.style.legendSizes(),
         others: app.style.legendOthers(),
         notes:
           (clustered

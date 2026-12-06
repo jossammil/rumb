@@ -43,6 +43,7 @@ export function accessSpec(spec) {
     decay: spec.decay === "step" ? "step" : "gaussian",
     // Draw links from each area to the facilities it reaches (map/flows.js); only when on, so older specs stay the same.
     ...(spec.links === true ? { links: true } : {}),
+    ...(spec.links === true && spec.nearestOnly === true ? { nearestOnly: true } : {}),
   };
 }
 

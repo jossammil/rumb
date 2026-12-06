@@ -1205,6 +1205,3 @@ Ideas that were tried or suggested and set aside, with what they wait on.
   at load with a fallback, the thread count in the status bar, and keeping
   only the needed build offline) is kept on the maintainer's
   `isolation-threads` branch.
-- **Calmer access links.** At state zoom, access links with a 30-mile
-  catchment cover the map. Lower opacity at low zoom, or a "nearest
-  facility only" option, would make the pattern easier to read.

@@ -94,8 +94,64 @@ export function createDocks({ root, store, switcher, panels, tree, onTree, onSho
       else docks.setTree(closePanel(current, panel));
     },
     isVisible: (panel) => visible.has(panel),
+    /** Moves keyboard focus to the next (+1) or previous (-1) visible pane. */
+    cyclePane(dir = 1) {
+      const list = [...root.querySelectorAll(".pane:not(.collapsed)")];
+      if (!list.length) return null;
+      const cur = list.findIndex((el) => el.contains(document.activeElement));
+      const next = list[(cur < 0 ? (dir > 0 ? 0 : list.length - 1) : cur + dir + list.length) % list.length];
+      focusPane(next);
+      return next.dataset.panel || null;
+    },
+    /** Cycles tabs in the focused pane (or Properties sub-tabs when focused there with one tab). */
+    cycleTab(dir = 1) {
+      if (phone.matches) {
+        const order = ["map", ...placed(current).filter((p) => p !== "map")];
+        const i = order.indexOf(phonePanel);
+        const next = order[(i + dir + order.length) % order.length];
+        docks.show(next);
+        return next;
+      }
+      const list = [...root.querySelectorAll(".pane:not(.collapsed)")];
+      let el = list.find((p) => p.contains(document.activeElement));
+      if (!el) el = list.find((p) => (findPane(current, p.dataset.pane)?.panels.length || 0) > 1) || list[0];
+      if (!el) return null;
+      const pane = findPane(current, el.dataset.pane);
+      if (!pane) return null;
+      if (pane.panels.length > 1) {
+        const i = pane.panels.indexOf(pane.active);
+        const next = pane.panels[(i + dir + pane.panels.length) % pane.panels.length];
+        docks.show(next);
+        const target = paneEls.get(pane.id);
+        target?.querySelector("#tab-" + next)?.focus();
+        return next;
+      }
+      const subtabs = [...el.querySelectorAll('.prop-tabs [role="tab"]:not([hidden])')];
+      if (subtabs.length > 1) {
+        const i = subtabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+        const next = subtabs[(i + dir + subtabs.length) % subtabs.length];
+        next.click();
+        next.focus();
+        return next.dataset.ptab || null;
+      }
+      return null;
+    },
     render,
   };
+
+  function focusPane(el) {
+    if (!el) return;
+    if (el.dataset.panel === "map") {
+      const canvas = el.querySelector(".maplibregl-canvas");
+      if (canvas) return canvas.focus();
+    }
+    const target =
+      el.querySelector(".pane-tab.active") ||
+      el.querySelector(".pane-body button:not(:disabled), .pane-body input:not([type=hidden]):not(:disabled), .pane-body select:not(:disabled), .pane-body textarea:not(:disabled)") ||
+      el;
+    if (target === el && !el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    target.focus();
+  }
 
   function render() {
     for (const p of Object.values(panels)) if (p.body.parentElement !== store) store.append(p.body);
