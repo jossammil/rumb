@@ -472,14 +472,18 @@ async function start() {
       const all = [...new Set([selected, ...picks].filter(Boolean))];
       const next = all.includes(id) ? all.filter((x) => x !== id) : [...all, id];
       store.set({ selected: next.at(-1) || null, picks: next, inspector: true });
-      app.renderAll();
+      app.renderInspector();
+      app.filter?.render();
+      if (store.state.filter?.kind === "radius" && store.state.filter.orSelection) app.draw();
     },
     /** Selects many features of the focus layer at once (those a filter keeps, say). */
     selectMany(ids) {
       const all = [...new Set([...ids].map(String))].filter((id) => app.values.has(id));
       const list = all.slice(0, SELECT_LIMIT);
       store.set({ selected: list[0] || null, picks: list, inspector: true });
-      app.renderAll();
+      app.renderInspector();
+      app.filter?.render();
+      if (store.state.filter?.kind === "radius" && store.state.filter.orSelection) app.draw();
       if (all.length > SELECT_LIMIT) app.notify("Selected the first " + number(SELECT_LIMIT, 0) + " of " + number(all.length, 0) + " features.");
       return list.length;
     },
@@ -1595,7 +1599,9 @@ function wire(app) {
     "zoom-out": () => inMap() && app.atlas.map.zoomOut(),
     "clear-selection": () => {
       store.set({ selected: null, picks: [], inspector: !!app.state.result });
-      app.renderAll();
+      app.renderInspector();
+      app.filter?.render();
+      if (store.state.filter?.kind === "radius" && store.state.filter.orSelection) app.draw();
     },
     "run-analysis": () => {
       if (app.state.view !== "map") app.setView("map");

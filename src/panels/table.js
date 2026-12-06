@@ -35,6 +35,17 @@ export function createTable(app) {
     if (!boxes.has(f)) boxes.set(f, bboxOf(f));
     return boxes.get(f);
   };
+  // Cached sorted row indices for (features, sortField, sortDir), so panning
+  // with "In view" filters the sorted order in O(n) without re-sorting.
+  let sortCache = { features: null, key: "", order: [] };
+  function sortedOrder(list, sort) {
+    const key = sort ? sort.field + ":" + sort.dir : "";
+    if (sortCache.features === list && sortCache.key === key) return sortCache.order;
+    const all = list.map((_, i) => i);
+    const order = sort ? sortRows(all, list, sort) : all;
+    sortCache = { features: list, key, order };
+    return order;
+  }
 
   const shownLayer = () => {
     const ids = tabs.filter((id) => app.layerById(id));
@@ -72,7 +83,8 @@ export function createTable(app) {
       const inside = new Set(features.filter((f) => overlaps(boxOf(f), box)).map(featureId));
       ids = ids ? new Set([...ids].filter((x) => inside.has(x))) : inside;
     }
-    rows = sortRows(filterRows(features, columns, v.filters, { search: v.search, ids, idOf: featureId }), features, v.sort);
+    const kept = new Set(filterRows(features, columns, v.filters, { search: v.search, ids, idOf: featureId }));
+    rows = sortedOrder(features, v.sort).filter((i) => kept.has(i));
   }
 
   // ---- Drawing -----------------------------------------------------------------------
@@ -757,8 +769,13 @@ export function createTable(app) {
       if (count) count.textContent = count.title = countText();
     }
   });
+  let moveTimer = 0;
   app.atlas.map.on("moveend", () => {
-    if (layer && view(layer.id).inView && app.docks?.isVisible("table")) render();
+    if (!layer || !view(layer.id).inView || !app.docks?.isVisible("table")) return;
+    clearTimeout(moveTimer);
+    moveTimer = setTimeout(() => {
+      if (layer && view(layer.id).inView && app.docks?.isVisible("table")) render();
+    }, 120);
   });
 
   function open(id = app.state.active) {

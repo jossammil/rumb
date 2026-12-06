@@ -96,23 +96,24 @@ export function createWorkbench(app) {
   async function mapSQL(sql, name, opts = {}) {
     const engine = await app.ws.db();
     app.status("Preparing map layer…", "running");
-    const preview = await engine.query(sql, { limit: 1 });
-    const hasGeom = preview.columns.some((c) => /^(GEOMETRY|WKB_BLOB)/.test(c.type));
+    const columns = await engine.describeQuery(sql);
+    const hasGeom = columns.some((c) => /^(GEOMETRY|WKB_BLOB)/.test(c.type));
     const idKey = ref.idField.toLowerCase();
     const onReference =
-      !!opts.referenceJoined || (!hasGeom && preview.columns.some((c) => c.name.toLowerCase() === idKey));
+      !!opts.referenceJoined || (!hasGeom && columns.some((c) => c.name.toLowerCase() === idKey));
     const query =
       opts.referenceJoined && hasGeom
         ? "SELECT * EXCLUDE (geometry) FROM (" + sql.replace(/;+\s*$/, "") + ") AS joined"
         : sql;
-    let { collection, truncated } = await engine.mapQuery(query);
-    // Too much geometry: simplify it for display, a step at a time (about
-    // 50 m, 250 m, then 1 km). SQL, exports and the table keep the full shapes.
+    let { collection, truncated, seen } = await engine.mapQuery(query);
+    // Too much geometry: simplify it for display (about 50 m, 250 m, or 1 km).
+    // If the budget blew out early, skip straight past the finest step.
     let simplified = 0;
-    for (const tolerance of [0.0005, 0.0025, 0.01]) {
+    const steps = truncated === "bytes" && seen < 150 ? [0.0025, 0.01] : [0.0005, 0.0025, 0.01];
+    for (const tolerance of steps) {
       if (truncated !== "bytes") break;
       app.status("Simplifying the shapes for display…", "running");
-      ({ collection, truncated } = await engine.mapQuery(query, { simplify: tolerance }));
+      ({ collection, truncated, seen } = await engine.mapQuery(query, { simplify: tolerance }));
       simplified = tolerance;
     }
     if (truncated)

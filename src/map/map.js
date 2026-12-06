@@ -90,8 +90,9 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
     map.once("load", () => map.off("error", fail));
   });
 
-  // Stacked layers: id → { kind, style, specs, byId, visible }; order bottom → top.
+  // Stacked layers: id → { kind, style, specs, byId, visible, gen }; order bottom → top.
   const layers = new Map();
+  let nextGen = 0;
   let order = [];
   let comparing = false;
   let popupNow = null;
@@ -420,7 +421,7 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
             ? { type: "vector", url: tiled.url, promoteId: tiled.idField, minzoom: tiled.minzoom, maxzoom: tiled.maxzoom }
             : { type: "geojson", data: collection([]) },
       );
-      const l = { kind, style, specs: [], byId: new Map(), visible: true, tiled, raster, picked: { selected: [], neighbor: [] } };
+      const l = { kind, style, specs: [], byId: new Map(), visible: true, tiled, raster, picked: { selected: [], neighbor: [] }, gen: ++nextGen };
       layers.set(id, l);
       l.specs = specsFor(id);
       for (const s of l.specs) {
@@ -449,6 +450,8 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
       if (had) pushDeck();
     },
     has: (id) => layers.has(id),
+    /** Monotonic id of the currently registered MapLibre source for a layer (0 if absent). */
+    generation: (id) => layers.get(id)?.gen || 0,
     /** The raster source a layer was added with (null for other layers). */
     rasterOf: (id) => layers.get(id)?.raster || null,
     /**

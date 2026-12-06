@@ -457,7 +457,7 @@ To rebuild the data or check a result against R, see the [reproducibility guide]
 
 ## How it stays fast
 
-- The first map needs about 1.1 MB of JavaScript (MapLibre is most of it) and
+- The first map needs about 1.8 MB of JavaScript (MapLibre is most of it) and
   1 MB of display geometry. DuckDB, GeoDaLib, jsts and zip.js are separate
   files loaded on first use; `dist/bundle-report.txt` lists what each file
   holds.

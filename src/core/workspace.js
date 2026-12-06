@@ -6,11 +6,15 @@ import { numericFields } from "./features.js";
 
 export function createWorkspace(catalog, { status = () => {}, onDatabase = () => {}, onTiles = async () => {} } = {}) {
   const ref = referenceLayer(catalog);
+  // Project-bundled Blobs (set only when opening a .rumb archive); region
+  // assets are fetched on demand from the browser / service-worker cache so
+  // large files like tracts.parquet are not pinned in JS memory.
   let blobs = {},
     display = null,
     neighborData = null,
     inputs = new Map(),
-    databasePromise = null;
+    databasePromise = null,
+    refViewCache = null;
   // Contiguity computed for imported polygon layers, by `${layerId}-${rule}`.
   const graphs = new Map();
   // The layer library and the library layers read so far (parsed GeoJSON and neighbors).
@@ -31,9 +35,14 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
     if (blobs[name]) return blobs[name];
     const res = await fetch(catalog.path + name);
     if (!res.ok) throw new Error("Unable to read " + name + " (" + res.status + ").");
-    return (blobs[name] = await res.blob());
+    return res.blob();
   }
-  const json = async (name) => JSON.parse(await (await asset(name)).text());
+  async function json(name) {
+    if (blobs[name]) return JSON.parse(await blobs[name].text());
+    const res = await fetch(catalog.path + name);
+    if (!res.ok) throw new Error("Unable to read " + name + " (" + res.status + ").");
+    return res.json();
+  }
 
   async function loadDisplay() {
     display = await json(ref.files.display);
@@ -340,16 +349,20 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
     get databaseOpen() {
       return !!databasePromise;
     },
-    /** The reference layer as a map layer. */
+    /** The reference layer as a map layer, memoized per collection version. */
     referenceView() {
-      return {
-        id: ref.id,
-        name: ref.name,
-        collection: referenceCollection(),
-        builtIn: true,
-        reference: true,
-        referenceFields: true,
-      };
+      const collection = referenceCollection();
+      if (refViewCache?.collection !== collection) {
+        refViewCache = {
+          id: ref.id,
+          name: ref.name,
+          collection,
+          builtIn: true,
+          reference: true,
+          referenceFields: true,
+        };
+      }
+      return refViewCache;
     },
     /** Fields that can color a layer. */
     fieldList(layer) {
