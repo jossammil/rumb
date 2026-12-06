@@ -9,6 +9,7 @@ export const SHORTCUTS = [
   ["layout-data", "3", "Data layout"],
   ["layout-minimal", "4", "Map only"],
   ["layout-print", "5", "Print layout"],
+  ["fullscreen", "Ctrl/⌘ Alt F", "Full screen"],
   ["menubar", "F10", "Menu bar (arrow keys move through it)"],
   ["layers", "L", "Layers"],
   ["add-layer", "N", "Add a layer from the library"],
@@ -100,8 +101,13 @@ export function isTyping(target) {
 
 /** The command a key press asks for, or null. */
 export function shortcutFor(e) {
-  if (e.altKey || e.repeat) return null;
+  if (e.repeat) return null;
   const key = e.key || "";
+  if ((e.ctrlKey || e.metaKey) && e.altKey) {
+    if (!e.shiftKey && key.toLowerCase() === "f") return "fullscreen";
+    return null;
+  }
+  if (e.altKey) return null;
   if (e.ctrlKey || e.metaKey) {
     // Undo and redo: a text box keeps its own.
     if (key.toLowerCase() === "z") return isTyping(e.target) ? null : e.shiftKey ? "redo" : "undo";

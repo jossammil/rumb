@@ -19,3 +19,19 @@ export function save(key, value) {
     /* Preferences are a convenience; the app works without them. */
   }
 }
+
+/** Removes every rumb.* preference without touching other apps on the same host. */
+export function clearPrefs(storage = globalThis.localStorage) {
+  try {
+    if (!storage) return 0;
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(PREFIX)) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+    return keys.length;
+  } catch {
+    return 0;
+  }
+}

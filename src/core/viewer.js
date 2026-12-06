@@ -14,13 +14,13 @@ export function viewerOptions(search) {
 /**
  * A viewer link for a share text (core/share.js encodeShare), from the app's
  * address: the same page with ?viewer=1, the options that differ from the
- * default, and the region when the page names one.
+ * default, and ?r= when `region` or the page names one.
  */
-export function viewerUrl(href, text, { legend = true, layers = true } = {}) {
+export function viewerUrl(href, text, { legend = true, layers = true, region } = {}) {
   const url = new URL(href);
   const q = new URLSearchParams();
-  const region = url.searchParams.get("region");
-  if (region) q.set("region", region);
+  const r = region || url.searchParams.get("r");
+  if (r) q.set("r", r);
   q.set("viewer", "1");
   if (!legend) q.set("legend", "0");
   if (!layers) q.set("layers", "0");
@@ -51,5 +51,5 @@ export function embedCode(url, { width = 800, height = 600, title = "Map" } = {}
   );
 }
 
-/** Commands the viewer keeps from the keyboard: moving around the map. */
-export const VIEWER_COMMANDS = new Set(["zoom-in", "zoom-out", "fit"]);
+/** Commands the viewer keeps from the keyboard: moving around the map and full screen. */
+export const VIEWER_COMMANDS = new Set(["zoom-in", "zoom-out", "fit", "fullscreen"]);

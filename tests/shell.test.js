@@ -4,6 +4,7 @@ import { COMMANDS, MENUS, bindCommands } from "../src/core/commands.js";
 import { KEY_OF, SHORTCUTS, isTyping, keyHint, shortcutFor } from "../src/core/keys.js";
 import { formatPosition, nextTheme, normalizeSettings, resolveTheme, THEMES } from "../src/core/settings.js";
 import { bootWanted, moveDuration, readoutsAnimate } from "../src/ui/motion.js";
+import { fullscreenActive, fullscreenSupported, isAppleTouch, isInstalledApp } from "../src/ui/fullscreen.js";
 import { fuzzyScore, rankItems } from "../src/ui/palette.js";
 
 const ids = new Set(COMMANDS.map((c) => c.id));
@@ -48,6 +49,10 @@ test("key presses map to commands except while typing", () => {
   assert.equal(press("?"), "help");
   assert.equal(press("k", { metaKey: true }), "palette");
   assert.equal(press("s", { ctrlKey: true }), "save");
+  assert.equal(press("f", { ctrlKey: true, altKey: true }), "fullscreen");
+  assert.equal(press("f", { metaKey: true, altKey: true }), "fullscreen");
+  assert.equal(press("f", { ctrlKey: true, altKey: true, shiftKey: true }), null);
+  assert.equal(shortcutFor({ key: "f", ctrlKey: true, altKey: true, target: { tagName: "TEXTAREA" } }), "fullscreen");
   assert.equal(press("c", { metaKey: true }), null);
   assert.equal(press("e", { altKey: true }), null);
   assert.equal(press("e", { repeat: true }), null);
@@ -138,4 +143,21 @@ test("palette ranking prefers substrings at word starts", () => {
   assert.deepEqual(rankItems(items, "").map((x) => x.label), items.map((x) => x.label));
   assert.equal(rankItems(items, "clus")[0].label, "Find clusters");
   assert.equal(rankItems(items, "analysis")[0].label, "Find clusters");
+});
+
+test("fullscreen detection skips Apple touch Safari and tracks fullscreenElement", () => {
+  const macDesktop = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 0 };
+  const ipad = { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", maxTouchPoints: 5 };
+  const iphone = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", maxTouchPoints: 5 };
+  assert.equal(isAppleTouch(macDesktop), false);
+  assert.equal(isAppleTouch(ipad), true);
+  assert.equal(isAppleTouch(iphone), true);
+  assert.equal(fullscreenSupported({ fullscreenEnabled: true }, macDesktop), true);
+  assert.equal(fullscreenSupported({ fullscreenEnabled: true }, ipad), false);
+  assert.equal(fullscreenSupported({ fullscreenEnabled: false }, macDesktop), false);
+  assert.equal(fullscreenActive({ fullscreenElement: {} }), true);
+  assert.equal(fullscreenActive({ fullscreenElement: null }), false);
+  assert.equal(isInstalledApp({ matchMedia: () => ({ matches: true }) }, macDesktop), true);
+  assert.equal(isInstalledApp({ matchMedia: () => ({ matches: false }) }, { standalone: true }), true);
+  assert.equal(isInstalledApp({ matchMedia: () => ({ matches: false }) }, macDesktop), false);
 });

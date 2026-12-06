@@ -1,6 +1,9 @@
 /* The viewer (?viewer=1, core/viewer.js): the map alone, with its title,
    legend, zoom, a list of layers and popups. Everything else of the
    workstation is hidden, so a link or an <iframe> shows only the map. */
+html:not(.viewer) .viewer-only {
+  display: none !important;
+}
 html.viewer .appbar,
 html.viewer .toolbar,
 html.viewer .statusbar,

@@ -42,10 +42,17 @@ export async function startAutosave(app, { fresh = false } = {}) {
   const currentKey = "current:" + region;
   const listeners = new Set();
   let project = null, // { id, name, revision }
-    stale = false;
+    stale = false,
+    suspended = false;
   const store = await openProjects({
     onRemote(m) {
-      if (m.type === "saved" && m.id === project?.id && m.revision !== project.revision) stale = true;
+      if (m.type === "reset") {
+        suspended = true;
+        again = false;
+        clearTimeout(timer);
+        clearTimeout(stepTimer);
+        store?.close();
+      } else if (m.type === "saved" && m.id === project?.id && m.revision !== project.revision) stale = true;
       for (const fn of listeners) fn(m);
     },
   });
@@ -133,11 +140,13 @@ export async function startAutosave(app, { fresh = false } = {}) {
     timer = 0,
     pendingName = null;
   function schedule(delay = SAVE_DELAY) {
+    if (suspended) return;
     clearTimeout(timer);
     timer = setTimeout(() => save().catch(report), delay);
   }
   /** Saves now (after any save under way). `versionLabel` forces a version of what was last saved. */
   async function save({ versionLabel } = {}) {
+    if (suspended) return null;
     clearTimeout(timer);
     if (saving) {
       again = true;
@@ -199,12 +208,12 @@ export async function startAutosave(app, { fresh = false } = {}) {
     baseline = after;
   }
   app.store.subscribe((state, changed) => {
-    if (applying || [...changed].every((k) => PASSING_KEYS.has(k))) return;
+    if (suspended || applying || [...changed].every((k) => PASSING_KEYS.has(k))) return;
     clearTimeout(stepTimer);
     stepTimer = setTimeout(commitStep, STEP_DELAY);
     schedule();
   });
-  app.atlas.map.on("moveend", () => project && !applying && schedule(SAVE_DELAY * 2));
+  app.atlas.map.on("moveend", () => project && !applying && !suspended && schedule(SAVE_DELAY * 2));
 
   /** Opens `next` ({ state, inputs }) in place, as a project file opens. */
   async function apply(next) {
@@ -343,6 +352,19 @@ export async function startAutosave(app, { fresh = false } = {}) {
     /** Whether another window saved the open project since this one did. */
     get stale() {
       return stale;
+    },
+    /** Stops autosaving, empties every store in this browser and closes the database. */
+    async reset() {
+      suspended = true;
+      again = false;
+      clearTimeout(timer);
+      clearTimeout(stepTimer);
+      if (saving) await saving.catch(() => {});
+      project = null;
+      last = null;
+      undo.clear();
+      await store.clearAll();
+      store.close();
     },
   };
   return api;

@@ -357,6 +357,7 @@
   flex: none;
   display: flex;
   overflow-x: auto;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg1);
   border-top: 1px solid var(--line-strong);
   scrollbar-width: none;

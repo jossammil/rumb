@@ -27,7 +27,8 @@ export function createShare(app) {
   async function copyLink() {
     const { state } = app;
     const { text, trimmed, local } = await current();
-    const url = shareUrl(location, text);
+    const region = catalog.region.id === catalog.index.default ? undefined : catalog.region.id;
+    const url = shareUrl(location, text, region);
     const me = app.tools.located?.lonlat;
     const fromMe =
       me && state.filter?.kind === "radius" && Math.abs(state.filter.center[0] - me[0]) < 1e-9 && Math.abs(state.filter.center[1] - me[1]) < 1e-9;

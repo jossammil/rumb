@@ -67,6 +67,7 @@ import { createWorkbench } from "./panels/workbench.js";
 import { watchEditableTables } from "./edit/tables.js";
 import { $, addIcons, h, on, report, toast } from "./ui/dom.js";
 import { setupDrop } from "./ui/drop.js";
+import { createFullscreen } from "./ui/fullscreen.js";
 import { openHelp } from "./ui/help.js";
 import { createPalette, rankItems } from "./ui/palette.js";
 import { createStatusbar } from "./ui/statusbar.js";
@@ -164,6 +165,7 @@ async function start() {
     hasRegion: (id) => listed(catalog.index, id),
     /** Reloads the app in another region, with an optional #fragment and query additions. */
     openRegion(id, { hash = "", extra } = {}) {
+      if (!viewer) savePref("region", id);
       location.assign(regionHref(location.href, id, { index: catalog.index, hash, extra }));
     },
     projectRegion,
@@ -1418,6 +1420,11 @@ function wire(app) {
     const tool = app.tools.active === "measure" ? "measure" : shapeTool || app.atlas.mode;
     for (const b of document.querySelectorAll("#toolbar [data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === tool));
   }
+  const fullscreen = createFullscreen({
+    buttons: [$("fullscreen-btn"), $("viewer-fullscreen")],
+    onNotify: app.notify,
+    onChange: () => requestAnimationFrame(() => app.atlas.map.resize()),
+  });
   const keysOf = Object.fromEntries(SHORTCUTS.map(([id, keys]) => [id, keys.split("  or  ")[0]]));
   /** Which menu items show a check, and whether it is on. */
   const checks = {
@@ -1432,6 +1439,7 @@ function wire(app) {
     graticule: () => !!app.state.graticule,
     tilt: () => app.atlas.tilted(),
     "view-compare": () => app.state.view === "compare",
+    fullscreen: () => fullscreen.active,
   };
   /** A menu's items for ui/menu.js, from command ids, "-" and "@panels" / "@layouts". */
   function menuItems(list) {
@@ -1496,6 +1504,7 @@ function wire(app) {
     "layout-data": () => app.docks.applyPreset("data"),
     "layout-minimal": () => app.docks.applyPreset("minimal"),
     "layout-print": () => app.docks.applyPreset("print"),
+    fullscreen: () => fullscreen.toggle(),
     "print-layout": () => app.docks.show("print"),
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
@@ -1602,6 +1611,7 @@ function wire(app) {
     save: () => app.perform($("save-project"), app.files.saveProject),
     export: () => inMap() && $("export-map").click(),
     offline: () => app.offline && app.perform(null, app.offline.download),
+    reset: () => import("./panels/reset.js").then((m) => m.openReset(app)),
     "theme-next": () => {
       const s = cycleTheme();
       app.notify("Theme: " + THEMES.find((t) => t.id === s.theme).name);
@@ -1979,6 +1989,7 @@ function wire(app) {
   });
   on("zoom-in", "click", () => app.atlas.map.zoomIn());
   on("zoom-out", "click", () => app.atlas.map.zoomOut());
+  on("viewer-fullscreen", "click", () => runCommand("fullscreen"));
   on("fit", "click", () =>
     app.atlas.fit((app.state.view === "compare" && app.compare.collection()) || app.layer().collection),
   );

@@ -49,6 +49,7 @@ export const COMMANDS = [
   { id: "layout-data", label: "Data layout", group: "View" },
   { id: "layout-minimal", label: "Map only", group: "View" },
   { id: "layout-print", label: "Print layout", group: "View" },
+  { id: "fullscreen", label: "Full screen", group: "View" },
   { id: "bookmark-add", label: "Bookmark this view", group: "View" },
   { id: "bookmarks", label: "Bookmarks…", group: "View" },
   { id: "tool-pan", label: "Pan tool: drag the map, clicks pick nothing", short: "Pan", group: "Tools" },
@@ -128,6 +129,7 @@ export const COMMANDS = [
   { id: "print-layout", label: "Print layout: templates you adjust, saved as PDF or PNG…", short: "Print layout…", group: "File" },
   { id: "report", label: "Quick report: a printable page of the map and its analysis…", short: "Quick report…", group: "File" },
   { id: "offline", label: "Download for offline use", group: "File" },
+  { id: "reset", label: "Reset rumb (clear saved browser data)…", short: "Reset rumb…", group: "File" },
   { id: "theme-next", label: "Next theme", group: "Appearance" },
   { id: "appearance", label: "Appearance…", group: "Appearance" },
   { id: "coords", label: "Switch coordinates (decimal / DMS)", short: "Decimal or DMS coordinates", group: "Appearance" },
@@ -144,7 +146,7 @@ export const MENUS = [
   {
     id: "project",
     label: "Project",
-    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "report", "share", "publish", "-", "regions", "offline"],
+    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "report", "share", "publish", "-", "regions", "offline", "-", "reset"],
   },
   {
     id: "edit",
@@ -158,6 +160,8 @@ export const MENUS = [
       "@panels",
       "-",
       "@layouts",
+      "-",
+      "fullscreen",
       "-",
       "@bookmarks",
       "-",
