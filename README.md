@@ -8,7 +8,7 @@ Named for the rhumb line—a navigator's course of constant bearing. Formerly Fi
 
 **[Open rumb on GitHub Pages →](https://jossammil.github.io/rumb/)**
 
-![rumb showing County Health Rankings uninsured rates with fire stations and a 25-mile radius filter](design/screens/stage-parity/12-filter-radius.jpg)
+![rumb showing Mississippi county uninsured rates with public health departments and Hinds County inspected](design/rumb-overview.jpg)
 
 ## Overview
 
