@@ -350,6 +350,71 @@ export async function openDatabase({ reference }) {
     sources.set(name, { paths: [path], columns, geometry: null, rows: data.ids.length });
     return inspect(name);
   }
+  // Virtual Parquet buffers registered for geo-catalog boundary/data views (keyed by virtual path).
+  const geoBuffers = new Set();
+  async function registerParquetBuffer(virtualPath, buffer) {
+    if (geoBuffers.has(virtualPath)) return virtualPath;
+    await engine.registerFileBuffer(virtualPath, new Uint8Array(buffer));
+    geoBuffers.add(virtualPath);
+    return virtualPath;
+  }
+  /** Registers a geo-catalog boundary level (`geo_<level>`) from its GeoParquet bytes. */
+  async function registerGeoLevel(levelId, buffer) {
+    const viewName = "geo_" + levelId;
+    if (sources.has(viewName)) return inspect(viewName);
+    const virtualPath = "rumb_geo_" + levelId + ".parquet";
+    await registerParquetBuffer(virtualPath, buffer);
+    const fields = await describe("SELECT * FROM read_parquet(" + sqlString(virtualPath) + ")");
+    const gField = fields.find((c) => c.name === "geometry") || fields.find((c) => isGeo(c.type));
+    const gExpr = gField && (gField.type === "BLOB" || gField.type === "WKB_BLOB")
+      ? "ST_GeomFromWKB(" + ident(gField.name) + ")"
+      : gField ? ident(gField.name) : null;
+    const select = gField
+      ? "SELECT * EXCLUDE (" + ident(gField.name) + "), " + gExpr + " AS geometry FROM read_parquet(" + sqlString(virtualPath) + ")"
+      : "SELECT * FROM read_parquet(" + sqlString(virtualPath) + ")";
+    await conn.query("CREATE OR REPLACE TEMP VIEW " + ident(viewName) + " AS " + select);
+    const columns = await describe("SELECT * FROM " + ident(viewName));
+    const geometry = columns.find((c) => isGeo(c.type))?.name || null;
+    const rows = await count(viewName);
+    sources.set(viewName, { paths: [], columns, geometry, rows });
+    return inspect(viewName);
+  }
+  /** Registers the long-form `catalog` table from geo/catalog.json so SQL can browse available variables. */
+  async function registerCatalog(gc) {
+    if (!gc?.variables || sources.has("catalog")) return sources.has("catalog") ? inspect("catalog") : null;
+    const rows = [];
+    for (const v of gc.variables) {
+      for (const a of v.availability) {
+        rows.push({
+          var: v.var,
+          label: v.label,
+          topic: v.topic,
+          source: v.source,
+          level: a.level,
+          year: a.year,
+          file: a.file,
+          column: a.column,
+          boundary: a.boundary,
+        });
+      }
+    }
+    const vpath = "rumb_geo_catalog.json";
+    await engine.registerFileBuffer(vpath, new TextEncoder().encode(JSON.stringify(rows)));
+    await conn.query("CREATE OR REPLACE TEMP TABLE catalog AS SELECT * FROM read_json_auto(" + sqlString(vpath) + ")");
+    await engine.dropFile(vpath).catch(() => {});
+    const columns = await describe("SELECT * FROM catalog");
+    sources.set("catalog", { paths: [], columns, geometry: null, rows: rows.length });
+    return inspect("catalog");
+  }
+  /** Creates or replaces a joined boundary layer view in DuckDB from a SELECT query. */
+  async function syncGeoView(viewName, selectSQL) {
+    await conn.query("CREATE OR REPLACE TEMP VIEW " + ident(viewName) + " AS " + selectSQL);
+    const columns = await describe("SELECT * FROM " + ident(viewName));
+    const geometry = columns.find((c) => isGeo(c.type))?.name || null;
+    const rows = await count(viewName);
+    sources.set(viewName, { paths: [], columns, geometry, rows });
+    return inspect(viewName);
+  }
   /** A free table name: the preferred one, or base, base_2, base_3… */
   function freeName(base) {
     let name = base,
@@ -786,6 +851,10 @@ export async function openDatabase({ reference }) {
       extentOf: serial(extentOf),
       reproject: serial(reproject),
       addTable: serial(addTable),
+      registerParquetBuffer: serial(registerParquetBuffer),
+      registerGeoLevel: serial(registerGeoLevel),
+      registerCatalog: serial(registerCatalog),
+      syncGeoView: serial(syncGeoView),
       describeQuery: serial(async (input) => describe("SELECT * FROM (" + (await selectStatement(input)) + ") AS described")),
       query: serial(query),
       mapQuery: serial(mapQuery),

@@ -2,6 +2,8 @@
 // once and kept as Blobs so a project can bundle them), imported files, the
 // DuckDB connection and neighbor graphs. No DOM here beyond fetch, File and Blob.
 import { loadLibrary, referenceLayer, validateTables } from "../catalog/catalog.js";
+import { boundaryViewSQL, fieldMetaFor, levelById, loadGeoCatalog, resolveLayerColumns } from "../catalog/geo-catalog.js";
+import { geoLayerCredit, normalizeGeoSpec } from "./geo-layers.js";
 import { numericFields } from "./features.js";
 
 export function createWorkspace(catalog, { status = () => {}, onDatabase = () => {}, onTiles = async () => {} } = {}) {
@@ -21,6 +23,13 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
   let libraryPromise = null;
   const layerData = new Map(),
     layerGraphs = new Map();
+  // Geo-catalog (separated boundaries + Hive-partitioned wide Parquet data), read lazily on first use.
+  let geoCatalogPromise = null,
+    geoCatalogNow = null;
+  const geoBaseCache = new Map(),
+    geoGraphs = new Map(),
+    geoDataCache = new Map(); // file -> { ids, columns: { col -> array } }
+  let activeGeoLayers = [];
   // Attribute tables that join to the reference layer by id (ACS profile, CDC
   // PLACES) and centers of population, listed in tables/index.json and read on
   // first use. `merged` is the reference collection with the loaded tables'
@@ -81,6 +90,10 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
         await loadTable(t.id);
         await engine.addTable(t.name, tableColumns.get(t.id), ref.idField);
       }
+    } catch {}
+    // Geo-catalog: register catalog table, loaded geo_<level> views, and per-layer joined views.
+    try {
+      await syncGeoViewsWith(engine, activeGeoLayers);
     } catch {}
     return engine;
   }
@@ -176,13 +189,186 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
     return outlinePromise;
   }
   /** Centers of population for a layer ({ ids, lon, lat, population }), or null when none ship. */
-  async function centers(layerId) {
+  async function centers(layerId, geoLevel = null) {
+    if (geoLevel && geoCatalogNow) {
+      const lvl = levelById(geoCatalogNow, geoLevel);
+      if (lvl?.centers) {
+        const key = "geo:" + geoLevel;
+        if (!centerData.has(key)) centerData.set(key, await json(lvl.centers));
+        return centerData.get(key);
+      }
+    }
     const index = await tables();
     // The table index keys centers by layer id; the reference layer's is its id ("tracts").
     const entry = index.centers?.[layerId];
     if (!entry) return null;
     if (!centerData.has(layerId)) centerData.set(layerId, await json(entry.file));
     return centerData.get(layerId);
+  }
+
+  // ---- Geo-catalog: boundaries + column-selective Parquet joins ----------------
+
+  function geoCatalog() {
+    geoCatalogPromise ??= loadGeoCatalog(async (file) => json(file.slice(catalog.path.length)), catalog).then(
+      (gc) => (geoCatalogNow = gc),
+      (error) => {
+        geoCatalogPromise = null;
+        throw error;
+      },
+    );
+    return geoCatalogPromise;
+  }
+
+  async function loadGeoBase(levelId) {
+    const gc = await geoCatalog();
+    const level = levelById(gc, levelId);
+    if (!level) throw new Error("Unknown boundary level: " + levelId);
+    if (!geoBaseCache.has(levelId)) {
+      const col = await json(level.files.display);
+      if (!Array.isArray(col?.features)) throw new Error(level.name + " has no boundary features.");
+      geoBaseCache.set(levelId, col);
+    }
+    return { level, collection: geoBaseCache.get(levelId) };
+  }
+
+  async function loadGeoNeighbors(levelId) {
+    if (!geoGraphs.has(levelId)) {
+      const gc = await geoCatalog();
+      const level = levelById(gc, levelId);
+      geoGraphs.set(levelId, level?.files?.neighbors ? await json(level.files.neighbors) : null);
+    }
+    return geoGraphs.get(levelId);
+  }
+
+  /** Reads only the missing columns from a Hive-partitioned Parquet file via hyparquet. */
+  async function readGeoDataColumns(file, idField, wantedCols) {
+    let cached = geoDataCache.get(file);
+    const missing = wantedCols.filter((c) => !cached?.columns?.[c]);
+    if (missing.length) {
+      const { readTable } = await import("../data/parquet.js");
+      const buf = await (await asset(file)).arrayBuffer();
+      const data = await readTable(buf, { idColumn: idField, names: missing });
+      if (!cached) cached = { ids: data.ids, columns: {} };
+      Object.assign(cached.columns, data.columns);
+      geoDataCache.set(file, cached);
+    }
+    return cached;
+  }
+
+  /**
+   * Hydrates a `{ id, name, geo: { kind: "geo", level, vars } }` layer by loading its
+   * boundary GeoJSON (cached per level) and joining only the requested variable + companion
+   * columns from Hive-partitioned Snappy Parquet files.
+   */
+  async function hydrateGeoLayer(layer) {
+    const gc = await geoCatalog();
+    if (!gc) throw new Error("This region does not ship a geo-catalog.");
+    const spec = normalizeGeoSpec(layer.geo);
+    if (!spec) throw new Error("Invalid boundary layer specification.");
+    const { level, collection: base } = await loadGeoBase(spec.level);
+    const resolved = resolveLayerColumns(gc, spec.level, spec.vars);
+
+    // Join requested columns from each referenced Parquet file in O(N).
+    const extra = base.features.map(() => ({}));
+    const position = new Map(base.features.map((f, i) => [String(f.properties?.[level.idField] ?? f.id), i]));
+    for (const f of resolved.files) {
+      const wantedCols = [...new Set(f.columns.map((c) => c.column))];
+      const data = await readGeoDataColumns(f.file, level.idField, wantedCols);
+      const rows = data.ids.map((id) => position.get(String(id)));
+      for (const { column, alias } of f.columns) {
+        const vals = data.columns[column];
+        if (!vals) continue;
+        rows.forEach((i, k) => {
+          if (i != null) extra[i][alias] = vals[k];
+        });
+      }
+    }
+
+    const collection = {
+      type: "FeatureCollection",
+      features: base.features.map((f, i) => ({
+        ...f,
+        properties: { ...f.properties, ...extra[i] },
+      })),
+    };
+
+    // Build rumb-compatible layer metadata (fields, measures, credit, popupFields, populationField).
+    const fields = {
+      [level.labelField]: { label: level.noun ? level.noun[0].toUpperCase() + level.noun.slice(1) : "Name", format: "text" },
+    };
+    if (level.groupField) fields[level.groupField] = { label: level.groupField[0].toUpperCase() + level.groupField.slice(1), format: "text" };
+    const measures = [];
+    for (const item of resolved.items) {
+      measures.push(item.alias);
+      Object.assign(fields, fieldMetaFor(gc, item));
+    }
+
+    const popVar = level.populationVar && measures.includes(level.populationVar) ? level.populationVar : undefined;
+    const years = [...new Set(resolved.items.map((i) => i.year))].sort();
+    const meta = {
+      id: layer.id,
+      name: layer.name || level.name,
+      group: level.category === "district" ? "Districts" : "Boundaries",
+      geometry: "polygon",
+      count: base.features.length,
+      bbox: level.bbox,
+      idField: level.idField,
+      labelField: level.labelField,
+      ...(level.groupField && { groupField: level.groupField, placeField: level.groupField }),
+      ...(popVar && { populationField: popVar }),
+      ...(level.files.neighbors && { neighbors: level.files.neighbors }),
+      ...(level.centers && { centers: level.centers }),
+      ...(level.shoreline && { shoreline: true }),
+      geoLevel: level.id,
+      vintage: years.length ? years.join(", ") : level.vintage,
+      credit: geoLayerCredit(gc, level.id, resolved.items),
+      popupFields: [level.labelField, ...measures.slice(0, 6)],
+      measures,
+      fields,
+    };
+
+    const geoSql = boundaryViewSQL(gc, spec.level, spec.vars, { viewName: layer.id });
+    return {
+      ...layer,
+      name: layer.name || level.name,
+      geo: spec,
+      collection,
+      meta,
+      geoSql,
+      preferredMeasure: measures[0] || "",
+    };
+  }
+
+  async function syncGeoViewsWith(engine, geoLayers = []) {
+    const gc = catalog.geoCatalog ? await geoCatalog().catch(() => null) : null;
+    if (!gc) return;
+    await engine.registerCatalog(gc);
+    for (const layer of geoLayers) {
+      if (!layer?.geo) continue;
+      const level = levelById(gc, layer.geo.level);
+      if (!level) continue;
+      await engine.registerGeoLevel(level.id, await (await asset(level.files.parquet)).arrayBuffer());
+      const resolved = resolveLayerColumns(gc, level.id, layer.geo.vars);
+      const virtualOf = new Map();
+      for (const f of resolved.files) {
+        const vpath = "rumb_data_" + f.file.replace(/[^a-z0-9_.=-]/gi, "_");
+        await engine.registerParquetBuffer(vpath, await (await asset(f.file)).arrayBuffer());
+        virtualOf.set(f.file, vpath);
+      }
+      const sql = boundaryViewSQL(gc, level.id, layer.geo.vars, {
+        resolveFile: (file) => virtualOf.get(file),
+        includeCompanions: true,
+      });
+      await engine.syncGeoView(layer.id, sql);
+    }
+  }
+
+  /** Keeps DuckDB's geo_<level>, catalog, and joined boundary views in sync with state.layers. */
+  async function syncGeoViews(layers = []) {
+    activeGeoLayers = layers.filter((l) => l?.geo);
+    if (!databasePromise || !activeGeoLayers.length) return;
+    const engine = await databasePromise;
+    await syncGeoViewsWith(engine, activeGeoLayers);
   }
 
   /** The library of add-on layers, read once on first use. */
@@ -284,14 +470,30 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
    */
   const projectFiles = () => ({
     required: [ref.files.display, ref.files.parquet, ref.files.neighbors, ref.files.sources].filter(Boolean),
-    optional: (state) => [
-      ref.compare?.reference,
-      ...(tableColumns.size ? [ref.tables, ...[...tableColumns.keys()].map((id) => tableIndex.tables.find((t) => t.id === id).file)] : []),
-      ...(state?.stack || []).flatMap((e) => {
-        const meta = libraryMeta(e.id, libraryNow);
-        return meta ? [meta.file, meta.neighbors] : [];
-      }),
-    ].filter(Boolean),
+    optional: (state) => {
+      const geoFiles = [];
+      const hasGeo = (state?.layers || []).some((l) => l.geo);
+      if (hasGeo && catalog.geoCatalog && geoCatalogNow) {
+        geoFiles.push(catalog.geoCatalog);
+        for (const l of state.layers) {
+          if (!l.geo) continue;
+          const lvl = levelById(geoCatalogNow, l.geo.level);
+          if (lvl) geoFiles.push(lvl.files.display, lvl.files.neighbors);
+          try {
+            for (const f of resolveLayerColumns(geoCatalogNow, l.geo.level, l.geo.vars).files) geoFiles.push(f.file);
+          } catch {}
+        }
+      }
+      return [
+        ref.compare?.reference,
+        ...(tableColumns.size ? [ref.tables, ...[...tableColumns.keys()].map((id) => tableIndex.tables.find((t) => t.id === id).file)] : []),
+        ...(state?.stack || []).flatMap((e) => {
+          const meta = libraryMeta(e.id, libraryNow);
+          return meta ? [meta.file, meta.neighbors] : [];
+        }),
+        ...new Set(geoFiles),
+      ].filter(Boolean);
+    },
   });
   let libraryNow = null;
 
@@ -307,6 +509,13 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
     projectFiles,
     /** The library: a promise of { groups, layers }. */
     library: () => library().then((lib) => (libraryNow = lib)),
+    geoCatalog,
+    geoCatalogNow: () => geoCatalogNow,
+    loadGeoBase,
+    loadGeoNeighbors,
+    geoNeighbors: (levelId) => geoGraphs.get(levelId) ?? undefined,
+    hydrateGeoLayer,
+    syncGeoViews,
     loadLayer,
     loadLayerNeighbors,
     /** The table index: a promise of { tables, centers }. */
@@ -367,6 +576,7 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
     /** Fields that can color a layer. */
     fieldList(layer) {
       if (layer.id === ref.id) return [...ref.measures, ...(tableIndex?.tables.flatMap((t) => t.measures) || [])];
+      if (layer.geo) return layer.meta?.measures || [];
       if (layer.library) return layer.meta.measures;
       return numericFields(layer.collection.features);
     },
@@ -387,6 +597,10 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
           graphs.clear();
           layerData.clear();
           layerGraphs.clear();
+          geoBaseCache.clear();
+          geoGraphs.clear();
+          geoDataCache.clear();
+          activeGeoLayers = [];
           merged = null;
           blobs = { ...base };
           display = geo;

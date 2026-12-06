@@ -6,6 +6,7 @@ import { normalizeStyles } from "../map/styles.js";
 import { normalizeGroups, normalizeStack, stackEntry } from "./stack.js";
 import { normalizeWeb } from "../web/layers.js";
 import { normalizeRaster } from "../raster/layers.js";
+import { normalizeGeoSpec } from "./geo-layers.js";
 import { normalizeLayouts } from "../print/layout.js";
 import { normalizeSymbology, SYMBOLOGY_DEFAULTS, SYMBOLOGY_KEYS } from "../map/symbology.js";
 
@@ -159,8 +160,9 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
       // A web layer's addresses are checked before anything asks them for pictures.
       ...(layer.web && { web: normalizeWeb(layer.web) }),
       ...(layer.raster && { raster: normalizeRaster(layer.raster) }),
+      ...(layer.geo && { geo: normalizeGeoSpec(layer.geo) }),
     }))
-    .filter((l) => l.web !== null && l.raster !== null);
+    .filter((l) => l.web !== null && l.raster !== null && l.geo !== null);
   state.layerViews ||= {};
   // Symbology edits are checked like a share link's: anything out of range reads as the default.
   const symbology = (v) => ({ ...SYMBOLOGY_DEFAULTS, ...normalizeSymbology(v) });

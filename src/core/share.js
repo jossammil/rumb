@@ -18,6 +18,7 @@ import { METHODS } from "../stats/methods.js";
 import { densitySpec, derivedSpec, MODEL_KINDS } from "./derived.js";
 import { WEIGHT_KINDS } from "../stats/neighbors.js";
 import { normalizeWeb, webLayer } from "../web/layers.js";
+import { normalizeGeoSpec } from "./geo-layers.js";
 
 /** Longest link part rumb writes (characters after #state=). */
 export const SHARE_LIMIT = 8000;
@@ -102,10 +103,43 @@ export function shareState(state, { camera, isShared, reference }) {
         const { legend, ...web } = l.web;
         return { n: l.name, w: web };
       }),
+    // Boundary layers backed by geo-catalog travel as their level + variable list.
+    geo: (state.layers || [])
+      .filter((l) => l.geo && stack.some((e) => e.id === l.id))
+      .map((l) => ({
+        i: l.id,
+        n: l.name,
+        l: l.geo.level,
+        v: (l.geo.vars || []).map((x) => (x.year != null ? [x.var, x.year] : [x.var])),
+      })),
   };
   if (!data.gen.length) delete data.gen;
   if (!data.web.length) delete data.web;
+  if (!data.geo.length) delete data.geo;
   return JSON.parse(JSON.stringify(data));
+}
+
+/** The geo-catalog boundary layers a link asks for, as safe layer descriptors. */
+export function geoLayersOf(data) {
+  const out = [];
+  const seen = new Set();
+  for (const x of Array.isArray(data?.geo) ? data.geo.slice(0, 12) : []) {
+    const id = str(x?.i, 80);
+    if (!id || seen.has(id)) continue;
+    const rawVars = Array.isArray(x?.v)
+      ? x.v.map((item) => (Array.isArray(item) ? { var: item[0], ...(item[1] != null ? { year: item[1] } : {}) } : item))
+      : [];
+    const geo = normalizeGeoSpec({ kind: "geo", level: x?.l, vars: rawVars });
+    if (!geo) continue;
+    seen.add(id);
+    out.push({
+      id,
+      name: str(x?.n, 80) || geo.level,
+      geo,
+      collection: { type: "FeatureCollection", features: [] },
+    });
+  }
+  return out;
 }
 
 /** The web service layers a link asks for, rebuilt from checked specs. */
