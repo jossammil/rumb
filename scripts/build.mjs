@@ -10,6 +10,8 @@ import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promi
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { levelById, resolveLayerColumns } from "../src/catalog/geo-catalog.js";
+import { defaultCountySpec } from "../src/core/geo-layers.js";
 
 const debug = process.env.RUMB_DEBUG === "1";
 const watch = process.argv.includes("--watch");
@@ -396,8 +398,20 @@ if (watch) {
   const opening = index.regions.find((r) => r.id === index.default);
   const base = "data/" + opening.path;
   const catalog = JSON.parse(await readFile("dist/" + base + "catalog.json", "utf8"));
-  const predata = ["data/index.json", base + "catalog.json", base + catalog.layers[0].files.display];
-  if (catalog.region.backdrop?.context) predata.push(base + catalog.region.backdrop.context);
+  const predata = ["data/index.json", base + "catalog.json"];
+  const gc = catalog.geoCatalog
+    ? JSON.parse(await readFile("dist/" + base + catalog.geoCatalog, "utf8"))
+    : null;
+  const county = defaultCountySpec(gc);
+  if (county) {
+    const level = levelById(gc, county.geo.level);
+    const { files } = resolveLayerColumns(gc, level.id, county.geo.vars);
+    predata.push(base + catalog.geoCatalog, base + level.files.display, ...files.map((f) => base + f.file));
+  } else predata.push(base + catalog.layers[0].files.display);
+  const backdrop = catalog.region.backdrop;
+  if (backdrop?.context) predata.push(base + backdrop.context);
+  // The map asks for roads after its first frame, including on offline startup.
+  if (backdrop?.roads) predata.push(base + backdrop.roads);
   const { shared, ...regions } = groups;
   // What "Download for offline" fetches, in bytes: the vendor runtimes and
   // shared data, and each region's data (the app asks before a large one).

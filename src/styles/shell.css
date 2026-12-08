@@ -414,9 +414,12 @@ button.readout:hover {
 #foot-context {
   padding: 0 10px;
   border-left: 1px solid var(--line);
-  height: 100%;
-  display: flex;
-  align-items: center;
+  min-width: 0;
+  max-width: min(25vw, 25rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  align-self: stretch;
+  align-content: center;
 }
 #sb-palette {
   height: 100%;
@@ -473,6 +476,10 @@ dialog {
   box-shadow: var(--shadow);
   width: min(560px, 92vw);
   max-height: 84vh;
+}
+dialog:has(.dialog-body.add-data) {
+  width: min(920px, 94vw);
+  max-height: 88vh;
 }
 dialog::backdrop {
   background: rgb(0 0 0 / 0.55);

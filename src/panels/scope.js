@@ -2,6 +2,7 @@
 // filter and the spatial analysis are made inert, under a note that says why
 // and offers the counties, or the state at the map's center.
 import { stateOf } from "../core/regions.js";
+import { defaultCountySpec } from "../core/geo-layers.js";
 import { layerScope } from "../core/scope.js";
 import { $, h } from "../ui/dom.js";
 
@@ -10,6 +11,11 @@ const SECTIONS = ["sec-filter", "sec-analyze"];
 export function renderScope(app) {
   const l = app.layer(),
     { viewOnly, reason, raster } = layerScope(l);
+  const fallback =
+    [...app.state.stack]
+      .reverse()
+      .map((e) => app.layerById(e.id))
+      .find((x) => x && !layerScope(x).viewOnly && app.kindOf(x) === "polygon") || null;
   for (const id of SECTIONS) {
     const section = $(id);
     if (!section) continue;
@@ -25,8 +31,16 @@ export function renderScope(app) {
         h("button", {
           class: "plain-btn",
           "data-scope-action": "counties",
-          text: "Use " + app.ref.name,
-          onclick: () => app.focusLayer(app.ref.id),
+          text: fallback ? "Use " + fallback.name : app.catalog.geoCatalog ? "Add Counties" : "Use " + app.ref.name,
+          onclick: () => {
+            if (fallback) return app.focusLayer(fallback.id);
+            return app.perform(null, async () => {
+              const spec = app.catalog.geoCatalog && defaultCountySpec(await app.ws.geoCatalog().catch(() => null));
+              if (spec) return app.addGeoLayer({ level: spec.geo.level, vars: spec.geo.vars });
+              await app.ws.loadDisplay();
+              app.focusLayer(app.ref.id);
+            });
+          },
         }),
         !raster && h("button", {
           class: "plain-btn",

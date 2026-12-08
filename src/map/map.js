@@ -98,7 +98,8 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
   let popupNow = null;
   let terrainKey = "";
   let orderKey = "",
-    roadsAt = "above";
+    roadsAt = "above",
+    placesAt = "above";
   const cmpById = new Map();
   /** MapLibre layer id → rumb layer id, for the layers a click can pick. */
   const pickable = new Map([["cmp-fill", "cmp"]]);
@@ -532,6 +533,8 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
         for (const [prop, value] of Object.entries(s.spec.paint || {})) map.setPaintProperty(s.id, prop, value);
         for (const [prop, value] of Object.entries(s.spec.layout || {})) if (prop !== "visibility") map.setLayoutProperty(s.id, prop, value);
         if (old.minzoom !== s.spec.minzoom || old.maxzoom !== s.spec.maxzoom) map.setLayerZoomRange(s.id, s.spec.minzoom ?? 0, s.spec.maxzoom ?? 24);
+        if (JSON.stringify(old.filter ?? null) !== JSON.stringify(s.spec.filter ?? null))
+          map.setFilter(s.id, s.spec.filter ?? null);
       }
     },
     /**
@@ -622,6 +625,18 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
       for (const id of ["roads-secondary", "roads-primary"])
         if (map.getLayer(id)) map.moveLayer(id, position === "below" ? "cmp-fill" : "graticule");
     },
+    /** Draws city names above area fills ("above"), below them ("below"), or hides them ("none"). */
+    setPlaces(mode = "above") {
+      const next = mode === "below" || mode === "none" ? mode : "above";
+      if (next === placesAt) return;
+      placesAt = next;
+      const vis = next === "none" ? "none" : "visible";
+      for (const id of ["town-dots", "towns"]) {
+        if (!map.getLayer(id)) continue;
+        map.setLayoutProperty(id, "visibility", vis);
+        if (next !== "none") map.moveLayer(id, next === "below" ? "cmp-fill" : "anchor-places");
+      }
+    },
     /** Shows or hides the 1° grid over the region's backdrop. */
     graticule(on) {
       if (!map.getLayer("graticule")) return;
@@ -636,19 +651,29 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
      * map colors when given (print on paper), and without the selection,
      * sketches, the location dot or an edit session's handles.
      */
-    printStyle(colors = null, { backdrop = false } = {}) {
+    printStyle(colors = null, { backdrop = false, layers: onlyIds = null } = {}) {
       // Without the style's own camera: a new map could jump to it once the style loads.
       const { center, zoom, bearing, pitch, ...style } = map.getStyle();
       const themed = colors ? themedPaint(colors) : {};
-      const specs = new Map();
-      if (colors) for (const [id, l] of layers) for (const s of layerSpecs(id, l.kind, colors, l.style, l.tiled)) specs.set(s.id, s.spec);
+      const only = onlyIds ? new Set(onlyIds) : null;
+      const specs = new Map(),
+        ownerOf = new Map();
+      for (const [id, l] of layers) {
+        for (const s of l.specs) ownerOf.set(s.id, id);
+        if (colors) for (const s of layerSpecs(id, l.kind, colors, l.style, l.tiled)) specs.set(s.id, s.spec);
+      }
       style.layers = style.layers
         .filter((layer) => !/^(sel-|sketch-|locate-|td-)/.test(layer.id))
         // A locator map keeps the backdrop only: no layers, analysis, comparison or filter.
         .filter((layer) => !backdrop || !/^(lyr-|analysis$|cmp$|filter$)/.test(layer.source || ""))
+        // A scene frame shows its chosen layers even when the workspace is in Compare mode.
+        .filter((layer) => !only || layer.source !== "cmp")
         .map((layer) => {
+          const owner = ownerOf.get(layer.id) ?? (layer.source?.startsWith("lyr-") ? layer.source.slice(4) : null);
+          const vis = only && owner !== null ? (only.has(owner) ? "visible" : "none") : (layer.layout?.visibility ?? "visible");
           const spec = specs.get(layer.id);
-          if (spec) return { ...layer, paint: { ...spec.paint }, layout: { ...spec.layout, visibility: layer.layout?.visibility ?? "visible" } };
+          if (spec) return { ...layer, paint: { ...spec.paint }, layout: { ...spec.layout, visibility: vis } };
+          if (only && owner !== null) return { ...layer, layout: { ...layer.layout, visibility: vis } };
           return themed[layer.id] ? { ...layer, paint: { ...layer.paint, ...themed[layer.id] } } : layer;
         });
       return style;
@@ -668,11 +693,12 @@ export function initMap({ region, regionPath, onSelect, onPoint = () => false, o
       return { sourceLayer: l.tiled.sourceLayer, states };
     },
     /** What deck.gl draws now, in stack order (descriptions as map/deck.js takes them). */
-    deckList() {
+    deckList(onlyIds = null) {
+      const only = onlyIds ? new Set(onlyIds) : null;
       const list = [];
       for (const id of order) {
         const l = layers.get(id);
-        if (!l?.visible || comparing) continue;
+        if (only ? !only.has(id) : !l?.visible || comparing) continue;
         for (const entry of decked.values()) if (entry.layer === id) list.push(...entry.descriptions);
       }
       return list;

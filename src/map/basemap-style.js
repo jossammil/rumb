@@ -273,8 +273,6 @@ export function buildStyle(region, regionPath, c = mapColors()) {
           "circle-stroke-width": 2.5,
         },
       },
-      // Stacked layers' labels go just before this anchor.
-      anchor("anchor-labels"),
       {
         id: "road-labels",
         type: "symbol",
@@ -311,6 +309,9 @@ export function buildStyle(region, regionPath, c = mapColors()) {
         layout: { ...label, "text-offset": [0, 0.8], "text-anchor": "top" },
         paint: { ...paint.towns, "text-halo-width": 1.4 },
       },
+      anchor("anchor-places"),
+      // Stacked layers' labels go just before this anchor, above basemap place names.
+      anchor("anchor-labels"),
     ],
   };
 }

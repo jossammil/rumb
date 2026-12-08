@@ -7,10 +7,13 @@
 // compose.js's operations: on a canvas here (PNG), or by print/pdf.js.
 import { mapColors } from "../map/basemap-style.js";
 import { addShapeImages } from "../map/shapes.js";
+import { drawnIds } from "../core/stack.js";
 import { saveBlob } from "../ui/dom.js";
 import { compose, MM_PER_PT } from "./compose.js";
-import { frameScale, frameView, MM_PER_INCH, pageSize, PX_PER_MM } from "./layout.js";
+import { frameScale, frameView, MM_PER_INCH, pageSize, PX_PER_MM, sceneLayerIds } from "./layout.js";
 import { PAPER_COLORS } from "./paper.js";
+
+export { sceneLayerIds };
 
 let limit = null;
 /** The largest canvas side this device's WebGL draws, in device pixels. */
@@ -39,13 +42,17 @@ export function mainView(atlas) {
   };
 }
 
-/** What each frame shows: { map: { view, scale, bearing } | null }. */
+/** What each frame shows: { map: { view, scale, bearing } | null, maps: { [id]: { view, scale, bearing } } }. */
 export function frameInfo(layout, atlas) {
-  const item = layout.items.find((i) => i.type === "map");
-  if (!item) return { map: null };
+  const mapItems = layout.items.filter((i) => i.type === "map");
+  if (!mapItems.length) return { map: null, maps: {} };
   const { view, px } = mainView(atlas);
-  const v = frameView(item, view, px);
-  return { map: { view: v, scale: frameScale(v), bearing: v.bearing } };
+  const maps = {};
+  for (const item of mapItems) {
+    const v = frameView(item, view, px);
+    maps[item.id] = { view: v, scale: frameScale(v), bearing: v.bearing };
+  }
+  return { map: maps[mapItems[0].id] || null, maps };
 }
 
 const wait = (m, ms) =>
@@ -66,7 +73,7 @@ const wait = (m, ms) =>
  * frame's corners), errors, loaded, dpi (lower than asked when the GPU
  * cannot draw that large), imagery (whether rasters are shown) }.
  */
-export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, outline = null, backdrop = false, timeout = 90000 }) {
+export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, outline = null, backdrop = false, layers = null, timeout = 90000 }) {
   const cssW = Math.max(1, Math.round(wMm * PX_PER_MM)),
     cssH = Math.max(1, Math.round(hMm * PX_PER_MM));
   const max = canvasLimit();
@@ -76,7 +83,7 @@ export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, 
   box.className = "print-offscreen";
   box.style.cssText = `position:fixed;left:${-cssW - 200}px;top:0;width:${cssW}px;height:${cssH}px;visibility:hidden;pointer-events:none`;
   document.body.append(box);
-  const style = atlas.printStyle(colors, { backdrop });
+  const style = atlas.printStyle(colors, { backdrop, layers });
   const errors = [];
   const MapClass = atlas.map.constructor;
   const m = new MapClass({
@@ -104,7 +111,7 @@ export async function renderFrame(atlas, { view, bounds, wMm, hMm, dpi, colors, 
       m.addLayer({ id: "print-outline-fill", type: "fill", source: "print-outline", paint: { "fill-color": "#d6336c", "fill-opacity": 0.15 } });
       m.addLayer({ id: "print-outline", type: "line", source: "print-outline", paint: { "line-color": "#d6336c", "line-width": 1.5 } });
     }
-    const list = backdrop ? [] : atlas.deckList();
+    const list = backdrop ? [] : atlas.deckList(layers);
     if (list.length) {
       const mod = await atlas.deckModule();
       deck = mod.createDeck(m);
@@ -164,19 +171,30 @@ export async function renderFrames(app, layout, dpi, { onProgress = () => {} } =
     for (const e of [...new Set(r.errors)].slice(0, 3)) warnings.push({ item: item.id, text: "The map could not load everything: " + e });
     if (r.dpi < dpi) warnings.push({ item: item.id, text: `This device's graphics draw this frame at ${r.dpi} dpi at most.` });
   };
-  let footprint = null;
-  const main = layout.items.find((i) => i.type === "map");
-  if (main) {
-    onProgress("Drawing the map…");
-    const r = await renderFrame(app.atlas, { view: info.map.view, wMm: main.w, hMm: main.h, dpi, colors });
-    frames.set(main.id, r);
-    report(main, r);
-    footprint = { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...r.corners, r.corners[0]]] } };
+  const rings = [],
+    allCorners = [];
+  const mapItems = layout.items.filter((i) => i.type === "map");
+  for (let idx = 0; idx < mapItems.length; idx++) {
+    const item = mapItems[idx];
+    onProgress(mapItems.length > 1 ? `Drawing map ${idx + 1} of ${mapItems.length}…` : "Drawing the map…");
+    const layers = sceneLayerIds(app.state, item);
+    const r = await renderFrame(app.atlas, { view: info.maps[item.id].view, wMm: item.w, hMm: item.h, dpi, colors, layers });
+    frames.set(item.id, r);
+    report(item, r);
+    rings.push([...r.corners, r.corners[0]]);
+    allCorners.push(...r.corners);
   }
+  const footprint = rings.length
+    ? {
+        type: "Feature",
+        properties: {},
+        geometry: rings.length === 1 ? { type: "Polygon", coordinates: rings } : { type: "MultiPolygon", coordinates: rings.map((ring) => [ring]) },
+      }
+    : null;
   const inset = layout.items.find((i) => i.type === "inset");
   if (inset) {
     onProgress("Drawing the locator map…");
-    const r = await renderFrame(app.atlas, { bounds: insetBounds(app.catalog.region, footprint?.geometry.coordinates[0]), wMm: inset.w, hMm: inset.h, dpi, colors, outline: footprint, backdrop: true });
+    const r = await renderFrame(app.atlas, { bounds: insetBounds(app.catalog.region, allCorners.length ? allCorners : null), wMm: inset.w, hMm: inset.h, dpi, colors, outline: footprint, backdrop: true });
     frames.set(inset.id, r);
     report(inset, r);
   }
@@ -184,13 +202,15 @@ export async function renderFrames(app, layout, dpi, { onProgress = () => {} } =
 }
 
 /** The credits line for a layout: each shown layer's source and the region's, once each. */
-export function creditsText(app, legends) {
-  const web = app.state.stack
-    .map((e) => app.layerById(e.id))
-    .map((l) => l?.web?.raster?.attribution || (l?.web ? l.source : null) || (l?.raster ? l.source : null));
-  return [...legends.map((s) => s.credit), ...web, app.catalog.region.credit]
-    .filter((c, i, all) => c && all.indexOf(c) === i)
-    .join(" · ");
+export function creditsText(app, legends, ids = drawnIds(app.state.stack, app.state.groups)) {
+  const credits = new Set(legends.map((s) => s.credit));
+  for (const id of ids) {
+    const l = app.layerById(id);
+    credits.add(l?.meta?.credit);
+    if (l?.web || l?.raster) credits.add(l.web?.raster?.attribution || l.source);
+  }
+  credits.add(app.catalog.region.credit);
+  return [...credits].filter(Boolean).join(" · ");
 }
 
 /** Today's date as a layout prints it: "December 3, 2026". */
@@ -198,8 +218,12 @@ export const printDate = (d = new Date()) => d.toLocaleDateString("en-US", { yea
 
 /** What compose needs from the app, apart from the writer's measure and encoding. */
 export function printEnv(app, layout, info) {
-  const legends = app.style.legendSpecs();
-  return { legends, frames: info, credits: creditsText(app, legends), date: printDate() };
+  const mapItems = (layout?.items || []).filter((i) => i.type === "map");
+  const shownMain = drawnIds(app.state.stack, app.state.groups);
+  const mapLayers = Object.fromEntries(mapItems.map((m) => [m.id, sceneLayerIds(app.state, m) ?? shownMain]));
+  const ids = [...new Set(Object.values(mapLayers).flat())];
+  const legends = app.style.legendSpecs(ids, { includeHidden: true });
+  return { legends, mapLayers, frames: info, credits: creditsText(app, legends, ids), date: printDate() };
 }
 
 export const CANVAS_FONTS = { sans: "Helvetica, Arial, sans-serif", serif: '"Times New Roman", Times, serif' };

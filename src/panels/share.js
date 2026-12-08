@@ -105,7 +105,8 @@ export function createShare(app) {
     });
     // Legacy polygon ids in share links migrate cleanly to geo boundary layers when not in library.
     const skipIds = new Set([ws.ref.id, ...((await ws.library().catch(() => null))?.layers?.map((l) => l.id) || [])]);
-    const { state: patch } = migrateLegacyState(rawPatch, gc, { skipIds });
+    const reservedIds = [...ws.inputs.keys(), ...store.state.layers.flatMap((l) => l.editable ? [l.editable.table] : [])];
+    const { state: patch } = migrateLegacyState(rawPatch, gc, { skipIds, reservedIds });
     const { comparisons: shared, layers: migratedLayers = [], ...rest } = patch;
     const now = store.state;
     const generated = [];

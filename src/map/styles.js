@@ -90,7 +90,16 @@ export function fitStyle(style, { numbers = [], categories = [], fields = [] }) 
     dropped.push("labels by " + label);
     label = null;
   }
-  return { look, label, labelStyle: s.labelStyle || null, view, dropped };
+  let labelStyle = s.labelStyle ? { ...s.labelStyle } : null;
+  if (labelStyle?.where) {
+    const missing = [...new Set(conditionsOf(labelStyle.where).map((c) => c.field))].filter((f) => !has(fields, f));
+    if (missing.length) {
+      dropped.push("label filter on " + missing.join(", "));
+      delete labelStyle.where;
+      labelStyle = normalizeLabelStyle(labelStyle) || null;
+    }
+  }
+  return { look, label, labelStyle, view, dropped };
 }
 
 /** The well-formed saved styles of a project: [{ name, style }], names unique. */

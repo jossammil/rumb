@@ -235,6 +235,7 @@ export async function startAutosave(app, { fresh = false } = {}) {
       app.analysis.cancel();
       app.store.replace(normalizeState(snapshot(state), app.catalog, (id) => !!app.ws.meta(id)));
       await app.loadStack();
+      await app.ws.syncGeoViews(app.state.layers);
       await app.ensureTables();
       await app.ensureDerived();
       app.filter.drawShape();
@@ -305,7 +306,8 @@ export async function startAutosave(app, { fresh = false } = {}) {
     /** Starts an empty project (saved once something changes). */
     async newProject() {
       if (project) await save();
-      await apply({ state: normalizeState({}, app.catalog), inputs: new Map() });
+      const starter = app.starterState ? await app.starterState() : normalizeState({}, app.catalog);
+      await apply({ state: starter, inputs: new Map() });
       project = null;
       last = null;
       undo.clear();

@@ -66,7 +66,19 @@ const browser = await (which === "webkit"
 // boot screen and animated readouts (checked in "boot-screen" and "readouts")
 // stay out of the way of the other checks' clicks and text.
 const newContext = browser.newContext.bind(browser);
-browser.newContext = (options = {}) => newContext({ reducedMotion: "reduce", ...options });
+// New sessions start with counties; the statistical parity checks below were
+// written against the classic tract map, so contexts start with tracts
+// (the rumb.start preference) unless a check asks for { start: "counties" }.
+browser.newContext = async ({ start = "tracts", ...options } = {}) => {
+  const ctx = await newContext({ reducedMotion: "reduce", ...options });
+  if (start === "tracts")
+    await ctx.addInitScript(() => {
+      try {
+        if (localStorage.getItem("rumb.start") == null) localStorage.setItem("rumb.start", '"tracts"');
+      } catch {}
+    });
+  return ctx;
+};
 
 // Reference data, read from the repository (the region folder or the old flat layout).
 async function dataFile(name) {
@@ -2580,10 +2592,12 @@ await check("tiles", async () => {
   await waitText("#toast", "Added Delaware tracts (tiles)", p);
   await p.evaluate(() => window.rumb.app.filter.set(null));
   await p.evaluate(() => window.rumb.app.setMeasure("poverty_pct"));
-  await p.waitForFunction(() => {
+  await p.waitForFunction((count) => {
     const m = window.rumb.map;
-    return m.getFeatureState({ source: "lyr-tracts_tiles", sourceLayer: "tracts", id: "10001040100" }).color && m.areTilesLoaded();
-  });
+    return m.getFeatureState({ source: "lyr-tracts_tiles", sourceLayer: "tracts", id: "10001040100" }).color &&
+      m.areTilesLoaded() &&
+      new Set(m.queryRenderedFeatures({ layers: ["lyr-tracts_tiles-fill"] }).map((f) => f.id)).size === count;
+  }, display.length);
   const got = await p.evaluate(() => {
     const m = window.rumb.map,
       l = window.rumb.app.layer();
@@ -4242,7 +4256,7 @@ await check("layout-template", async () => {
   const p = await openPage();
   await printLayout(p);
   // No layout yet: the templates on the stage.
-  expect((await p.locator("#print-empty [data-template]").count()) === 4, "four templates");
+  expect((await p.locator("#print-empty [data-template]").count()) === 5, "five templates");
   await p.click('#print-empty [data-template="landscape"]');
   await p.locator("#print-map canvas.maplibregl-canvas").waitFor();
   const l = await shownLayout(p);
@@ -4267,6 +4281,255 @@ await check("layout-template", async () => {
   expect(back.join() === "landscape 8", "layouts after reload " + back);
   await shot("layout-template", p);
   await p.context().close();
+});
+
+// Typing a title in the layout's settings stays in the text box: digits and
+// letters never reach the single-key shortcuts (2 → Compare, c → radius filter).
+await check("layout-title-typing", async () => {
+  const p = await openPage();
+  await printLayout(p, "portrait");
+  await p.click('.print-item[data-item="title"]');
+  await p.locator("#print-text").waitFor();
+  await p.fill("#print-text", "");
+  await p.click("#print-text");
+  await p.keyboard.type("County 2 rates, c 1-5", { delay: 120 });
+  await p.waitForTimeout(500);
+  const focused = await p.evaluate(() => document.activeElement?.id);
+  expect(focused === "print-text", "focus left the title box: " + focused);
+  expect(await p.locator("#print-panel").isVisible(), "the print layout closed");
+  const view = await p.evaluate(() => window.rumb.state.view);
+  expect(view !== "compare", "a key opened Compare");
+  const title = (await layoutItem(p, "title")).text;
+  expect(title === "County 2 rates, c 1-5", "title " + JSON.stringify(title));
+  await p.context().close();
+});
+
+// Two map frames, each showing its own layer group (one hidden on the main map).
+await check("layout-two-maps", async () => {
+  const p = await openPage();
+  await p.evaluate(async () => {
+    const { app } = window.rumb;
+    const counties = await app.addGeoLayer({ level: "county", vars: [{ var: "census_poverty_pct", year: 2020 }] });
+    const excluded = await app.addGeoLayer({ level: "school_district", vars: [] });
+    const s = app.state;
+    const groups = [
+      { id: "ga", name: "Scene A", open: true, visible: true },
+      { id: "gb", name: "Scene B", open: true, visible: false },
+    ];
+    app.store.set({
+      groups,
+      stack: s.stack.map((e) => ({
+        ...e, group: e.id === app.ref.id ? "ga" : "gb", visible: e.id !== excluded.id,
+      })),
+      layers: s.layers.map((l) => ({
+        ...l, meta: { ...l.meta, credit: l.id === counties.id ? "County scene credit" : "Excluded scene credit" },
+      })),
+    });
+    app.focusLayer(app.ref.id);
+    app.renderAll();
+  });
+  await printLayout(p, "twoMaps");
+  await p.locator("#print-map-map-2 canvas.maplibregl-canvas").waitFor();
+  await p.click('[data-item="map"] .print-grip');
+  await p.selectOption("#print-scene", "group:ga");
+  await p.click('[data-item="map-2"] .print-grip');
+  await p.selectOption("#print-scene", "group:gb");
+  await p.selectOption("#print-scene", "layers");
+  await p.uncheck('#print-scene-layers label:has-text("Counties") input');
+  await p.check('#print-scene-layers label:has-text("Counties") input');
+  const custom = (await layoutItem(p, "map-2")).scene;
+  expect(custom.kind === "layers" && custom.layers.join() === "county", "custom scene " + JSON.stringify(custom));
+  await p.selectOption("#print-scene", "group:gb");
+  await p.click('[data-item="legend"]');
+  await p.selectOption("#print-legend-map", "map-2");
+  for (const id of ["scalebar", "north"]) {
+    await p.click('[data-item="' + id + '"]');
+    await p.selectOption("#print-target-map", "map-2");
+  }
+  const l = await shownLayout(p);
+  expect(l.items.filter((i) => i.type === "map").length === 2, "two map frames");
+  const r = await p.evaluate(async () => {
+    const P = await window.rumb.print();
+    const app = window.rumb.app;
+    const layout = (await app.loadPrint()).layout();
+    const env = P.printEnv(app, layout, P.frameInfo(layout, app.atlas));
+    return { mapLayers: env.mapLayers, credits: env.credits, countyOnMain: app.atlas.map.getLayoutProperty("lyr-county-fill", "visibility") };
+  });
+  expect(r.mapLayers.map.join() === "tracts" && r.mapLayers["map-2"].join() === "county", "frame layers " + JSON.stringify(r.mapLayers));
+  expect(r.countyOnMain === "none", "the county group is visible on the main map");
+  expect(r.credits.includes("County scene credit") && !r.credits.includes("Excluded scene credit"), "scene credits " + r.credits);
+  expect(["legend", "scalebar", "north"].every((id) => l.items.find((i) => i.id === id).mapId === "map-2"), "items link to Map 2");
+  await p.selectOption("#print-dpi", "150");
+  const pdf = await PDFDocument.load(await download("#print-pdf", p));
+  const contents = pdf.getPage(0).node.Contents();
+  const streams = contents.asArray ? contents.asArray().map((ref) => pdf.context.lookup(ref)) : [contents];
+  const commands = streams.map((s) => Buffer.from(decodePDFRawStream(s).decode()).toString("latin1")).join("\n");
+  expect((commands.match(/\/Image[^\s]*\s+Do\b/g) || []).length === 2, "PDF draws two map images");
+  const png = await download("#print-png", p);
+  const frames = l.items.filter((i) => i.type === "map");
+  const colored = await p.evaluate(async ([b64, maps, widthMm]) => {
+    const img = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob());
+    const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    const k = img.width / widthMm;
+    return maps.map((m) => {
+      const pixels = ctx.getImageData(Math.round((m.x + m.w / 2 - 5) * k), Math.round((m.y + m.h / 2 - 5) * k), Math.round(10 * k), Math.round(10 * k)).data;
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) if (Math.max(...pixels.subarray(i, i + 3)) - Math.min(...pixels.subarray(i, i + 3)) > 15) count++;
+      return count;
+    });
+  }, [png.toString("base64"), frames, 279.4]);
+  expect(colored.every((n) => n > 0), "PNG shows color in both frames: " + colored);
+  await shot("layout-two-maps", p);
+  await p.context().close();
+});
+
+// A fresh session opens on counties; tracts are still one Add data away.
+await check("start-counties", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, start: "counties" });
+  const p = await ctx.newPage();
+  const requested = [];
+  ctx.on("request", (req) => requested.push(new URL(req.url()).pathname));
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  pages.push(p);
+  await p.goto(base);
+  await ready(p);
+  await waitText("#foot-status", "82 features", p);
+  const st = await p.evaluate(() => ({ active: window.rumb.state.active, stack: window.rumb.state.stack.map((e) => e.id) }));
+  expect(st.active === "county" && !st.stack.includes("tracts"), "starter " + JSON.stringify(st));
+  await openPanel(p, "sql");
+  await p.click("#run-query");
+  await waitText("#query-grid", "Holmes County", p);
+  const result = await p.evaluate(async () => {
+    const { app } = window.rumb;
+    const db = await app.ws.db();
+    const shadow = await db.query("WITH tracts AS (SELECT 10 AS n) SELECT * FROM tracts");
+    return { population: app.layer().meta.populationField, display: app.ws.display, shadow: shadow.rows[0].n };
+  });
+  expect(result.population === "v051_rawvalue" && !result.display && result.shadow === 10, "county SQL " + JSON.stringify(result));
+  expect(!requested.some((f) => /\/tracts\.(geojson|parquet)$|\/tables\//.test(f)), "county startup or SQL fetched tract files");
+  await toMap(p);
+  await p.evaluate(() => window.rumb.runCommand("access"));
+  expect((await p.inputValue("#access-population")) === "v051_rawvalue", "county population in Access");
+  await p.keyboard.press("Escape");
+
+  // The city names move across the county fills, underneath user labels.
+  await p.evaluate(() => window.rumb.runCommand("layers"));
+  for (const mode of ["below", "above"]) {
+    await p.selectOption("#places-mode", mode);
+    const order = await p.evaluate(() => window.rumb.app.atlas.printStyle().layers.map((l) => l.id));
+    expect(order.indexOf("towns") < order.indexOf("anchor-labels"), "town labels cover user labels");
+    expect((order.indexOf("towns") < order.indexOf("lyr-county-fill")) === (mode === "below"), "city names " + mode);
+  }
+  await p.selectOption("#places-mode", "none");
+  await p.waitForFunction(() => window.rumb.map.getLayoutProperty("towns", "visibility") === "none");
+  for (const scope of ["all", "selected"]) {
+    if (scope === "selected") await p.evaluate(() => window.rumb.app.selectFeature("28001"));
+    await p.evaluate(() => window.rumb.runCommand("connect-denr"));
+    expect((await p.inputValue("#bridge-scope")) === scope, "DENR export scope " + scope);
+    await p.keyboard.press("Escape");
+  }
+  await openPanel(p, "style");
+  await p.click("#ptab-labels");
+  await p.fill("#label-text", "{census_poverty_pct}");
+  await p.press("#label-text", "Tab");
+  await p.selectOption("#label-decimals", "0");
+  await p.check("#label-where-on");
+  await p.selectOption('[aria-label="Label filter field 1"]', "census_poverty_pct");
+  await p.selectOption('[aria-label="Label filter operator 1"]', ">");
+  await p.fill('[aria-label="Label filter value 1"]', "30");
+  await p.press('[aria-label="Label filter value 1"]', "Tab");
+  const styles = await p.evaluate(() => {
+    const { map, state } = window.rumb;
+    const label = state.stack[0].labelStyle;
+    return [label.decimals, label.where.field, label.where.value, !!map.getFilter("lyr-county-label")];
+  });
+  expect(styles[0] === 0 && styles[1] === "census_poverty_pct" && Number(styles[2]) === 30 && styles[3], "conditional county labels " + styles);
+
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT t.GEOID FROM tracts t CROSS JOIN county c LIMIT 1");
+  await p.click("#map-query");
+  await waitText("#toast", "more than one boundary layer", p);
+  await p.fill("#sql-input", 'WITH few AS (SELECT GEOID, poverty_pct FROM "TRACTS" ORDER BY GEOID LIMIT 3) SELECT * FROM few');
+  await p.click("#map-query");
+  await waitText("#map-title", "Query result", p);
+  const mapped = await p.evaluate(() => window.rumb.app.layer().collection.features.map((f) => f.id));
+  expect(mapped.length === 3 && mapped.every((id) => /^28\d{9}$/.test(id)), "tract IDs mapped from county focus " + mapped);
+  await p.evaluate(() => window.rumb.runCommand("new-project"));
+  await waitText("#toast", "New project", p);
+  expect(await p.evaluate(() => window.rumb.state.stack.map((e) => e.id).join()) === "county", "new project resets to counties");
+  await p.goto(base + "?r=de");
+  await ready(p);
+  expect(await p.evaluate(() => window.rumb.state.active === "county" && window.rumb.app.layer().collection.features.length === 3), "Delaware opens on its three counties");
+  await ctx.close();
+});
+
+await check("county-data-targets", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, start: "counties" });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  await p.goto(base);
+  await ready(p);
+  // The county boundary retains the name county when a county.csv file is imported.
+  await p.setInputFiles("#file-picker", { name: "county.csv", mimeType: "text/csv", buffer: Buffer.from("GEOID,value\n28001,11\n28003,13\n99999,22\n") });
+  await waitText("#work-content", "Table preview", p);
+  await p.click("#check-join");
+  await waitText("#join-result", "2 matched rows · 1 unmatched rows", p);
+  await p.click("#join-map");
+  await waitText("#map-title", "county_2 by county", p);
+  expect(await p.evaluate(() => window.rumb.app.layer().collection.features.find((f) => f.id === "28001").properties.value) === 11, "county join carried the value");
+  await p.evaluate(() => window.rumb.app.addGeoLayer({ level: "school_district" }));
+  await p.setInputFiles("#file-picker", {
+    name: "count_site.geojson", mimeType: "application/geo+json",
+    buffer: Buffer.from(JSON.stringify({ type: "FeatureCollection", features: [{
+      type: "Feature", properties: { name: "Jackson site" }, geometry: { type: "Point", coordinates: [-90.18, 32.3] },
+    }] })),
+  });
+  await waitText("#work-content h1", "count_site", p);
+  await waitText("#work-content", "Table preview", p);
+  await p.selectOption("#join-target", "county");
+  await waitText("#count-source", "Count points by county", p);
+  await p.click("#count-source");
+  expect((await p.inputValue("#sql-input")).includes('FROM "county"'), "point count SQL names the selected target");
+  await p.click("#map-query");
+  await waitText("#map-title", "Query result", p);
+  const counts = await p.evaluate(() => window.rumb.app.layer().collection.features.map((f) => f.properties.point_count));
+  const total = counts.reduce((a, b) => a + b, 0);
+  expect(counts.length === 82 && total === 1, "point count with county geometry: " + counts.length + " areas, total " + total);
+  await ctx.close();
+});
+
+await check("add-data-width", async () => {
+  const p = await openPage();
+  for (const width of [1440, 390]) {
+    await p.setViewportSize({ width, height: 860 });
+    await p.evaluate(() => window.rumb.runCommand("add-layer"));
+    const modal = p.locator("#dialog[open] .dialog-body.add-data");
+    await modal.waitFor();
+    const sizes = await modal.evaluate((body) => {
+      const list = body.querySelector(".ad-var-list");
+      const footer = body.querySelector(".ad-footer").getBoundingClientRect();
+      const noHorizontal = [body, body.closest("dialog"), list].every((e) => e.scrollWidth <= e.clientWidth + 1);
+      return { noHorizontal, listScrolls: list.scrollHeight > list.clientHeight, footerVisible: footer.bottom <= body.getBoundingClientRect().bottom };
+    });
+    expect(sizes.noHorizontal && sizes.listScrolls && (width === 390 || sizes.footerVisible), "Add Data at width " + width + " " + JSON.stringify(sizes));
+    await p.keyboard.press("Escape");
+  }
+  await p.context().close();
+});
+
+await check("county-start-fallback", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, serviceWorkers: "block", start: "counties" });
+  await ctx.route("**/geo/county.geojson", (route) => route.fulfill({ status: 404 }));
+  const p = await ctx.newPage();
+  watchErrors(p);
+  await p.goto(base);
+  await ready(p);
+  await waitText("#foot-status", "878 features", p);
+  expect(await p.evaluate(() => window.rumb.state.active === "tracts"), "reference map opens when county data is missing");
+  await ctx.close();
 });
 
 await check("layout-drag", async () => {
@@ -4663,6 +4926,31 @@ await check("offline", async () => {
   await p.click("#report-print");
   await p.waitForFunction(() => window.__printed === true);
   await ctx.setOffline(false);
+  await ctx.close();
+});
+
+await check("offline-county-start", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: "allow", start: "counties" });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  // Install the worker without opening the map, so only its precache can supply data.
+  await p.goto(base + "offline.json");
+  await p.evaluate(async () => {
+    await navigator.serviceWorker?.register("./sw.js");
+  });
+  const controlled = await p.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 20000 })
+    .then(() => true, () => false);
+  if (!controlled) {
+    await ctx.close();
+    return "skip";
+  }
+  await ctx.setOffline(true);
+  await p.goto(base);
+  await ready(p);
+  await waitText("#foot-status", "82 features", p);
+  expect(await p.evaluate(() => window.rumb.state.active === "county" && !window.rumb.app.ws.display), "precached county starter");
+  await p.waitForFunction(() => window.rumb.map.querySourceFeatures("roads").length > 0);
   await ctx.close();
 });
 

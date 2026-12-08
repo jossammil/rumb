@@ -8,7 +8,7 @@ import { QUALITATIVE } from "../map/classify.js";
 import { normalizeFieldConfig } from "../core/fields.js";
 import { specLabel } from "../data/formats.js";
 import { mapColors } from "../map/basemap-style.js";
-import { fillTemplate, LABEL_DEFAULTS, normalizeLabelStyle, templateFields } from "../map/labels.js";
+import { LABEL_DEFAULTS, matchesLabelWhere, normalizeLabelStyle, previewLabel, templateError, templateFields } from "../map/labels.js";
 import { conditionsOf, describeRule, MAX_CONDITIONS, normalizeRules, OPS, RULE_SIZE } from "../map/rules.js";
 import { $, h, options, report } from "../ui/dom.js";
 import { hostOf, SERVICE_NAMES } from "../web/layers.js";
@@ -274,9 +274,8 @@ export function createProperties(app) {
     const on = !!(e.label || ls.text);
     const set = (patch) => setEntry({ labelStyle: normalizeLabelStyle({ ...ls, ...patch }) });
     const fields = fieldsOf(l);
-    const first = l.collection.features.find((f) => f.properties)?.properties || {};
     const field = (label, control) => [h("label", { for: control.id, text: label }), control];
-    const number = (id, key, min, max, step, value, placeholder) =>
+    const numInput = (id, key, min, max, step, value, placeholder) =>
       h("input", {
         id,
         type: "number",
@@ -288,6 +287,32 @@ export function createProperties(app) {
         onchange: (ev) => set({ [key]: ev.target.value === "" ? undefined : Number(ev.target.value) }),
       });
     const theme = mapColors();
+    const where = ls.where || null;
+    const starterWhere = () => {
+      const targetField = e.label && fields.includes(e.label) ? e.label : fields.find((f) => numeric(l, f)) || fields[0] || "name";
+      return numeric(l, targetField) ? { field: targetField, op: ">", value: 5 } : { field: targetField, op: "filled" };
+    };
+    const editWhereCond = (k, patch) => {
+      if (!where) return;
+      if (k === 0) return set({ where: { ...where, ...patch } });
+      set({ where: { ...where, more: (where.more || []).map((c, j) => (j === k - 1 ? { ...c, ...patch } : c)) } });
+    };
+    const removeWhereCond = (k) => {
+      if (!where) return;
+      const rest = conditionsOf(where).filter((_, j) => j !== k);
+      if (!rest.length) return set({ where: undefined });
+      const [first, ...more] = rest;
+      set({ where: { field: first.field, op: first.op, value: first.value, ...(more.length ? { more, join: where.join || "and" } : {}) } });
+    };
+
+    const allFeatures = l.collection.features;
+    const matchingFeatures = where ? allFeatures.filter((f) => matchesLabelWhere(where, f.properties || {})) : allFeatures;
+    const sampleFeature =
+      matchingFeatures.find((f) => previewLabel(e.label, ls, f.properties || {}) !== "") ||
+      matchingFeatures.find((f) => f.properties) ||
+      null;
+    const formulaErr = templateError(ls.text || "");
+
     $("label-options").replaceChildren(
       h(
         "div",
@@ -298,15 +323,37 @@ export function createProperties(app) {
             id: "label-text",
             type: "text",
             value: ls.text || "",
-            placeholder: e.label ? "{" + e.label + "}" : "{name} ({city})",
-            title: "Fields in braces, other text as it is",
+            placeholder: e.label ? "{" + e.label + "}" : "{round(value, 1)} or {if(value > 5, round(value, 1), \"\")}",
+            title: "Fields or formulas in braces: {name}, {rate:.1f}, {round(rate, 1)}, {if(rate > 5, round(rate, 1), \"\")}",
             onchange: (ev) => set({ text: ev.target.value }),
           }),
         ),
-        ...field("Size", number("label-size", "size", 6, 32, 1, ls.size ?? LABEL_DEFAULTS.size)),
+        ...field(
+          "Decimals",
+          h(
+            "select",
+            {
+              id: "label-decimals",
+              title: "Round numeric label values to a fixed maximum number of decimal places",
+              onchange: (ev) => set({ decimals: ev.target.value === "" ? undefined : Number(ev.target.value) }),
+            },
+            options(
+              [
+                ["", "As stored"],
+                ["0", "0 (integer)"],
+                ["1", "1"],
+                ["2", "2"],
+                ["3", "3"],
+                ["4", "4"],
+              ],
+              ls.decimals == null ? "" : String(ls.decimals),
+            ),
+          ),
+        ),
+        ...field("Size", numInput("label-size", "size", 6, 32, 1, ls.size ?? LABEL_DEFAULTS.size)),
         ...field("Color", h("input", { id: "label-color", type: "color", value: ls.color || theme.label, onchange: (ev) => set({ color: ev.target.value }) })),
         ...field("Halo", h("input", { id: "label-halo", type: "color", value: ls.halo || theme.halo, onchange: (ev) => set({ halo: ev.target.value }) })),
-        ...field("Halo width", number("label-halo-width", "haloWidth", 0, 4, 0.1, ls.haloWidth ?? LABEL_DEFAULTS.haloWidth)),
+        ...field("Halo width", numInput("label-halo-width", "haloWidth", 0, 4, 0.1, ls.haloWidth ?? LABEL_DEFAULTS.haloWidth)),
         ...field(
           "Placement",
           h(
@@ -322,8 +369,8 @@ export function createProperties(app) {
             ),
           ),
         ),
-        ...field("Show from zoom", number("label-minzoom", "minZoom", 0, 22, 1, ls.minZoom, kind === "point" ? "8" : "5")),
-        ...field("Hide past zoom", number("label-maxzoom", "maxZoom", 0, 22, 1, ls.maxZoom, "any")),
+        ...field("Show from zoom", numInput("label-minzoom", "minZoom", 0, 22, 1, ls.minZoom, kind === "point" ? "8" : "5")),
+        ...field("Hide past zoom", numInput("label-maxzoom", "maxZoom", 0, 22, 1, ls.maxZoom, "any")),
         ...field(
           "Priority",
           h(
@@ -333,6 +380,82 @@ export function createProperties(app) {
           ),
         ),
       ),
+      h("p", {
+        class: "subtle",
+        text: "Tip: use {round(field, 1)} or {field:.1f} to round, and {if(field > 5, round(field, 1), \"\")} or the filter below for conditional labels.",
+      }),
+      fields.length > 0 &&
+        h(
+          "div",
+          { class: "label-where-box", id: "label-where" },
+          h(
+            "label",
+            { class: "checkbox" },
+            h("input", {
+              type: "checkbox",
+              id: "label-where-on",
+              checked: !!where,
+              onchange: (ev) => set({ where: ev.target.checked ? starterWhere() : undefined }),
+            }),
+            "Only label features where…",
+          ),
+          where &&
+            h(
+              "div",
+              { class: "rule-conditions" },
+              conditionsOf(where).map((c, k) => [
+                k === 1 &&
+                  h(
+                    "select",
+                    { class: "rule-join", "aria-label": "Join label conditions", onchange: (ev) => set({ where: { ...where, join: ev.target.value } }) },
+                    options([["and", "and (all of these)"], ["or", "or (any of these)"]], where.join || "and"),
+                  ),
+                k > 1 && h("span", { class: "rule-join-word", text: where.join === "or" ? "or" : "and" }),
+                h(
+                  "span",
+                  { class: "rule-test", dataset: { labelCondition: k } },
+                  h(
+                    "select",
+                    { "aria-label": "Label filter field " + (k + 1), onchange: (ev) => editWhereCond(k, { field: ev.target.value }) },
+                    options(fields.map((f) => [f, app.label(f, l)]), c.field),
+                  ),
+                  h(
+                    "select",
+                    { "aria-label": "Label filter operator " + (k + 1), onchange: (ev) => editWhereCond(k, { op: ev.target.value }) },
+                    options(
+                      Object.entries(OPS)
+                        .filter(([key]) => key !== "else")
+                        .map(([key, o]) => [key, o.label]),
+                      c.op,
+                    ),
+                  ),
+                  OPS[c.op]?.value &&
+                    h("input", {
+                      type: "text",
+                      value: String(c.value ?? ""),
+                      "aria-label": "Label filter value " + (k + 1),
+                      onchange: (ev) => editWhereCond(k, { value: ev.target.value }),
+                    }),
+                  conditionsOf(where).length > 1 &&
+                    h("button", {
+                      class: "iconbtn rule-drop",
+                      type: "button",
+                      "aria-label": "Remove label condition " + (k + 1),
+                      onclick: () => removeWhereCond(k),
+                      text: "×",
+                    }),
+                ),
+              ]),
+              conditionsOf(where).length < MAX_CONDITIONS &&
+                h("button", {
+                  class: "plain-btn rule-more",
+                  type: "button",
+                  id: "label-where-more",
+                  text: "+ Condition",
+                  onclick: () => set({ where: { ...where, more: [...(where.more || []), { field: where.field, op: "filled" }], join: where.join || "and" } }),
+                }),
+            ),
+        ),
       h(
         "label",
         { class: "checkbox" },
@@ -343,12 +466,17 @@ export function createProperties(app) {
         h("p", {
           class: "subtle",
           id: "label-preview",
-          text: "First feature: " + (ls.text ? fillTemplate(ls.text, first) : String(first[e.label] ?? "")),
+          text: where
+            ? matchingFeatures.length
+              ? `Matches ${number(matchingFeatures.length)} of ${number(allFeatures.length)} · First: ${previewLabel(e.label, ls, sampleFeature?.properties || {})}`
+              : `Matches 0 of ${number(allFeatures.length)} features.`
+            : "First feature: " + previewLabel(e.label, ls, sampleFeature?.properties || {}),
         }),
-      !on && h("p", { class: "subtle", text: "Pick a field above, or type a text with {fields}, to label the features." }),
+      !on && h("p", { class: "subtle", text: "Pick a field above, or type a text with {fields} or {if(…)}, to label the features." }),
       (e.labelStyle || e.label) &&
         h("button", { class: "plain-btn", type: "button", text: "No labels", onclick: () => setEntry({ label: null, labelStyle: undefined }) }),
     );
+    if (formulaErr) $("label-options").append(h("p", { class: "field-error", text: formulaErr }));
     // Unknown template fields get a warning.
     const missing = templateFields(ls.text || "").filter((f) => !fields.includes(f));
     if (missing.length) $("label-options").append(h("p", { class: "field-error", text: "Not a field of this layer: " + missing.join(", ") }));

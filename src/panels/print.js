@@ -5,6 +5,7 @@
 // live in the project (state.layouts, print/layout.js); the page is drawn
 // from print/compose.js on a canvas, as the PNG export draws it. Loaded the
 // first time the panel shows.
+import { drawnIds } from "../core/stack.js";
 import { addShapeImages } from "../map/shapes.js";
 import { compose } from "../print/compose.js";
 import {
@@ -15,6 +16,7 @@ import {
   frameScale,
   frameView,
   ITEM_TYPES,
+  MAX_MAPS,
   moveItem,
   PAGE_SIZES,
   pageSize,
@@ -23,6 +25,7 @@ import {
   removeItem,
   reorder,
   resizeRect,
+  sceneLayerIds,
   screenZoom,
   setPage,
   SINGLE_TYPES,
@@ -33,7 +36,7 @@ import {
   UNITS,
   updateItem,
 } from "../print/layout.js";
-import { canvasMeasure, colorsFor, drawOps, insetBounds, loadImages, mainView, printEnv, renderFrame, savePNG } from "../print/render.js";
+import { canvasMeasure, colorsFor, drawOps, frameInfo, insetBounds, loadImages, mainView, printEnv, renderFrame, savePNG } from "../print/render.js";
 import { formatScale, parseScale } from "../geo/scale.js";
 import { $, debounce, h, icon, options, report, toast } from "../ui/dom.js";
 import { openMenu } from "../ui/menu.js";
@@ -62,22 +65,20 @@ export function createPrint(app) {
     scale = 1,
     busy = false,
     lastWarnings = [],
-    frameMap = null,
-    frameDeck = null,
-    userMove = false,
     insetKey = "";
+  const frameMaps = new Map();
 
   const bar = h("div", { class: "print-bar" });
   const stage = h("div", { id: "print-stage", class: "print-stage" });
   const page = h("div", { id: "print-page", class: "print-page" });
   const sheet = h("canvas", { id: "print-sheet", class: "print-sheet", "aria-hidden": "true" });
-  const mapEl = h("div", { id: "print-map", class: "print-map" });
+  const mapsEl = h("div", { id: "print-maps", class: "print-maps" });
   const insetEl = h("img", { id: "print-inset", class: "print-inset", alt: "", hidden: true });
   const itemsEl = h("div", { id: "print-items", class: "print-items" });
   const guidesEl = h("div", { class: "print-guides", "aria-hidden": "true" });
   const side = h("aside", { id: "print-props", class: "print-props", "aria-label": "Layout settings" });
   const emptyEl = h("div", { id: "print-empty", class: "print-empty", hidden: true });
-  page.append(sheet, mapEl, insetEl, itemsEl, guidesEl);
+  page.append(sheet, mapsEl, insetEl, itemsEl, guidesEl);
   stage.append(page, emptyEl);
   mount.replaceChildren(bar, h("div", { class: "print-body" }, stage, side));
 
@@ -88,14 +89,14 @@ export function createPrint(app) {
   const layout = () => draft || stored();
   const itemOf = (id, l = layout()) => l?.items.find((i) => i.id === id) || null;
 
-  function commit(next) {
+  function commit(next, { keepFocus = false } = {}) {
     // Each drag, key move or setting is an undo step of its own.
     app.autosave?.checkpoint();
     draft = null;
     currentId = next.id;
     const list = layouts();
     app.store.set({ layouts: list.some((l) => l.id === next.id) ? list.map((l) => (l.id === next.id ? next : l)) : [...list, next] });
-    render();
+    render({ keepFocus });
   }
 
   /** The map's title and what it shows, for a new layout's title and subtitle. */
@@ -123,7 +124,9 @@ export function createPrint(app) {
         add,
         Object.entries(ITEM_TYPES).map(([type, t]) => ({
           label: t.label,
-          disabled: SINGLE_TYPES.includes(type) && l.items.some((i) => i.type === type),
+          disabled:
+            (SINGLE_TYPES.includes(type) && l.items.some((i) => i.type === type)) ||
+            (type === "map" && l.items.filter((i) => i.type === "map").length >= MAX_MAPS),
           action: () => {
             const next = addItem(l, type);
             if (!next) return;
@@ -203,12 +206,16 @@ export function createPrint(app) {
   }
 
   const env = (l) => ({ ...printEnv(app, l, frameInfoFor(l)), measure, encode: (t) => String(t ?? "") });
-  function frameInfoFor(l) {
-    const item = l.items.find((i) => i.type === "map");
-    if (!item) return { map: null };
-    const { view, px } = mainView(app.atlas);
-    const v = frameView(item, view, px);
-    return { map: { view: v, scale: frameScale(v), bearing: v.bearing } };
+  const frameInfoFor = (l) => frameInfo(l, app.atlas);
+
+  function mapTitle(l, item) {
+    if (item.name) return item.name;
+    if (item.scene?.kind === "group") {
+      const g = (app.state.groups || []).find((x) => x.id === item.scene.group);
+      if (g?.name) return g.name;
+    }
+    const maps = l.items.filter((i) => i.type === "map");
+    return maps.length > 1 ? "Map " + (maps.findIndex((i) => i.id === item.id) + 1) : "Map";
   }
 
   /** Draws everything but the map frames on the sheet; returns compose's warnings. */
@@ -249,7 +256,7 @@ export function createPrint(app) {
           dataset: { item: item.id },
         });
         place(box, item);
-        if (item.type === "map") box.append(h("span", { class: "print-grip", title: "Drag to move the map frame", text: "Map" }));
+        if (item.type === "map") box.append(h("span", { class: "print-grip", title: "Drag to move the map frame", text: mapTitle(l, item) }));
         if (item.id === selected && !item.locked) box.append(...HANDLES.map((handle) => h("span", { class: "print-handle h-" + handle, dataset: { handle } })));
         return box;
       }),
@@ -257,93 +264,133 @@ export function createPrint(app) {
     guidesEl.replaceChildren(...guides.map((g) => h("i", { class: "print-guide " + g.axis, style: g.axis === "x" ? { left: px(g.at) } : { top: px(g.at) } })));
   }
 
-  // ---- The live map frame -------------------------------------------------------------
-  function frameTarget(l) {
-    const item = l.items.find((i) => i.type === "map");
-    if (!item) return null;
-    const info = frameInfoFor(l).map;
-    return { item, view: info.view, zoom: screenZoom(info.view.zoom, item.w, item.w * scale) };
-  }
+  // ---- The live map frames ------------------------------------------------------------
+  const frameLayersFor = (item) => sceneLayerIds(app.state, item);
+  const styleKeyFor = (l, layers) => l.paper + "|" + (layers ? layers.join(",") : "*");
 
-  function placeFrame(l) {
-    const t = frameTarget(l);
-    mapEl.hidden = !t;
-    if (!t) {
-      frameMap?.remove();
-      frameMap = null;
-      userMove = false;
-      return;
+  function clearFrames() {
+    for (const entry of frameMaps.values()) {
+      entry.deck?.remove();
+      entry.map.remove();
+      entry.el.remove();
     }
-    place(mapEl, t.item);
-    mapEl.classList.toggle("framed", t.item.frame);
-    const camera = { center: t.view.center, zoom: t.zoom, bearing: t.view.bearing, pitch: t.view.pitch };
-    if (!frameMap) {
-      frameMap = new app.atlas.map.constructor({
-        container: mapEl,
-        style: app.atlas.printStyle(colorsFor(l)),
-        ...camera,
-        attributionControl: false,
-        dragRotate: false,
-        pitchWithRotate: false,
-        fadeDuration: 0,
-      });
-      frameMap.touchZoomRotate.disableRotation();
-      frameMap.on("styleimagemissing", () => addShapeImages(frameMap));
-      frameMap.on("load", () => {
-        addShapeImages(frameMap);
-        refreshDeck();
-      });
-      // Panning or zooming inside the frame fixes its view; the main map stays where it is.
-      // A move the user started (a drag, a wheel) ends after its inertia, without an event of its own.
-      frameMap.on("movestart", (e) => e.originalEvent && (userMove = true));
-      frameMap.on("moveend", (e) => {
-        if (!userMove && !e.originalEvent) return;
-        userMove = false;
-        const cur = stored(),
-          item = itemOf("map", cur);
-        if (!item) return;
-        const c = frameMap.getCenter();
-        const view = { center: [c.lng, c.lat], zoom: printZoom(frameMap.getZoom(), item.w, mapEl.clientWidth), bearing: frameMap.getBearing(), pitch: frameMap.getPitch() };
-        commit(updateItem(cur, "map", { follow: false, view }));
-      });
-      frameMap.getCanvasContainer().addEventListener("pointerdown", () => select("map"));
-    } else {
-      frameMap.resize();
-      // Not while the user moves the frame's map: its own moveend keeps where they leave it.
-      if (!userMove) frameMap.jumpTo(camera);
+    frameMaps.clear();
+  }
+
+  async function refreshDeckFor(entry, layers) {
+    if (!entry?.map || !frameMaps.has(entry.id)) return;
+    const list = app.atlas.deckList(layers);
+    if (!list.length && !entry.deck) return;
+    if (!entry.deck) {
+      const mod = await app.atlas.deckModule();
+      if (!frameMaps.has(entry.id)) return;
+      entry.deck = mod.createDeck(entry.map);
     }
-    const free = !(t.item.scale > 0);
-    for (const handler of ["scrollZoom", "doubleClickZoom", "touchZoomRotate", "boxZoom", "keyboard"]) frameMap[handler][free ? "enable" : "disable"]();
-    if (!free) frameMap.touchZoomRotate.disableRotation();
+    entry.deck.setLayers(list);
   }
 
-  async function refreshDeck() {
-    if (!frameMap) return;
-    const list = app.atlas.deckList();
-    if (!list.length && !frameDeck) return;
-    if (!frameDeck) frameDeck = (await app.atlas.deckModule()).createDeck(frameMap);
-    frameDeck.setLayers(list);
+  function placeFrames(l) {
+    const mapItems = l.items.filter((i) => i.type === "map");
+    const keepIds = new Set(mapItems.map((i) => i.id));
+    for (const [id, entry] of frameMaps) {
+      if (!keepIds.has(id)) {
+        entry.deck?.remove();
+        entry.map.remove();
+        entry.el.remove();
+        frameMaps.delete(id);
+      }
+    }
+    if (!mapItems.length) return;
+    const infos = frameInfoFor(l).maps;
+    const primaryId = mapItems.some((i) => i.id === "map") ? "map" : mapItems[0].id;
+    for (const item of mapItems) {
+      const info = infos[item.id];
+      if (!info) continue;
+      const zoom = screenZoom(info.view.zoom, item.w, item.w * scale);
+      const camera = { center: info.view.center, zoom, bearing: info.view.bearing, pitch: info.view.pitch };
+      const layers = frameLayersFor(item);
+      const sKey = styleKeyFor(l, layers);
+      let entry = frameMaps.get(item.id);
+      const elId = item.id === primaryId ? "print-map" : "print-map-" + item.id;
+      if (!entry) {
+        const el = h("div", { id: elId, class: "print-map", dataset: { mapId: item.id } });
+        place(el, item);
+        el.classList.toggle("framed", item.frame);
+        mapsEl.append(el);
+        const m = new app.atlas.map.constructor({
+          container: el,
+          style: app.atlas.printStyle(colorsFor(l), { layers }),
+          ...camera,
+          attributionControl: false,
+          dragRotate: false,
+          pitchWithRotate: false,
+          fadeDuration: 0,
+        });
+        entry = { id: item.id, el, map: m, deck: null, userMove: false, styleKey: sKey };
+        frameMaps.set(item.id, entry);
+        m.touchZoomRotate.disableRotation();
+        m.on("styleimagemissing", () => addShapeImages(m));
+        m.on("load", () => {
+          addShapeImages(m);
+          refreshDeckFor(entry, frameLayersFor(itemOf(item.id, layout()) || item));
+        });
+        // Panning or zooming inside the frame fixes its view; the main map stays where it is.
+        m.on("movestart", (e) => e.originalEvent && (entry.userMove = true));
+        m.on("moveend", (e) => {
+          if (!entry.userMove && !e.originalEvent) return;
+          entry.userMove = false;
+          const cur = stored(),
+            curItem = itemOf(entry.id, cur);
+          if (!curItem) return;
+          const c = m.getCenter();
+          const view = { center: [c.lng, c.lat], zoom: printZoom(m.getZoom(), curItem.w, el.clientWidth), bearing: m.getBearing(), pitch: m.getPitch() };
+          commit(updateItem(cur, entry.id, { follow: false, view }));
+        });
+        m.getCanvasContainer().addEventListener("pointerdown", () => select(entry.id));
+      } else {
+        if (entry.el.id !== elId) entry.el.id = elId;
+        if (entry.el.nextElementSibling || mapsEl.lastElementChild !== entry.el) mapsEl.append(entry.el);
+        place(entry.el, item);
+        entry.el.classList.toggle("framed", item.frame);
+        if (entry.styleKey !== sKey) {
+          entry.styleKey = sKey;
+          entry.map.setStyle(app.atlas.printStyle(colorsFor(l), { layers }), { diff: true });
+          refreshDeckFor(entry, layers);
+        }
+        entry.map.resize();
+        if (!entry.userMove) entry.map.jumpTo(camera);
+      }
+      const free = !(item.scale > 0);
+      for (const handler of ["scrollZoom", "doubleClickZoom", "touchZoomRotate", "boxZoom", "keyboard"]) entry.map[handler][free ? "enable" : "disable"]();
+      if (!free) entry.map.touchZoomRotate.disableRotation();
+    }
   }
 
-  // The frame follows changes to the main map's layers and looks.
+  // Every frame follows changes to the main map's layers and looks.
   const restyle = debounce(() => {
     const l = layout();
-    if (!frameMap || !l || !mount.isConnected) return;
-    frameMap.setStyle(app.atlas.printStyle(colorsFor(l)), { diff: true });
-    refreshDeck();
+    if (!l || !mount.isConnected) return;
+    for (const [id, entry] of frameMaps) {
+      const item = itemOf(id, l);
+      if (!item) continue;
+      const layers = frameLayersFor(item);
+      entry.styleKey = styleKeyFor(l, layers);
+      entry.map.setStyle(app.atlas.printStyle(colorsFor(l), { layers }), { diff: true });
+      refreshDeckFor(entry, layers);
+    }
     drawSheet(l);
   }, 400);
   const main = app.atlas.map;
   main.on("styledata", restyle);
   main.on("sourcedata", (e) => !e.tile && e.sourceDataType === "content" && restyle());
-  // A frame that follows the main map moves with it.
+  // Frames that follow the main map move with it.
   let moving = 0;
   main.on("move", () => {
     if (moving || !visible()) return;
     moving = requestAnimationFrame(() => {
       moving = 0;
       const l = layout();
-      if (l && itemOf("map", l)?.follow) placeFrame(l);
+      if (l && l.items.some((i) => i.type === "map" && i.follow)) placeFrames(l);
     });
   });
   main.on("moveend", () => visible() && layout() && update());
@@ -353,19 +400,33 @@ export function createPrint(app) {
     const l = layout(),
       item = l && itemOf("inset", l);
     if (!item) return;
-    const target = frameTarget(l);
-    const corners = target ? cornersOf(target) : null;
-    const key = JSON.stringify([item.w, item.h, corners, l.paper]);
+    const rings = [],
+      allCorners = [];
+    for (const mItem of l.items.filter((i) => i.type === "map")) {
+      const c = cornersOf(mItem.id);
+      if (c) {
+        rings.push([...c, c[0]]);
+        allCorners.push(...c);
+      }
+    }
+    const key = JSON.stringify([item.w, item.h, rings, l.paper]);
     if (key === insetKey) return;
     insetKey = key;
     try {
+      const outline = rings.length
+        ? {
+            type: "Feature",
+            properties: {},
+            geometry: rings.length === 1 ? { type: "Polygon", coordinates: rings } : { type: "MultiPolygon", coordinates: rings.map((r) => [r]) },
+          }
+        : null;
       const r = await renderFrame(app.atlas, {
-        bounds: insetBounds(app.catalog.region, corners),
+        bounds: insetBounds(app.catalog.region, allCorners.length ? allCorners : null),
         wMm: item.w,
         hMm: item.h,
         dpi: 96 * Math.min(2, window.devicePixelRatio || 1),
         colors: colorsFor(l),
-        outline: corners && { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[...corners, corners[0]]] } },
+        outline,
         backdrop: true,
         timeout: 20000,
       });
@@ -375,17 +436,19 @@ export function createPrint(app) {
       report(e);
     }
   }, 600);
-  /** The live frame's corners as [lng, lat]. */
-  function cornersOf() {
-    if (!frameMap) return null;
-    const w = mapEl.clientWidth,
-      hh = mapEl.clientHeight;
+  /** A live frame's corners as [lng, lat]. */
+  function cornersOf(id) {
+    const entry = frameMaps.get(id);
+    if (!entry) return null;
+    const w = entry.el.clientWidth,
+      hh = entry.el.clientHeight;
+    if (!w || !hh) return null;
     return [
       [0, 0],
       [w, 0],
       [w, hh],
       [0, hh],
-    ].map((p) => frameMap.unproject(p).toArray().map((v) => +v.toFixed(5)));
+    ].map((p) => entry.map.unproject(p).toArray().map((v) => +v.toFixed(5)));
   }
   function placeInset(l) {
     const item = itemOf("inset", l);
@@ -432,7 +495,7 @@ export function createPrint(app) {
           if (!draft) return;
           drawSheet(draft);
           renderItems(draft);
-          if (item.type === "map") placeFrame(draft);
+          if (item.type === "map") placeFrames(draft);
           if (item.type === "inset") place(insetEl, itemOf("inset", draft));
         });
     };
@@ -452,12 +515,28 @@ export function createPrint(app) {
   });
   // Pressing an item does not focus it (the press is the drag's), and selecting draws the boxes again.
   const focusItem = (id) => itemsEl.querySelector(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  // Double-clicking a text item on the page jumps straight to its text box.
+  itemsEl.addEventListener("dblclick", (e) => {
+    const box = e.target.closest(".print-item");
+    if (!box) return;
+    const id = box.dataset.item,
+      item = itemOf(id, stored());
+    if (!item || !TEXT_TYPES.includes(item.type)) return;
+    e.preventDefault();
+    select(id);
+    const ta = $("print-text");
+    if (ta) {
+      ta.focus();
+      ta.select();
+    }
+  });
   // The keyboard: arrows move the item 1 mm (Shift: 5), Delete removes it, Escape lets it go.
   itemsEl.addEventListener("keydown", (e) => {
     const box = e.target.closest(".print-item");
     if (!box) return;
     const id = box.dataset.item,
-      l = stored();
+      l = stored(),
+      item = itemOf(id, l);
     const step = e.shiftKey ? 5 : 1;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (moves[e.key]) {
@@ -473,16 +552,42 @@ export function createPrint(app) {
     } else if (e.key === "Escape") {
       e.stopPropagation();
       select(null);
-    } else if (e.key === "Enter" || e.key === " ") {
+    } else if (e.key === "Enter") {
       e.preventDefault();
+      e.stopPropagation();
       select(id);
+      if (item && TEXT_TYPES.includes(item.type)) {
+        const ta = $("print-text");
+        ta?.focus();
+        ta?.select();
+      }
+    } else if (e.key === " " && selected !== id) {
+      e.preventDefault();
+      e.stopPropagation();
+      select(id);
+    } else if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1) {
+      // Never let typing on a focused layout item trigger single-key map/layout shortcuts.
+      e.stopPropagation();
+      if (item && TEXT_TYPES.includes(item.type)) {
+        e.preventDefault();
+        select(id);
+        const ta = $("print-text");
+        if (ta) {
+          ta.focus();
+          const pos = ta.value.length;
+          ta.value += e.key;
+          ta.setSelectionRange(pos + 1, pos + 1);
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
     }
   });
-  // Enter applies a field, as leaving it does (WebKit fires no change on Enter).
+  // Enter applies a field without dropping focus to document.body (WebKit fires no change on Enter).
   side.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && e.target.matches('input:not([type="checkbox"]):not([type="color"]):not([type="file"])')) {
       e.preventDefault();
-      e.target.blur();
+      e.stopPropagation();
+      e.target.dispatchEvent(new Event("change", { bubbles: true }));
     }
   });
   stage.addEventListener("pointerdown", (e) => {
@@ -517,37 +622,55 @@ export function createPrint(app) {
   };
 
   function pageSettings(l) {
-    const set = (patch, refit = false) => commit(setPage(l, patch, { refit }));
+    const set = (patch, refit = false, keepFocus = !refit) => {
+      const cur = stored();
+      if (cur) commit(setPage(cur, patch, { refit }), { keepFocus });
+    };
     const size = l.page.size;
     const dims = pageSize(l.page);
     return [
       h("h3", { text: "Page" }),
       field("Name", (() => {
         const input = h("input", { id: "print-name", type: "text", value: l.name, maxlength: "120" });
-        input.onchange = () => input.value.trim() && commit({ ...l, name: input.value.trim() });
+        input.onchange = () => {
+          const cur = stored();
+          if (cur && input.value.trim()) commit({ ...cur, name: input.value.trim() }, { keepFocus: true });
+        };
         return input;
       })()),
-      field("Paper", choose(Object.entries(PAGE_SIZES).map(([k, p]) => [k, p.label + (k === "custom" ? "" : ` (${p.w} × ${p.h} mm)`)]), size, (v) => set({ size: v, ...(v === "custom" && { w: dims.w, h: dims.h }) }, true), "print-size")),
+      field("Paper", choose(Object.entries(PAGE_SIZES).map(([k, p]) => [k, p.label + (k === "custom" ? "" : ` (${p.w} × ${p.h} mm)`)]), size, (v) => set({ size: v, ...(v === "custom" && { w: dims.w, h: dims.h }) }, true, false), "print-size")),
       size === "custom"
         ? h("div", { class: "print-row" }, field("Width, mm", num(dims.w, (v) => set({ w: v }), { min: 50, max: 1500 })), field("Height, mm", num(dims.h, (v) => set({ h: v }), { min: 50, max: 1500 })))
-        : field("Orientation", choose([["portrait", "Portrait"], ["landscape", "Landscape"]], l.page.orientation, (v) => set({ orientation: v }, true), "print-orientation")),
+        : field("Orientation", choose([["portrait", "Portrait"], ["landscape", "Landscape"]], l.page.orientation, (v) => set({ orientation: v }, true, true), "print-orientation")),
       field("Margin, mm", num(l.page.margin, (v) => set({ margin: v }), { max: 100 })),
       field("Map colours", choose([["paper", "Paper (light, for printing)"], ["theme", "As on screen (the theme's)"]], l.paper, (v) => {
-        commit({ ...l, paper: v });
-        frameMap?.setStyle(app.atlas.printStyle(colorsFor({ ...l, paper: v })), { diff: true });
+        const cur = stored();
+        if (!cur) return;
+        const next = { ...cur, paper: v };
+        commit(next, { keepFocus: true });
+        for (const [id, entry] of frameMaps) {
+          const mItem = itemOf(id, next);
+          if (!mItem) continue;
+          const layers = frameLayersFor(mItem);
+          entry.styleKey = styleKeyFor(next, layers);
+          entry.map.setStyle(app.atlas.printStyle(colorsFor(next), { layers }), { diff: true });
+        }
       }, "print-paper")),
       h("p", { class: "print-note", text: "A new paper size or orientation places the template's items again. Click an item on the page to set it; drag it to move it, or its handles to resize it (Alt: no snapping)." }),
     ];
   }
 
   function itemSettings(l, item) {
-    const set = (patch) => commit(updateItem(l, item.id, patch));
+    const set = (patch, keepFocus = true) => {
+      const cur = stored();
+      if (cur) commit(updateItem(cur, item.id, patch), { keepFocus });
+    };
     const parts = [h("h3", { text: ITEM_TYPES[item.type].label })];
     if (TEXT_TYPES.includes(item.type)) {
       const auto = item.type === "credits" ? "Automatic: each shown layer's source" : item.type === "date" ? "Automatic: today's date" : "";
       const text = h("textarea", { id: "print-text", rows: item.type === "text" ? "6" : "2", placeholder: auto });
       text.value = item.text ?? "";
-      text.oninput = debounce(() => set({ text: text.value === "" && auto ? null : text.value }), 300);
+      text.oninput = debounce(() => set({ text: text.value === "" && auto ? null : text.value }, true), 300);
       parts.push(
         field("Text", text),
         h("div", { class: "print-row" }, field("Size, pt", num(item.size, (v) => set({ size: v }), { min: 3, max: 144, step: 0.5, id: "print-text-size" })), field("Colour", (() => {
@@ -559,22 +682,82 @@ export function createPrint(app) {
         h("label", { class: "print-check" }, check(item.bold, (v) => set({ bold: v })), "Bold"),
       );
     }
+    const mapItems = l.items.filter((i) => i.type === "map");
     if (item.type === "map") {
-      const info = frameInfoFor(l).map;
+      const infos = frameInfoFor(l);
+      const info = infos.maps[item.id] || infos.map;
+      const nameInput = h("input", {
+        id: "print-map-name",
+        type: "text",
+        value: item.name || "",
+        maxlength: "120",
+        placeholder: mapTitle(l, { ...item, name: "" }),
+      });
+      nameInput.onchange = () => set({ name: nameInput.value.trim() }, true);
+
+      const groups = app.state.groups || [];
+      const sceneChoices = [
+        ["", "Main map (shown layers)"],
+        ...groups.map((g) => ["group:" + g.id, "Group: " + g.name + (g.visible === false ? " (hidden on map)" : "")]),
+      ];
+      if (item.scene?.kind === "group" && !groups.some((g) => g.id === item.scene.group)) {
+        sceneChoices.push(["group:" + item.scene.group, "Group: (removed)"]);
+      }
+      sceneChoices.push(["layers", "Selected layers…"]);
+      const sceneVal = !item.scene ? "" : item.scene.kind === "group" ? "group:" + item.scene.group : "layers";
+      const onScene = (v) => {
+        if (!v) return set({ scene: null }, false);
+        if (v.startsWith("group:")) return set({ scene: { kind: "group", group: v.slice(6) } }, false);
+        const curItem = itemOf(item.id, stored()) || item;
+        const startIds = frameLayersFor(curItem) ?? drawnIds(app.state.stack, app.state.groups);
+        set({ scene: { kind: "layers", layers: startIds } }, false);
+      };
+
       const scaleInput = h("input", { id: "print-scale", type: "text", inputmode: "numeric", value: item.scale ? "1:" + formatScale(item.scale) : "", placeholder: "1:" + formatScale(info.scale) });
       scaleInput.onchange = () => {
+        const cur = stored() || l,
+          curItem = itemOf(item.id, cur) || item,
+          curInfo = frameInfoFor(cur).maps[item.id] || frameInfoFor(cur).map;
         const n = scaleInput.value.trim() ? parseScale(scaleInput.value) : null;
         if (scaleInput.value.trim() && !n) return toast("Type a scale such as 1:24,000 or 250k.", { error: true });
-        set({ scale: n, ...(n && item.follow && { follow: false, view: { ...info.view } }) });
+        set({ scale: n, ...(n && curItem.follow && curInfo && { follow: false, view: { ...curInfo.view } }) }, true);
       };
       parts.push(
-        h("label", { class: "print-check" }, check(item.follow, (v) => set({ follow: v, ...(!v && { view: { ...info.view } }) }), "print-follow"), "Follow the main map"),
+        field("Label", nameInput),
+        field("Scene (layers)", choose(sceneChoices, sceneVal, onScene, "print-scene"), "Assign a layer group or layer list so each map frame shows its own scene without locking layers."),
+        item.scene?.kind === "layers" &&
+          h(
+            "div",
+            { class: "print-layers", id: "print-scene-layers" },
+            [...app.state.stack].reverse().map((e) => {
+              const lyr = app.layerById(e.id);
+              return h(
+                "label",
+                { class: "print-check" },
+                check((item.scene.layers || []).includes(e.id), (on) => {
+                  const curScene = itemOf(item.id, stored())?.scene;
+                  const curIds = curScene?.kind === "layers" ? curScene.layers : item.scene.layers || [];
+                  const nextIds = on ? [...new Set([...curIds, e.id])] : curIds.filter((x) => x !== e.id);
+                  set({ scene: { kind: "layers", layers: nextIds } }, true);
+                }),
+                lyr?.name || e.id,
+              );
+            }),
+          ),
+        h("label", { class: "print-check" }, check(item.follow, (v) => {
+          const cur = stored() || l,
+            curInfo = frameInfoFor(cur).maps[item.id] || frameInfoFor(cur).map;
+          set({ follow: v, ...(!v && curInfo && { view: { ...curInfo.view } }) }, false);
+        }, "print-follow"), "Follow the main map"),
         field("Scale", scaleInput, item.scale ? "Fixed: the frame zooms no further." : "Now 1:" + formatScale(info.scale) + ". Type one to fix it."),
         h(
           "div",
           { class: "print-buttons" },
-          h("button", { class: "small-btn", type: "button", id: "print-set-view", text: "Set to map view", onclick: () => set({ follow: false, scale: null, view: frameView({ ...item, follow: true, scale: null }, mainView(app.atlas).view, mainView(app.atlas).px) }) }),
-          h("button", { class: "small-btn", type: "button", id: "print-zoom-main", text: "Zoom map to frame", onclick: () => zoomMainToFrame(l, item) }),
+          h("button", { class: "small-btn", type: "button", id: "print-set-view", text: "Set to map view", onclick: () => {
+            const curItem = itemOf(item.id, stored()) || item;
+            set({ follow: false, scale: null, view: frameView({ ...curItem, follow: true, scale: null }, mainView(app.atlas).view, mainView(app.atlas).px) }, false);
+          } }),
+          h("button", { class: "small-btn", type: "button", id: "print-zoom-main", text: "Zoom map to frame", onclick: () => zoomMainToFrame(stored() || l, itemOf(item.id, stored()) || item) }),
         ),
         h("label", { class: "print-check" }, check(item.frame, (v) => set({ frame: v })), "Frame line"),
       );
@@ -583,26 +766,48 @@ export function createPrint(app) {
     if (item.type === "legend") {
       const title = h("input", { type: "text", value: item.title || "", placeholder: "No title" });
       title.onchange = () => set({ title: title.value });
-      const shown = app.style.legendSpecs();
+      const envNow = printEnv(app, l, frameInfoFor(l));
+      const frameIds = item.mapId && envNow.mapLayers?.[item.mapId] ? envNow.mapLayers[item.mapId] : null;
+      const shown = (envNow.legends || []).filter((s) => !frameIds || frameIds.includes(s.id));
       const all = !item.layers;
       parts.push(
         field("Title", title),
+        mapItems.length > 1 &&
+          field(
+            "Map frame",
+            choose([["", "All maps on page"], ...mapItems.map((m) => [m.id, mapTitle(l, m)])], item.mapId || "", (v) => set({ mapId: v || null, layers: null }, false), "print-legend-map"),
+          ),
         h("div", { class: "print-row" }, field("Size, pt", num(item.size, (v) => set({ size: v }), { min: 4, max: 36, step: 0.5 })), field("Columns", num(item.columns, (v) => set({ columns: Math.round(v) }), { min: 1, max: 4, step: 1, id: "print-columns" }))),
-        h("label", { class: "print-check" }, check(all, (v) => set({ layers: v ? null : shown.map((s) => s.id) })), "Every layer shown on the map"),
+        h("label", { class: "print-check" }, check(all, (v) => set({ layers: v ? null : shown.map((s) => s.id) }, false)), item.mapId ? "Every layer in that map frame" : "Every layer shown on the page"),
         !all &&
           h(
             "div",
             { class: "print-layers" },
             shown.map((s) =>
-              h("label", { class: "print-check" }, check(item.layers.includes(s.id), (v) => set({ layers: v ? [...item.layers, s.id] : item.layers.filter((x) => x !== s.id) })), s.name),
+              h("label", { class: "print-check" }, check(item.layers.includes(s.id), (v) => {
+                const curLayers = itemOf(item.id, stored())?.layers || [];
+                set({ layers: v ? [...curLayers, s.id] : curLayers.filter((x) => x !== s.id) });
+              }), s.name),
             ),
           ),
       );
     }
     if (item.type === "scalebar")
       parts.push(
+        mapItems.length > 1 &&
+          field(
+            "Map frame",
+            choose(mapItems.map((m) => [m.id, mapTitle(l, m)]), item.mapId && mapItems.some((m) => m.id === item.mapId) ? item.mapId : mapItems[0].id, (v) => set({ mapId: v }, true), "print-target-map"),
+          ),
         h("div", { class: "print-row" }, field("Units", choose(Object.entries(UNITS).map(([k, u]) => [k, u.name]), item.units, (v) => set({ units: v }), "print-units")), field("Segments", num(item.segments, (v) => set({ segments: Math.round(v) }), { min: 1, max: 10, step: 1 }))),
         field("Size, pt", num(item.size, (v) => set({ size: v }), { min: 4, max: 36, step: 0.5 })),
+      );
+    if (item.type === "north" && mapItems.length > 1)
+      parts.push(
+        field(
+          "Map frame",
+          choose(mapItems.map((m) => [m.id, mapTitle(l, m)]), item.mapId && mapItems.some((m) => m.id === item.mapId) ? item.mapId : mapItems[0].id, (v) => set({ mapId: v }, true), "print-target-map"),
+        ),
       );
     if (item.type === "image") {
       const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/svg+xml,image/webp", id: "print-image-file" });
@@ -616,7 +821,7 @@ export function createPrint(app) {
           r.onerror = () => reject(r.error);
           r.readAsDataURL(f);
         });
-        set({ src, name: f.name });
+        set({ src, name: f.name }, false);
       };
       parts.push(field(item.name ? "Image: " + item.name : "Image", file, "PNG, JPEG, SVG or WebP, kept in the project."));
     }
@@ -633,8 +838,15 @@ export function createPrint(app) {
           ["up", "Forward"],
           ["down", "Backward"],
           ["back", "To back"],
-        ].map(([where, text]) => h("button", { class: "small-btn", type: "button", text, onclick: () => commit(reorder(l, item.id, where)) })),
-        h("button", { class: "small-btn danger", type: "button", id: "print-remove", text: "Remove", onclick: () => ((selected = null), commit(removeItem(l, item.id))) }),
+        ].map(([where, text]) => h("button", { class: "small-btn", type: "button", text, onclick: () => {
+          const cur = stored();
+          if (cur) commit(reorder(cur, item.id, where));
+        } })),
+        h("button", { class: "small-btn danger", type: "button", id: "print-remove", text: "Remove", onclick: () => {
+          const cur = stored();
+          selected = null;
+          if (cur) commit(removeItem(cur, item.id));
+        } }),
       ),
     );
     return parts;
@@ -642,7 +854,9 @@ export function createPrint(app) {
 
   /** Moves the main map so it shows what the frame shows. */
   function zoomMainToFrame(l, item) {
-    const info = frameInfoFor(l).map;
+    const infos = frameInfoFor(l);
+    const info = infos.maps[item.id] || infos.map;
+    if (!info) return;
     const { px: [vw, vh] } = mainView(app.atlas);
     const fw = item.w * PX_PER_MM,
       fh = item.h * PX_PER_MM;
@@ -650,25 +864,36 @@ export function createPrint(app) {
     app.atlas.map.jumpTo({ center: info.view.center, zoom, bearing: info.view.bearing, pitch: info.view.pitch });
   }
 
+  function preflightSection(l, warnings) {
+    const all = [...warnings, ...lastWarnings.filter((w) => !warnings.some((x) => x.text === w.text))];
+    return h(
+      "section",
+      { class: "print-check-list", id: "print-preflight", "aria-live": "polite" },
+      h("h3", { text: all.length ? "Check before printing" : "Ready to print" }),
+      all.length
+        ? h(
+            "ul",
+            null,
+            all.map((w) => {
+              const target = w.item && itemOf(w.item, l);
+              const btnLabel = target ? (target.type === "map" ? mapTitle(l, target) : ITEM_TYPES[target.type]?.label || "Item") : null;
+              return h("li", null, btnLabel ? h("button", { class: "plain-btn", type: "button", text: btnLabel, onclick: () => select(w.item) }) : null, " " + w.text);
+            }),
+          )
+        : h("p", { class: "print-note", text: "Nothing reaches past the page, every text fits and the legend has layers." }),
+    );
+  }
+
+  function renderPreflight(l, warnings) {
+    const el = side.querySelector("#print-preflight");
+    if (el) el.replaceWith(preflightSection(l, warnings));
+  }
+
   function renderSide(l, warnings) {
     const item = selected && itemOf(selected, l);
-    const all = [...warnings, ...lastWarnings.filter((w) => !warnings.some((x) => x.text === w.text))];
     side.replaceChildren(
       ...(item ? itemSettings(l, item) : pageSettings(l)),
-      h(
-        "section",
-        { class: "print-check-list", id: "print-preflight", "aria-live": "polite" },
-        h("h3", { text: all.length ? "Check before printing" : "Ready to print" }),
-        all.length
-          ? h(
-              "ul",
-              null,
-              all.map((w) =>
-                h("li", null, w.item ? h("button", { class: "plain-btn", type: "button", text: ITEM_TYPES[itemOf(w.item, l)?.type]?.label || "Item", onclick: () => select(w.item) }) : null, " " + w.text),
-              ),
-            )
-          : h("p", { class: "print-note", text: "Nothing reaches past the page, every text fits and the legend has layers." }),
-      ),
+      preflightSection(l, warnings),
     );
   }
 
@@ -698,7 +923,7 @@ export function createPrint(app) {
     const l = layout();
     if (!l) return;
     const warnings = drawSheet(l);
-    placeFrame(l);
+    placeFrames(l);
     placeInset(l);
     // Not while a field is being typed in: drawing the settings again would lose it.
     if (!side.contains(document.activeElement)) renderSide(l, warnings);
@@ -708,9 +933,7 @@ export function createPrint(app) {
   function render({ keepFocus = false } = {}) {
     const l = layout();
     if (!l) {
-      frameMap?.remove();
-      frameMap = null;
-      userMove = false;
+      clearFrames();
       renderEmpty();
       return;
     }
@@ -722,10 +945,11 @@ export function createPrint(app) {
     fit(l);
     const warnings = drawSheet(l);
     renderItems(l);
-    placeFrame(l);
+    placeFrames(l);
     placeInset(l);
     if (selected && !itemOf(selected, l)) selected = null;
-    if (!(keepFocus && side.contains(document.activeElement))) renderSide(l, warnings);
+    if (keepFocus && side.contains(document.activeElement)) renderPreflight(l, warnings);
+    else renderSide(l, warnings);
   }
 
   new ResizeObserver(debounce(() => visible() && render({ keepFocus: true }), 100)).observe(stage);
@@ -747,6 +971,6 @@ export function createPrint(app) {
     newLayout,
     select,
     exportAs,
-    frameMap: () => frameMap,
+    frameMap: (id) => (id ? frameMaps.get(id)?.map : frameMaps.get("map")?.map || [...frameMaps.values()][0]?.map) || null,
   };
 }

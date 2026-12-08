@@ -63,11 +63,13 @@
   flex: none;
 }
 .print-sheet,
+.print-maps,
 .print-items,
 .print-guides {
   position: absolute;
   inset: 0;
 }
+.print-maps,
 .print-guides,
 .print-items {
   pointer-events: none;
@@ -76,6 +78,9 @@
 .print-inset {
   position: absolute;
   overflow: hidden;
+}
+.print-map {
+  pointer-events: auto;
 }
 .print-map.framed,
 .print-inset.framed {

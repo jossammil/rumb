@@ -2,7 +2,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createExpression } from "@maplibre/maplibre-gl-style-spec";
-import { fillTemplate, labelSpec, labelText, normalizeLabelStyle, templateFields, templateParts } from "../src/map/labels.js";
+import {
+  fillTemplate,
+  labelSpec,
+  labelText,
+  matchesLabelWhere,
+  normalizeLabelStyle,
+  previewLabel,
+  templateError,
+  templateFields,
+  templateParts,
+} from "../src/map/labels.js";
 import { layerSpecs } from "../src/map/layer-specs.js";
 
 const COLORS = { label: "#111111", halo: "#ffffff", outline: "#000", pointStroke: "#fff", selected: "#f00", neighbor: "#0f0" };
@@ -51,10 +61,73 @@ test("label placement, priority and zoom follow the settings", () => {
 test("saved label settings are made safe", () => {
   assert.equal(normalizeLabelStyle(null), undefined);
   assert.equal(normalizeLabelStyle({ placement: "auto", text: "  " }), undefined);
-  assert.deepEqual(normalizeLabelStyle({ size: 99, color: "red", halo: "#AABBCC", placement: "line", overlap: "yes", priority: "pop", text: " {a} " }), {
+  assert.deepEqual(normalizeLabelStyle({ size: 99, color: "red", halo: "#AABBCC", placement: "line", overlap: "yes", priority: "pop", text: " {a} ", decimals: 2 }), {
     text: "{a}",
+    decimals: 2,
     halo: "#AABBCC",
     placement: "line",
     priority: "pop",
   });
+});
+
+test("labels round decimals, evaluate inline conditional formulas, and filter features via where rules", () => {
+  const hi = { name: "Hinds", rate: 18.678, count: 12 };
+  const lo = { name: "Rankin", rate: 4.234, count: 3 };
+  const blank = { name: "Empty", rate: null };
+
+  // 1. UI decimals picker rounds numeric fields while leaving text and blanks clean.
+  assert.equal(evaluate(labelText("rate", "", 1), hi), "18.7");
+  assert.equal(evaluate(labelText("rate", "", 0), lo), "4");
+  assert.equal(evaluate(labelText("name", "", 1), hi), "Hinds");
+  assert.equal(evaluate(labelText("rate", "", 1), blank), "");
+  assert.equal(previewLabel("rate", { decimals: 1 }, hi), "18.7");
+
+  // 2. Format specifiers inside templates: {field:.1f} and {field:0}.
+  const fmtTpl = "{name}: {rate:.1f}%";
+  assert.equal(fillTemplate(fmtTpl, hi), "Hinds: 18.7%");
+  assert.equal(evaluate(labelText("", fmtTpl), hi), "Hinds: 18.7%");
+  assert.equal(evaluate(labelText("", "{rate:0}"), hi), "19");
+
+  // 3. Inline conditional & math formulas: round(), if(), ternary ? :, CASE WHEN.
+  const ifTpl = '{if(rate > 5, concat(name, " ", round(rate, 1), "%"), "")}';
+  assert.equal(templateError(ifTpl), null);
+  assert.deepEqual(templateFields(ifTpl).sort(), ["name", "rate"]);
+  assert.equal(fillTemplate(ifTpl, hi), "Hinds 18.7%");
+  assert.equal(fillTemplate(ifTpl, lo), "");
+  assert.equal(evaluate(labelText("", ifTpl), hi), "Hinds 18.7%");
+  assert.equal(evaluate(labelText("", ifTpl), lo), "");
+  assert.equal(evaluate(labelText("", ifTpl), blank), "");
+
+  const ternTpl = '{rate > 5 ? round(rate, 2) : ""}';
+  assert.equal(evaluate(labelText("", ternTpl), hi), "18.68");
+  assert.equal(evaluate(labelText("", ternTpl), lo), "");
+
+  const caseTpl = '{CASE WHEN rate >= 15 THEN "High" WHEN rate >= 5 THEN "Mid" ELSE "" END}';
+  assert.equal(fillTemplate(caseTpl, hi), "High");
+  assert.equal(fillTemplate(caseTpl, lo), "");
+  assert.equal(evaluate(labelText("", caseTpl), hi), "High");
+  assert.equal(evaluate(labelText("", caseTpl), lo), "");
+
+  // Malformed formula surfaces an error message and falls back gracefully without crashing MapLibre.
+  assert.ok(templateError("{if(rate > )}"));
+  assert.equal(evaluate(labelText("name", "{if(rate > )}"), hi), "");
+
+  // 4. Conditional "Only label features where…" filter compiles to a matching MapLibre filter.
+  const ls = normalizeLabelStyle({
+    decimals: 1,
+    where: { field: "rate", op: ">", value: 5, join: "and", more: [{ field: "count", op: ">=", value: 10 }] },
+  });
+  assert.ok(ls.where);
+  assert.equal(matchesLabelWhere(ls.where, hi), true);
+  assert.equal(matchesLabelWhere(ls.where, lo), false);
+  assert.equal(matchesLabelWhere(ls.where, blank), false);
+
+  const spec = labelSpec("rate", ls, "polygon", COLORS);
+  assert.ok(Array.isArray(spec.filter));
+  const parsed = createExpression(spec.filter, { type: "boolean", "property-type": "data-driven", expression: { parameters: ["zoom", "feature"] } });
+  assert.equal(parsed.result, "success", JSON.stringify(parsed.value));
+  const keep = (properties) => parsed.value.evaluate({ zoom: 10 }, { type: 3, properties, geometry: [] });
+  assert.equal(keep(hi), true);
+  assert.equal(keep(lo), false);
+  assert.equal(keep(blank), false);
 });

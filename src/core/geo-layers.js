@@ -1,10 +1,51 @@
 // Boundary layers backed by the geo-catalog: `{ kind: "geo", level, vars: [{ var, year }] }`.
 // Pure helpers for normalizing geo layer specs, generating layer ids, updating variable lists,
 // building compact subtitles, and migrating legacy polygon layers in saved projects / share links.
-import { levelById, migrateLegacyLayer, sourceById } from "../catalog/geo-catalog.js";
+import { availabilityFor, levelById, migrateLegacyLayer, sourceById, variablesForLevel } from "../catalog/geo-catalog.js";
 import { number, plural } from "../catalog/format.js";
 
 export const MAX_GEO_VARS = 80;
+
+const DEFAULT_COUNTY_LEADS = ["census_poverty_pct", "v024_rawvalue", "v085_rawvalue", "v063_rawvalue"];
+
+/**
+ * Builds the default startup County boundary layer spec (`id: "county"`) when a region's
+ * geo-catalog defines a `"county"` level, pre-selecting a lead choropleth indicator plus
+ * the level's population variable so rates, facility access, and Compare work immediately.
+ */
+export function defaultCountySpec(gc) {
+  const level = levelById(gc, "county");
+  if (!level) return null;
+  const vars = [];
+  const add = (varId) => {
+    if (!varId) return;
+    const avail = availabilityFor(gc, varId, "county");
+    if (avail && !vars.some((v) => v.var === varId && v.year === avail.year)) {
+      vars.push({ var: varId, year: avail.year });
+    }
+  };
+  for (const lead of DEFAULT_COUNTY_LEADS) {
+    add(lead);
+    if (vars.length >= 1) break;
+  }
+  if (!vars.length) {
+    const first = variablesForLevel(gc, "county")[0];
+    if (first) vars.push({ var: first.variable.var, year: first.availability.year });
+  }
+  if (level.populationVar) add(level.populationVar);
+  if (vars.length < 2) {
+    for (const extra of DEFAULT_COUNTY_LEADS) {
+      add(extra);
+      if (vars.length >= 2) break;
+    }
+  }
+  return {
+    id: "county",
+    name: level.name,
+    geo: normalizeGeoSpec({ kind: "geo", level: "county", vars }),
+    measure: vars[0]?.var || "",
+  };
+}
 
 /**
  * Normalizes a geo layer spec `{ kind: "geo", level, vars }`, or returns null if invalid.
@@ -88,14 +129,16 @@ export function geoLayerCredit(gc, levelId, resolvedItems = []) {
  *
  * - `skipIds`: Set of IDs to leave untouched (e.g. reference layer `"tracts"`, or legacy layers
  *   whose files are already bundled inside a `.rumb` project archive).
+ * - `reservedIds`: SQL table names already taken by imports or editable layers.
  * - Preserves stack order, visibility, styles, labels, groups, layerViews, active focus, and
  *   remaps `measure` / `yField` through each legacy entry's `fieldMap`.
  * Returns `{ state, migrated: [{ from, to, level }] }`.
  */
-export function migrateLegacyState(saved, gc, { skipIds = new Set() } = {}) {
+export function migrateLegacyState(saved, gc, { skipIds = new Set(), reservedIds = [] } = {}) {
   if (!saved || !gc?.legacyMap) return { state: saved, migrated: [] };
 
   const existingIds = new Set([
+    ...reservedIds,
     ...(saved.layers || []).map((l) => l.id),
     ...(saved.stack || []).map((e) => (typeof e === "string" ? e : e?.id)).filter(Boolean),
   ]);

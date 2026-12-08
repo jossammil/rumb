@@ -129,10 +129,9 @@ export function openBridge(app) {
 
   // Send-to-DENR form (active when paired and current layer is usable).
   const info = app.bridge.info();
-  const scope = h("select", { id: "bridge-scope" });
   const choices = [["all", "All " + info.featureCount.toLocaleString() + " features"]];
   if (info.selectionCount) choices.unshift(["selected", info.selectionCount.toLocaleString() + " selected"]);
-  options(scope, choices, info.selectionCount ? "selected" : "all");
+  const scope = h("select", { id: "bridge-scope" }, options(choices, info.selectionCount ? "selected" : "all"));
 
   const format = h(
     "select",
