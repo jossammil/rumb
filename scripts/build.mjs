@@ -408,7 +408,10 @@ if (watch) {
     const { files } = resolveLayerColumns(gc, level.id, county.geo.vars);
     predata.push(base + catalog.geoCatalog, base + level.files.display, ...files.map((f) => base + f.file));
   } else predata.push(base + catalog.layers[0].files.display);
-  if (catalog.region.backdrop?.context) predata.push(base + catalog.region.backdrop.context);
+  const backdrop = catalog.region.backdrop;
+  if (backdrop?.context) predata.push(base + backdrop.context);
+  // The map asks for roads after its first frame, including on offline startup.
+  if (backdrop?.roads) predata.push(base + backdrop.roads);
   const { shared, ...regions } = groups;
   // What "Download for offline" fetches, in bytes: the vendor runtimes and
   // shared data, and each region's data (the app asks before a large one).

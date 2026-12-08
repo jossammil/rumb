@@ -4934,20 +4934,23 @@ await check("offline-county-start", async () => {
   const p = await ctx.newPage();
   p.setDefaultTimeout(35000);
   watchErrors(p);
-  await p.goto(base);
-  await ready(p);
+  // Install the worker without opening the map, so only its precache can supply data.
+  await p.goto(base + "offline.json");
+  await p.evaluate(async () => {
+    await navigator.serviceWorker?.register("./sw.js");
+  });
   const controlled = await p.waitForFunction(() => navigator.serviceWorker?.controller, null, { timeout: 20000 })
     .then(() => true, () => false);
   if (!controlled) {
     await ctx.close();
     return "skip";
   }
-  // A fresh offline reload works with just the automatic precache.
   await ctx.setOffline(true);
-  await p.reload();
+  await p.goto(base);
   await ready(p);
   await waitText("#foot-status", "82 features", p);
   expect(await p.evaluate(() => window.rumb.state.active === "county" && !window.rumb.app.ws.display), "precached county starter");
+  await p.waitForFunction(() => window.rumb.map.querySourceFeatures("roads").length > 0);
   await ctx.close();
 });
 
