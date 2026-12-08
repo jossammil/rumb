@@ -119,6 +119,7 @@ export function createSymbology(app) {
     const upper = i < cuts.length ? cuts[i] : null;
     const lower = i > 0 ? cuts[i - 1] : null;
     const edits = st.classEdits;
+    const edit = (key, value) => set({ classEdits: setClassEdit(state().classEdits, key, i, value) });
     const fmt = drawn.format;
     const from = lower == null ? (drawn.extents ? fmt(drawn.extents[0]) : "") : fmt(lower);
     return h(
@@ -128,13 +129,13 @@ export function createSymbology(app) {
         type: "checkbox",
         checked: !edits?.hidden?.[i],
         "aria-label": "Draw class " + (i + 1),
-        onchange: (e) => set({ classEdits: setClassEdit(edits, "hidden", i, !e.target.checked) }),
+        onchange: (e) => edit("hidden", !e.target.checked),
       }),
       h("input", {
         type: "color",
         value: colors[i],
         "aria-label": "Color for class " + (i + 1),
-        onchange: (e) => set({ classEdits: setClassEdit(edits, "colors", i, e.target.value) }),
+        onchange: (e) => edit("colors", e.target.value),
       }),
       h(
         "span",
@@ -162,7 +163,7 @@ export function createSymbology(app) {
         placeholder: items[i]?.auto || "",
         maxlength: 80,
         "aria-label": "Legend label for class " + (i + 1),
-        onchange: (e) => set({ classEdits: setClassEdit(edits, "labels", i, e.target.value.trim() || null) }),
+        onchange: (e) => edit("labels", e.target.value.trim() || null),
       }),
       h("small", { class: "class-count", text: number(counts[i] || 0, 0), title: (counts[i] || 0) + " of " + n + " classes' features" }),
     );

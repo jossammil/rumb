@@ -95,7 +95,18 @@ export function createToolbox(app) {
         const rasters = rasterLayers(app);
         values[i.name] = (rasters.find((l) => l.id === app.state.active) || rasters[0])?.id || "";
       }
-    if (t.inputs.some((i) => i.kind === "table")) tables = (await app.ws.db()).tables().filter((x) => !x.geometry);
+    if (t.inputs.some((i) => i.kind === "table")) {
+      const db = await app.ws.db();
+      const onMap = app.state.stack.some((e) => e.id === app.ref.id);
+      if (app.ref.tables && (onMap || saved)) {
+        await app.ws.tables().catch(() => null);
+        const used = new Set(t.inputs.filter((i) => i.kind === "table").map((i) => values[i.name]?.id));
+        await Promise.allSettled(app.ws.sqlTables()
+          .filter((table) => onMap || used.has(table.name))
+          .map((table) => db.inspect(table.name)));
+      }
+      tables = db.tables().filter((x) => !x.geometry);
+    }
     list.hidden = true;
     search.parentElement.hidden = true;
     form.hidden = false;

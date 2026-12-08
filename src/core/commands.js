@@ -82,6 +82,7 @@ export const COMMANDS = [
   { id: "layer-down", label: "Make the layer below current", group: "Map" },
   { id: "layer-up", label: "Make the layer above current", group: "Map" },
   { id: "roads-position", label: "Draw roads above or below areas", group: "Map" },
+  { id: "places-position", label: "City names: above areas, below areas, or hidden", short: "Cycle city names", group: "Map" },
   { id: "style", label: "Show layer properties (symbology, labels, fields)", short: "Layer properties", group: "Map" },
   { id: "copy-style", label: "Copy the current layer's style (look, labels and symbology)", short: "Copy style", group: "Map" },
   { id: "paste-style", label: "Paste a copied style onto the current layer", short: "Paste style", group: "Map" },
@@ -207,7 +208,7 @@ export const MENUS = [
       "theme-next",
     ],
   },
-  { id: "layer", label: "Layer", items: ["add-layer", "add-service", "import", "new-layer", "-", "editable-copy", "-", "layers", "style", "attribute-table", "-", "copy-style", "paste-style", "save-style", "-", "layer-up", "layer-down", "roads-position"] },
+  { id: "layer", label: "Layer", items: ["add-layer", "add-service", "import", "new-layer", "-", "editable-copy", "-", "layers", "style", "attribute-table", "-", "copy-style", "paste-style", "save-style", "-", "layer-up", "layer-down", "roads-position", "places-position"] },
   {
     id: "select",
     label: "Select",

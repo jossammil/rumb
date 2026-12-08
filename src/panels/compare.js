@@ -38,11 +38,13 @@ export function createCompare(app) {
   const panel = $("cmp-panel");
   const onReference = () => active?.id === app.ref.id;
   const label = (field) =>
-    onReference()
-      ? fieldInfo(app.catalog, field)?.label || refData?.measures[field]?.label || field
-      : field;
-  const unit = () => (onReference() ? "%" : "");
-  const raw = (v, digits = 2) => (v == null ? "Unavailable" : number(v, digits) + unit());
+    (active && app.label(field, active)) ||
+    (onReference() && (fieldInfo(app.catalog, field)?.label || refData?.measures[field]?.label)) ||
+    field;
+  const unitOf = (field) =>
+    (field && active && app.fieldMeta(active, field)?.unit) ||
+    (onReference() ? "%" : "");
+  const raw = (v, field = null, digits = 2) => (v == null ? "Unavailable" : number(v, digits) + unitOf(field));
 
   function leave() {
     epoch++;
@@ -54,7 +56,12 @@ export function createCompare(app) {
     const token = ++epoch;
     const choices = app
       .allLayers()
-      .filter((l) => l.collection.features.length && l.collection.features.every(isPolygon));
+      .filter((l) => l.collection?.features.length && l.collection.features.every(isPolygon));
+    if (!choices.length) {
+      app.notify("Add a boundary layer to compare areas.");
+      app.setView("map");
+      return;
+    }
     active = choices.find((l) => l.id === id) || choices[0];
     $("cmp-layer").replaceChildren(...options(choices.map((l) => [l.id, l.name])));
     $("cmp-layer").value = active.id;
@@ -70,7 +77,7 @@ export function createCompare(app) {
       title: active.name,
       subtitle: "Area comparison",
       context: active.name,
-      credit: onReference() ? compareInfo?.credit || app.ref.credit : "Local polygon layer",
+      credit: onReference() ? compareInfo?.credit || app.ref.credit : active.meta?.credit || "Local polygon layer",
     });
     app.atlas.setCompare([]);
     app.atlas.select({ layer: "cmp" });
@@ -263,9 +270,12 @@ export function createCompare(app) {
     const [mx, my] = result.medians;
     $("cmp-axes").textContent = config.components
       .slice(0, 2)
-      .map((c, i) => AXES[i] + " · " + label(c.field) + (unit() ? " (%)" : ""))
+      .map((c, i) => {
+        const u = unitOf(c.field).trim();
+        return AXES[i] + " · " + label(c.field) + (u ? " (" + u + ")" : "");
+      })
       .join("     /     ");
-    readout($("cmp-medians"), "Median X " + raw(mx) + " · Median Y " + raw(my));
+    readout($("cmp-medians"), "Median X " + raw(mx, config.components[0]?.field) + " · Median Y " + raw(my, config.components[1]?.field));
     $("cmp-plot").replaceChildren(
       ...(rows.length
         ? [
@@ -293,7 +303,7 @@ export function createCompare(app) {
                   r: 3.2,
                   fill: quadrantColors[r.quadrant],
                 },
-                s("title", { text: `${r.name} · ${raw(r.values[0])} / ${raw(r.values[1])}` }),
+                s("title", { text: `${r.name} · ${raw(r.values[0], config.components[0]?.field)} / ${raw(r.values[1], config.components[1]?.field)}` }),
               ),
             ),
           ]
@@ -315,7 +325,7 @@ export function createCompare(app) {
         return (ascending ? cmp : -cmp) || a.id.localeCompare(b.id);
       });
     page = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE) - 1));
-    const group = app.ref.groupField;
+    const group = app.searchFields(active)?.groupField;
     $("cmp-table").tBodies[0].replaceChildren(
       ...rows.slice(page * PAGE, page * PAGE + PAGE).map((r) =>
         h(
@@ -363,19 +373,22 @@ export function createCompare(app) {
             h("p", { text: r.id + " · " + (r.reason || "Rank " + r.rank + " · Score " + r.score.toFixed(1)) }),
             ...config.components.map((c, i) => {
               const p = props.get(r.id),
-                ci = refData?.measures[c.field] && p[c.field + "_ci"],
-                moeField = refData ? fieldInfo(app.catalog, c.field)?.moe : null,
+                info = app.fieldMeta(active, c.field),
+                ci =
+                  (refData?.measures[c.field] && p[c.field + "_ci"]) ||
+                  (info?.lcl && info?.ucl && p[info.lcl] != null && p[info.ucl] != null ? [p[info.lcl], p[info.ucl]] : null),
+                moeField = info?.moe || (refData ? fieldInfo(app.catalog, c.field)?.moe : null),
                 moe = moeField ? p[moeField] : null;
               const uncertainty = ci
-                ? " · 95% CI " + ci.map((v) => raw(v)).join("–")
+                ? " · " + (info?.ci || 95) + "% CI " + ci.map((v) => raw(v, c.field)).join("–")
                 : moe != null
-                  ? " · " + (app.ref.moeLevel || 90) + "% MOE ±" + number(moe) + " percentage points"
+                  ? " · " + (info?.confidence || app.ref.moeLevel || 90) + "% MOE ±" + number(moe) + (unitOf(c.field) === "%" ? " percentage points" : unitOf(c.field))
                   : "";
               return h(
                 "p",
                 null,
                 h("strong", { text: label(c.field) }),
-                " · " + raw(r.values[i]) + uncertainty,
+                " · " + raw(r.values[i], c.field) + uncertainty,
                 h("br"),
                 r.reason
                   ? ""
@@ -462,7 +475,7 @@ export function createCompare(app) {
         legend: legend(),
         notes: refData
           ? app.ref.compare?.imageCredit || app.catalog.region.credit
-          : "Local polygon layer · Natural Earth",
+          : [active.meta?.credit || "Local polygon layer", "Natural Earth"].join(" · "),
       }),
   };
 }

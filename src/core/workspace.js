@@ -13,6 +13,7 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
   // large files like tracts.parquet are not pinned in JS memory.
   let blobs = {},
     display = null,
+    displayPromise = null,
     neighborData = null,
     inputs = new Map(),
     databasePromise = null,
@@ -40,22 +41,35 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
   const tableColumns = new Map(),
     centerData = new Map();
 
-  async function asset(name) {
-    if (blobs[name]) return blobs[name];
+  async function asset(name, files = blobs) {
+    if (files[name]) return files[name];
     const res = await fetch(catalog.path + name);
     if (!res.ok) throw new Error("Unable to read " + name + " (" + res.status + ").");
     return res.blob();
   }
-  async function json(name) {
-    if (blobs[name]) return JSON.parse(await blobs[name].text());
+  async function json(name, files = blobs) {
+    if (files[name]) return JSON.parse(await files[name].text());
     const res = await fetch(catalog.path + name);
     if (!res.ok) throw new Error("Unable to read " + name + " (" + res.status + ").");
     return res.json();
   }
 
   async function loadDisplay() {
-    display = await json(ref.files.display);
-    return display;
+    if (display) return display;
+    if (!displayPromise) {
+      const files = blobs;
+      displayPromise = json(ref.files.display, files).then(
+        (d) => {
+          if (files === blobs) display = d;
+          return d;
+        },
+        (err) => {
+          if (files === blobs) displayPromise = null;
+          throw err;
+        },
+      );
+    }
+    return displayPromise;
   }
   async function neighbors() {
     neighborData ??= await json(ref.files.neighbors);
@@ -63,45 +77,45 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
   }
 
   /** What DuckDB needs to register the reference layer. */
-  async function reference(files = blobs, geo = display) {
-    const parquet = files[ref.files.parquet] || (await asset(ref.files.parquet));
+  function reference(files = blobs, geo = display) {
     return {
       table: ref.id,
-      file: new File([parquet], ref.files.parquet),
-      display: geo,
+      loadFile: async () => new File([await asset(ref.files.parquet, files)], ref.files.parquet),
+      loadDisplay: () => geo || (files === blobs ? loadDisplay() : json(ref.files.display, files)),
       idField: ref.idField,
       labelField: ref.labelField,
       idText: catalog.region.name + " " + (ref.noun || "feature") + " " + ref.idField,
+      ...(ref.tables && {
+        attributePrefix: referenceTablePrefix,
+        async loadAttribute(name) {
+          const index = files === blobs ? await tables() : validateTables(await json(ref.tables, files));
+          const table = index.tables.find((t) => referenceTablePrefix + t.id === name);
+          if (!table) return null;
+          // A pending archive has its own files even before its state is applied.
+          if (files !== blobs) return readAttribute(table, files);
+          await loadTable(table.id);
+          return tableColumns.get(table.id);
+        },
+      }),
     };
   }
-  async function openWith(files, geo, imports) {
+  async function openWith(files, geo, imports, geoLayers) {
     const { openDatabase } = await import("../data/database.js");
-    const engine = await openDatabase({ reference: await reference(files, geo) });
+    const engine = await openDatabase({ reference: reference(files, geo), geoCatalog: !!catalog.geoCatalog });
     try {
       for (const [name, input] of imports) await engine.importSource(input, name);
+      if (geoLayers) await syncGeoViewsWith(engine, geoLayers);
     } catch (error) {
       await engine.close();
       throw error;
     }
-    // Attribute tables join by id in SQL too. Without them (offline before they
-    // were saved), the database still opens.
-    try {
-      for (const t of sqlTables(await tables())) {
-        await loadTable(t.id);
-        await engine.addTable(t.name, tableColumns.get(t.id), ref.idField);
-      }
-    } catch {}
-    // Geo-catalog: register catalog table, loaded geo_<level> views, and per-layer joined views.
-    try {
-      await syncGeoViewsWith(engine, activeGeoLayers);
-    } catch {}
     return engine;
   }
   function db() {
     if (!databasePromise) {
       status("Opening browser database…");
       onDatabase("loading");
-      databasePromise = openWith(blobs, display, inputs).then(
+      databasePromise = openWith(blobs, display, inputs, activeGeoLayers).then(
         (engine) => {
           onDatabase("ready");
           return engine;
@@ -117,8 +131,9 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
   }
 
   /** SQL view names for the attribute tables: tract_acs, tract_places. */
+  const referenceTablePrefix = (ref.noun || "feature") + "_";
   const sqlTables = (index) =>
-    (index?.tables || []).map((t) => ({ id: t.id, name: (ref.noun || "feature") + "_" + t.id, title: t.name }));
+    (index?.tables || []).map((t) => ({ id: t.id, name: referenceTablePrefix + t.id, title: t.name }));
   /** The table index ({ tables, centers }), read once; empty when the region has none. */
   function tables() {
     tableIndexPromise ??= (ref.tables ? json(ref.tables) : Promise.resolve({ tables: [], centers: {} })).then(
@@ -132,19 +147,22 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
   }
   const tableOf = (field) =>
     tableIndex?.tables.find((t) => t.fields[field] || t.measures.includes(field));
+  async function readAttribute(table, files) {
+    const data = table.parquet && !files[table.file]
+      ? await import("../data/parquet.js").then(async ({ readTable }) =>
+          readTable(await (await asset(table.parquet, files)).arrayBuffer()),
+        )
+      : await json(table.file, files);
+    if (!Array.isArray(data.ids) || !data.columns) throw new Error(table.name + " is not a table file.");
+    return data;
+  }
   /** Reads a table's columns and adds them to the reference features. */
   async function loadTable(id) {
     const index = await tables();
     const table = index.tables.find((t) => t.id === id);
     if (!table) throw new Error("This region has no table called " + id + ".");
     if (!tableColumns.has(id)) {
-      // The Parquet copy when the region has one (hyparquet, a lazy chunk), else JSON.
-      const data = table.parquet
-        ? await import("../data/parquet.js").then(async ({ readTable }) =>
-            readTable(await (await asset(table.parquet)).arrayBuffer()),
-          )
-        : await json(table.file);
-      if (!Array.isArray(data.ids) || !data.columns) throw new Error(table.name + " is not a table file.");
+      const data = await readAttribute(table, blobs);
       tableColumns.set(id, data);
       merged = null;
     }
@@ -478,7 +496,7 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
         for (const l of state.layers) {
           if (!l.geo) continue;
           const lvl = levelById(geoCatalogNow, l.geo.level);
-          if (lvl) geoFiles.push(lvl.files.display, lvl.files.neighbors);
+          if (lvl) geoFiles.push(lvl.files.display, lvl.files.parquet, lvl.files.neighbors);
           try {
             for (const f of resolveLayerColumns(geoCatalogNow, l.geo.level, l.geo.vars).files) geoFiles.push(f.file);
           } catch {}
@@ -585,11 +603,12 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
      * so a bad archive leaves the open workspace as it was. Returns a commit().
      */
     async stage({ base, inputs: nextInputs }) {
-      const geo = JSON.parse(await base[ref.files.display].text()),
-        graph = JSON.parse(await base[ref.files.neighbors].text());
-      if (!Array.isArray(geo.features) || !graph.queen || !graph.rook)
+      const files = { ...base };
+      const geo = files[ref.files.display] ? JSON.parse(await files[ref.files.display].text()) : null,
+        graph = files[ref.files.neighbors] ? JSON.parse(await files[ref.files.neighbors].text()) : null;
+      if (base && (!Array.isArray(geo?.features) || !graph?.queen || !graph?.rook))
         throw new Error("Project contains invalid reference geography or weights.");
-      const engine = nextInputs.size ? await openWith(base, geo, nextInputs) : null;
+      const engine = nextInputs.size ? await openWith(files, geo, nextInputs) : null;
       return {
         display: geo,
         commit() {
@@ -600,10 +619,15 @@ export function createWorkspace(catalog, { status = () => {}, onDatabase = () =>
           geoBaseCache.clear();
           geoGraphs.clear();
           geoDataCache.clear();
+          tableIndexPromise = null;
+          tableIndex = null;
+          tableColumns.clear();
+          centerData.clear();
           activeGeoLayers = [];
           merged = null;
-          blobs = { ...base };
+          blobs = files;
           display = geo;
+          displayPromise = geo ? Promise.resolve(geo) : null;
           neighborData = graph;
           inputs = nextInputs;
           databasePromise = engine ? Promise.resolve(engine) : null;

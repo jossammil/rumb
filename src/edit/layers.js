@@ -12,11 +12,15 @@ import { EDIT_TYPES, fieldNameProblem, fitsKind, GEOMETRIES, inferFields, tableN
 /** Table names already in use: the database's and other editable layers'. */
 async function takenNames(app) {
   const db = await app.ws.db();
-  return [...db.tables().map((t) => t.name), ...app.state.layers.filter((l) => l.editable).map((l) => l.editable.table)];
+  return {
+    used: [...db.tables().map((t) => t.name), ...app.state.layers.filter((l) => l.editable).map((l) => l.editable.table)],
+    reserved: db.tableNameTaken,
+  };
 }
 
-function addEditable(app, { name, kind, fields, features, preferredMeasure = "" }, taken) {
-  const table = tableNameFor(name, taken);
+function addEditable(app, { name, kind, fields, features, preferredMeasure = "" }, { used, reserved }) {
+  const initial = tableNameFor(name, used);
+  const table = reserved(initial) ? tableNameFor("editable " + name, used) : initial;
   const layer = {
     id: crypto.randomUUID(),
     name,

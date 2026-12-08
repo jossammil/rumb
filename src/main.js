@@ -18,11 +18,11 @@ import { bindCommands, COMMANDS, MENUS } from "./core/commands.js";
 import { createBridge, isBridgeRoom } from "./core/bridge.js";
 import { featureId } from "./core/features.js";
 import { captureStyle, fitStyle, saveStyle } from "./map/styles.js";
-import { drawnIds, groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
+import { groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, withoutLayer } from "./core/stack.js";
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
 import { overlaysHidden, THEMES, toggledOverlays } from "./core/settings.js";
 import { defaults, LAYER_VIEW_KEYS, layerViewDefaults, stateFields } from "./core/state.js";
-import { addVarsToGeoSpec, geoLayerId, removeVarFromGeoSpec } from "./core/geo-layers.js";
+import { addVarsToGeoSpec, defaultCountySpec, geoLayerId, removeVarFromGeoSpec } from "./core/geo-layers.js";
 import { callStats } from "./stats/client.js";
 import { poolOf } from "./stats/pool.js";
 import { RATE_METHODS, rateFields } from "./stats/rates.js";
@@ -214,6 +214,8 @@ async function start() {
     /** Loads the tables any field in the state comes from (after a restore or a shared link). */
     async ensureTables(state = store.state) {
       if (!ws.ref.tables) return;
+      const ids = new Set(state.stack.map((e) => e.id));
+      if (!ids.has(ws.ref.id) && !state.layers.some((l) => ids.has(l.id) && l.referenceFields)) return;
       tableIndex = await ws.tables().catch(() => null);
       await ws.ensureFields(stateFields(state));
     },
@@ -224,7 +226,23 @@ async function start() {
       return { labelField: ws.ref.labelField, groupField: ws.ref.groupField, idField: ws.ref.idField };
     },
     fieldList: (l) => [...ws.fieldList(l), ...(l?.countFields || []), ...(l?.derivedFields || [])],
-    allLayers: () => [ws.referenceView(), ...store.state.layers],
+    allLayers: () => {
+      const list = [];
+      const seen = new Set();
+      const add = (l) => {
+        if (l && !seen.has(l.id)) {
+          seen.add(l.id);
+          list.push(l);
+        }
+      };
+      if (ws.display && store.state.stack.some((e) => e.id === ws.ref.id)) add(ws.referenceView());
+      for (const l of store.state.layers) add(l);
+      for (const e of store.state.stack) {
+        const l = sourceLayer(e.id);
+        if (l?.library) add(l);
+      }
+      return list;
+    },
     /**
      * A layer by id: the reference layer, a query layer or a loaded library
      * layer, with point counts added when its stack entry asks for them.
@@ -375,8 +393,9 @@ async function start() {
         app.atlas.setVisible(e.id, isShown(e, store.state.groups));
         app.mapped.add(e.id);
       }
-      app.atlas.syncStack(drawnIds(stack, store.state.groups));
+      app.atlas.syncStack(stack.map((e) => e.id));
       app.atlas.setRoads(store.state.roads);
+      app.atlas.setPlaces(store.state.places);
       // The top shown elevation raster with 3D terrain on lifts the map.
       const lift = [...stack].reverse().map((e) => isShown(e, store.state.groups) && app.layerById(e.id)).find((l) => l?.raster?.style.terrain);
       app.atlas.setTerrain(lift ? { id: lift.id, source: demSource(lift.id, lift.raster), exaggeration: lift.raster.style.terrainScale } : null);
@@ -387,6 +406,9 @@ async function start() {
     mapped: new Set(),
     /** Reads the library and geo layers a stack needs (after a restore); drops any that are gone. */
     async loadStack() {
+      if (store.state.stack.some((e) => e.id === ws.ref.id) || store.state.active === ws.ref.id) {
+        await ws.loadDisplay();
+      }
       // Hydrate any unhydrated geo boundary layers in state.layers.
       if (store.state.layers.some((l) => l.geo && !l.collection?.features?.length)) {
         const nextLayers = [];
@@ -402,8 +424,10 @@ async function start() {
       if (missing.length) {
         let { stack, active } = store.state;
         for (const id of missing) stack = withoutLayer(stack, id);
-        if (missing.includes(active)) active = stack[0]?.id || ws.ref.id;
-        store.set({ stack: stack.length ? stack : [stackEntry(ws.ref.id)], active });
+        const fallbackId = stack[0]?.id || store.state.layers[0]?.id || ws.ref.id;
+        if (fallbackId === ws.ref.id && !ws.display) await ws.loadDisplay();
+        if (missing.includes(active)) active = fallbackId;
+        store.set({ stack: stack.length ? stack : [stackEntry(fallbackId)], active });
         app.notify("Some layers in this project are not available: " + missing.join(", ") + ".");
       }
     },
@@ -416,6 +440,8 @@ async function start() {
     async addGeoLayer({ level, vars = [], name = "" } = {}) {
       const taken = [
         ws.ref.id,
+        ...ws.inputs.keys(),
+        ...store.state.layers.flatMap((l) => l.editable ? [l.editable.table] : []),
         ...store.state.layers.map((l) => l.id),
         ...store.state.stack.map((e) => e.id),
       ];
@@ -543,7 +569,10 @@ async function start() {
       if (title != null) $("map-title").textContent = title;
       if (subtitle != null) $("map-subtitle").textContent = subtitle;
       if (credit != null) $("map-credit").textContent = credit;
-      if (context != null) $("foot-context").textContent = context;
+      if (context != null) {
+        $("foot-context").textContent = context;
+        $("foot-context").title = context;
+      }
     },
     renderAll,
     draw: () => app.style.draw(),
@@ -1284,9 +1313,41 @@ async function start() {
   };
   app.rasters = () => (app.rasterClient ??= import("./raster/client.js"));
   app.atlas.addProtocol("cog", (params, abort) => app.rasters().then((m) => m.tile(params, abort, app.rasterLookup)));
+  async function starterState() {
+    // A per-browser preference: "tracts" starts with the classic Census tract map instead of counties.
+    if (catalog.geoCatalog && loadPref("start", "counties") !== "tracts") {
+      const gc = await ws.geoCatalog().catch(() => null);
+      const spec = gc && defaultCountySpec(gc);
+      const county = spec && await ws.hydrateGeoLayer(spec).catch(() => null);
+      if (county) {
+        const measure = county.preferredMeasure || spec.measure || "";
+        const cols = [county.meta?.idField, county.meta?.labelField, measure].filter(Boolean).join(", ");
+        const sql = measure
+          ? `SELECT ${cols}\nFROM ${county.id}\nORDER BY ${measure} DESC NULLS LAST`
+          : `SELECT *\nFROM ${county.id}`;
+        return {
+          ...defaults(catalog),
+          active: county.id,
+          measure,
+          sql,
+          layers: [county],
+          stack: [stackEntry(county.id)],
+        };
+      }
+    }
+    await ws.loadDisplay();
+    return defaults(catalog);
+  }
+  app.starterState = starterState;
+
   await Promise.all([
     app.atlas.ready.then(() => bootLog("engine", "map engine ready")),
-    ws.loadDisplay().then((d) => bootLog("display", number(d.features.length, 0) + " " + ws.ref.name)),
+    starterState().then(async (initial) => {
+      store.replace(initial);
+      await ws.syncGeoViews(initial.layers);
+      const activeLayer = initial.layers.find((l) => l.id === initial.active) || ws.referenceView();
+      bootLog("display", number(activeLayer.collection.features.length, 0) + " " + activeLayer.name);
+    }),
   ]);
   app.style = createStyle(app);
   app.symbology = createSymbology(app);
@@ -1372,7 +1433,7 @@ async function start() {
   const shown = new Set(PANEL_IDS.filter(app.docks.isVisible));
   panelsShown(shown, [...shown]);
   app.atlas.map.once("idle", () => {
-    if (app.atlas.drawn(ws.ref.id)) {
+    if (store.state.stack.some((e) => isShown(e, store.state.groups) && app.atlas.drawn(e.id))) {
       performance.mark("rumb-first-map");
       timings.firstMap = Math.round(performance.now());
     }
@@ -1384,11 +1445,11 @@ async function start() {
     startAutosave();
     // Animated readouts (GSAP, a lazy chunk) load after the first map, if motion is allowed.
     startReadouts();
-    // The table index (field names and labels, not values) follows the first map.
-    if (ws.ref.tables)
+    // The reference table index follows the first map only when the reference layer is on the map.
+    if (ws.ref.tables && store.state.stack.some((e) => e.id === ws.ref.id))
       ws.tables().then((index) => {
         tableIndex = index;
-        if (store.state.view === "map" && app.layer().id === ws.ref.id) app.style.renderControls(app.fieldList(app.layer()));
+        if (store.state.view === "map" && app.layer()?.id === ws.ref.id) app.style.renderControls(app.fieldList(app.layer()));
       }, () => {});
   });
   wire(app);
@@ -1809,6 +1870,14 @@ function wire(app) {
       store.set({ roads: app.state.roads === "below" ? "above" : "below" });
       app.renderAll();
     },
+    "places-position": () => {
+      const order = ["above", "below", "none"];
+      const next = order[(order.indexOf(app.state.places || "above") + 1) % order.length];
+      store.set({ places: next });
+      app.renderAll();
+      const labels = { above: "City names: above areas.", below: "City names: below areas.", none: "City names hidden." };
+      app.notify(labels[next]);
+    },
     measure: () => {
       if (app.state.view !== "map" && app.state.view !== "compare") app.setView("map");
       app.tools.measure();
@@ -1879,7 +1948,7 @@ function wire(app) {
       keys: keysOf[c.id],
       run: () => runCommand(c.id),
     }));
-    for (const l of [...app.allLayers(), ...state.stack.map((e) => app.layerById(e.id)).filter((l) => l?.library)])
+    for (const l of app.allLayers())
       items.push({
         group: "Layer",
         label: l.name,
@@ -1980,6 +2049,10 @@ function wire(app) {
   });
   on("roads-above", "change", (ev) => {
     store.set({ roads: ev.target.checked ? "above" : "below" });
+    app.renderAll();
+  });
+  on("places-mode", "change", (ev) => {
+    store.set({ places: ev.target.value });
     app.renderAll();
   });
   on("find-feature", "click", () => openFind(app));

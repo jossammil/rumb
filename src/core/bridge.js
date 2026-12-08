@@ -312,7 +312,7 @@ export function createBridge(app) {
     },
     /** Loaded vector layers that can receive a joined table from R. */
     targets() {
-      const ids = new Set([app.ref.id, ...app.state.stack.map((e) => e.id)]);
+      const ids = new Set([app.state.active, ...app.state.stack.map((e) => e.id), ...(app.ws.display ? [app.ref.id] : [])].filter(Boolean));
       const list = [];
       for (const id of ids) {
         const layer = app.layerById(id);
@@ -331,7 +331,7 @@ export function createBridge(app) {
       return {
         list,
         region: app.catalog.region.id,
-        preferred: active?.denrBridge?.target || active?.id || app.ref.id,
+        preferred: active?.denrBridge?.target || active?.id || list[0]?.id || app.ref.id,
         capabilities: BRIDGE_CAPABILITIES,
       };
     },

@@ -10,10 +10,12 @@ import {
   frameScale,
   frameView,
   ITEM_TYPES,
+  MAX_MAPS,
   moveItem,
   niceLength,
   normalizeLayout,
   normalizeLayouts,
+  normalizeScene,
   northRotation,
   outsidePage,
   pageSize,
@@ -22,6 +24,7 @@ import {
   reorder,
   resizeRect,
   scaleBar,
+  sceneLayerIds,
   screenZoom,
   setPage,
   snapRect,
@@ -58,7 +61,7 @@ test("every template fits inside its margins on every paper", () => {
           assert.ok(i.x >= box.x - 0.1 && i.x + i.w <= box.x + box.w + 0.1, `${key} ${size} ${orientation} ${i.id} x`);
           assert.ok(i.y >= box.y - 0.1 && i.y + i.h <= box.y + box.h + 0.1, `${key} ${size} ${orientation} ${i.id} y`);
         }
-        assert.equal(l.items.filter((i) => i.type === "map").length, 1, key);
+        assert.equal(l.items.filter((i) => i.type === "map").length, key === "twoMaps" ? 2 : 1, key);
         assert.ok(t.label);
       }
 });
@@ -85,11 +88,19 @@ test("layouts are named, copied and changed without touching the original", () =
   const locked = updateItem(a, "title", { locked: true });
   assert.deepEqual(moveItem(locked, "title", 5, 5).items.find((i) => i.id === "title").x, t0.x);
 
-  // One map and one locator map at most; other items get their own ids.
-  assert.equal(addItem(a, "map"), null);
+  // Up to MAX_MAPS map frames, and one locator map at most; other items get their own ids.
+  let manyMaps = a;
+  for (let n = 1; n < MAX_MAPS; n++) {
+    manyMaps = addItem(manyMaps, "map");
+    assert.ok(manyMaps, "map " + (n + 1));
+  }
+  assert.equal(manyMaps.items.filter((i) => i.type === "map").length, MAX_MAPS);
+  assert.equal(addItem(manyMaps, "map"), null);
   const withText = addItem(addItem(a, "text"), "text");
   assert.deepEqual(withText.items.filter((i) => i.type === "text").map((i) => i.id), ["text-1", "text-2"]);
-  const inset = addItem(a, "inset").items.at(-1),
+  const withInset = addItem(a, "inset");
+  assert.equal(addItem(withInset, "inset"), null);
+  const inset = withInset.items.at(-1),
     frame = a.items.find((i) => i.type === "map");
   assert.equal(inset.id, "inset");
   // The locator map starts in the map frame's lower-right corner.
@@ -215,16 +226,16 @@ test("saved layouts are checked", () => {
   assert.deepEqual(bad.page, { size: "letter", orientation: "portrait", margin: 0 });
   assert.equal(bad.paper, "paper");
   assert.equal(bad.dpi, 300);
-  assert.deepEqual(bad.items.map((i) => i.id), ["map", "t", "img", "sb"]);
+  assert.deepEqual(bad.items.map((i) => i.id), ["map", "map2", "t", "img", "sb"]);
   assert.equal(bad.items[0].view, null);
   assert.equal(bad.items[0].scale, null);
-  assert.equal(bad.items[1].text, "Write about the map here.");
-  assert.equal(bad.items[1].size, 144);
-  assert.equal(bad.items[1].color, "#1d2125");
-  assert.equal(bad.items[1].align, "left");
-  assert.equal(bad.items[2].src, null);
-  assert.equal(bad.items[3].units, "mi");
-  assert.equal(bad.items[3].segments, 10);
+  assert.equal(bad.items[2].text, "Write about the map here.");
+  assert.equal(bad.items[2].size, 144);
+  assert.equal(bad.items[2].color, "#1d2125");
+  assert.equal(bad.items[2].align, "left");
+  assert.equal(bad.items[3].src, null);
+  assert.equal(bad.items[4].units, "mi");
+  assert.equal(bad.items[4].segments, 10);
   const list = normalizeLayouts([a, a, null, { items: "no" }]);
   assert.deepEqual(list.map((l) => l.id), ["layout-1", "layout-2"]);
   assert.deepEqual(normalizeLayouts("nope"), []);
@@ -361,4 +372,63 @@ test("a sized layer's legend prints nested circles at their map size", () => {
   near(circles[0].y + circles[0].r, circles[1].y + circles[1].r, 1e-9);
   const texts = ops.filter((o) => o.op === "text").map((o) => o.text);
   for (const t of ["Size: Population", "900", "450"]) assert.ok(texts.includes(t), t);
+});
+
+test("multi-map scenes resolve hidden layer groups and link legends and scale bars per map", () => {
+  assert.equal(normalizeScene(null), null);
+  assert.equal(normalizeScene({ kind: "group", group: "  " }), null);
+  assert.deepEqual(normalizeScene({ kind: "group", group: "g2" }), { kind: "group", group: "g2" });
+  assert.deepEqual(normalizeScene({ kind: "layers", layers: ["a", "b", "a", 42] }), { kind: "layers", layers: ["a", "b"] });
+
+  const state = {
+    groups: [
+      { id: "g1", name: "Baseline", visible: true },
+      { id: "g2", name: "Scenario B", visible: false }, // hidden on main map!
+    ],
+    stack: [
+      { id: "county", visible: true, group: "g1" },
+      { id: "roads", visible: false, group: "g2" },
+      { id: "hospitals", visible: true, group: "g2" },
+      { id: "schools", visible: true },
+    ],
+  };
+  assert.equal(sceneLayerIds(state, { scene: null }), null);
+  // Group scene includes visible layers inside g2 even though g2 itself is hidden on the main map.
+  assert.deepEqual(sceneLayerIds(state, { scene: { kind: "group", group: "g2" } }), ["hospitals"]);
+  assert.deepEqual(sceneLayerIds(state, { scene: { kind: "layers", layers: ["schools", "county"] } }), ["county", "schools"]);
+
+  let l = createLayout("twoMaps", []);
+  l = updateItem(l, "map", { scene: { kind: "group", group: "g1" } });
+  l = updateItem(l, "map-2", { scene: { kind: "group", group: "g2" } });
+  l = updateItem(l, "legend", { mapId: "map-2" });
+  l = updateItem(l, "scalebar", { mapId: "map-2" });
+  const saved = normalizeLayout(JSON.parse(JSON.stringify(l)));
+  assert.deepEqual(saved.items.find((i) => i.id === "map-2").scene, { kind: "group", group: "g2" });
+  assert.equal(saved.items.find((i) => i.id === "legend").mapId, "map-2");
+
+  const { ops, warnings } = compose(
+    saved,
+    env({
+      legends: [
+        { id: "county", name: "Counties", kind: "polygon", title: null, items: [{ color: "#fee", text: "Counties" }], ramp: null, more: 0 },
+        { id: "hospitals", name: "Hospitals", kind: "point", title: null, items: [{ color: "#08f", text: "Hospitals" }], ramp: null, more: 0 },
+      ],
+      mapLayers: { map: ["county"], "map-2": ["hospitals"] },
+      frames: {
+        map: { scale: 2500000, bearing: 0 },
+        maps: {
+          map: { scale: 2500000, bearing: 0 },
+          "map-2": { scale: 100000, bearing: 0 },
+        },
+      },
+    }),
+  );
+  assert.deepEqual(warnings, []);
+  const frameIds = ops.filter((o) => o.op === "frame").map((o) => o.id);
+  assert.deepEqual(frameIds, ["map", "map-2"]);
+  const texts = ops.filter((o) => o.op === "text").map((o) => o.text);
+  // Legend linked to map-2 shows Hospitals and omits Counties; scalebar linked to map-2 shows 1:100,000.
+  assert.ok(texts.includes("Hospitals"));
+  assert.ok(!texts.includes("Counties"));
+  assert.ok(texts.includes("1:100,000"));
 });

@@ -349,6 +349,7 @@ export function renderLayers(app) {
   ];
   $("layer-list").replaceChildren(...list.filter(Boolean));
   $("roads-above").checked = state.roads !== "below";
+  if ($("places-mode")) $("places-mode").value = state.places || "above";
   if (lastLegends) fillLegends(app, lastLegends);
 }
 

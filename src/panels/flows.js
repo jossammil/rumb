@@ -22,9 +22,9 @@ export async function openFlows(app) {
   const tables = [...app.ws.inputs.keys()];
   if (!tables.length) throw new Error("Import a table with origin and destination columns first (File, Import data files).");
   const engine = await app.ws.db();
-  // Areas the ids can name: polygon layers on the map (the focus first), then the reference layer.
-  const polygons = [app.state.active, ...app.state.stack.map((e) => e.id), app.ref.id]
-    .filter((id, i, all) => all.indexOf(id) === i)
+  // Areas the ids can name: polygon layers on the map (the focus first), plus other loaded polygon layers.
+  const polygons = [app.state.active, ...app.state.stack.map((e) => e.id), ...app.state.layers.map((l) => l.id)]
+    .filter((id, i, all) => id && all.indexOf(id) === i)
     .map((id) => app.layerById(id))
     .filter((l) => l?.collection?.features?.length && app.kindOf(l) === "polygon");
 

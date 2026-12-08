@@ -91,6 +91,7 @@ export function shareState(state, { camera, isShared, reference }) {
     f: state.filter && !(state.filter.kind === "buffer" && !isShared(state.filter.layer)) ? state.filter : undefined,
     fm: state.filterMode === "hide" ? "hide" : undefined,
     rd: state.roads === "below" ? "below" : undefined,
+    pl: state.places === "below" || state.places === "none" ? state.places : undefined,
     g: state.graticule ? 1 : undefined,
     vw: state.view === "compare" ? "compare" : undefined,
     c: state.comparisons?.[reference] ? pick(state.comparisons[reference], ["components", "color", "selected"]) : undefined,
@@ -311,6 +312,7 @@ export function readShare(data, { known, palettes, region }) {
     filter: filter?.kind === "buffer" && !known(filter.layer) ? null : filter,
     filterMode: data.fm === "hide" ? "hide" : "dim",
     roads: data.rd === "below" ? "below" : "above",
+    places: data.pl === "below" || data.pl === "none" ? data.pl : "above",
     graticule: data.g === 1,
     view: data.vw === "compare" ? "compare" : "map",
   };

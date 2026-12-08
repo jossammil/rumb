@@ -721,11 +721,11 @@ export function createStyle(app) {
    * ramp (colors with no classes: hexagons, heatmaps), more, credit }].
    * ids limits it to those layers.
    */
-  function legendSpecs(ids = null) {
+  function legendSpecs(ids = null, { includeHidden = false } = {}) {
     const { state } = app;
     return [...state.stack]
       .reverse()
-      .filter((e) => isShown(e, state.groups) && rowLegends.has(e.id) && (!ids || ids.includes(e.id)))
+      .filter((e) => (includeHidden || isShown(e, state.groups)) && rowLegends.has(e.id) && (!ids || ids.includes(e.id)))
       .map((e) => {
         const l = app.layerById(e.id),
           lg = rowLegends.get(e.id);

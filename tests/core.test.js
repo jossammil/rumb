@@ -7,7 +7,7 @@ import { defaults, normalizeState, LAYER_VIEW_KEYS } from "../src/core/state.js"
 import { featureId, groups, numericFields } from "../src/core/features.js";
 import { classify, classOf, ramp, palettes } from "../src/map/classify.js";
 import { csvCell, csvText } from "../src/data/csv.js";
-import { ident, sqlString } from "../src/data/sql.js";
+import { ident, queryTables, sqlString } from "../src/data/sql.js";
 import {
   fieldLabel,
   fieldInfo,
@@ -21,6 +21,21 @@ import { findFeatures } from "../src/panels/find.js";
 
 const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const catalog = read("../public/data/ms/catalog.json");
+
+test("query tables preserve the names in DuckDB CTE definitions and ignore CTE references", () => {
+  const table = (table_name, schema_name = "") => ({ type: "BASE_TABLE", table_name, schema_name });
+  const ast = {
+    statements: [{ node: {
+      cte_map: { map: [
+        { key: "tracts", value: { query: { node: { from_table: table("county") } } } },
+        { key: "sample", value: { query: { node: { from_table: table("TRACTS") } } } },
+      ] },
+      from_table: { type: "JOIN", left: table("sample"), right: table("TRACTS", "MAIN") },
+    } }],
+  };
+  assert.deepEqual(queryTables(ast), ["county", "tracts"]);
+  assert.deepEqual(queryTables({ ...ast.statements[0].node, from_table: table("Tracts") }), ["county"]);
+});
 
 test("the store merges patches and reports only keys that changed", () => {
   const store = createStore({ view: "map", count: 5 });

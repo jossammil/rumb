@@ -46,22 +46,23 @@ export function pageSize(page) {
 
 /** Each kind of item: its label, default size in mm, and its own settings. */
 export const ITEM_TYPES = {
-  map: { label: "Map", w: 150, h: 110, props: { follow: true, view: null, scale: null, frame: true } },
+  map: { label: "Map", w: 150, h: 110, props: { name: "", scene: null, follow: true, view: null, scale: null, frame: true } },
   inset: { label: "Locator map", w: 45, h: 35, props: { frame: true } },
   title: { label: "Title", w: 150, h: 12, props: { text: "Map title", size: 20, font: "sans", bold: true, align: "left", color: "#1d2125" } },
   subtitle: { label: "Subtitle", w: 150, h: 7, props: { text: "Subtitle", size: 11, font: "sans", bold: false, align: "left", color: "#3b4048" } },
   text: { label: "Text", w: 80, h: 30, props: { text: "Write about the map here.", size: 10, font: "serif", bold: false, align: "left", color: "#1d2125" } },
-  legend: { label: "Legend", w: 70, h: 50, props: { title: "Legend", layers: null, size: 8, columns: 1 } },
-  scalebar: { label: "Scale bar", w: 60, h: 10, props: { units: "mi", segments: 4, size: 7 } },
-  north: { label: "North arrow", w: 10, h: 14, props: {} },
+  legend: { label: "Legend", w: 70, h: 50, props: { title: "Legend", layers: null, mapId: null, size: 8, columns: 1 } },
+  scalebar: { label: "Scale bar", w: 60, h: 10, props: { units: "mi", segments: 4, size: 7, mapId: null } },
+  north: { label: "North arrow", w: 10, h: 14, props: { mapId: null } },
   image: { label: "Image", w: 30, h: 20, props: { src: null, name: "" } },
   credits: { label: "Credits", w: 100, h: 12, props: { text: null, size: 6.5, font: "sans", bold: false, align: "left", color: "#5b616a" } },
   date: { label: "Date", w: 40, h: 5, props: { text: null, size: 7, font: "sans", bold: false, align: "right", color: "#5b616a" } },
 };
 /** Items that hold text you type (credits and date write their own when empty). */
 export const TEXT_TYPES = ["title", "subtitle", "text", "credits", "date"];
-/** At most one main map and one locator map per layout (more frames come later). */
-export const SINGLE_TYPES = ["map", "inset"];
+/** At most one locator map per layout; multiple map frames (up to MAX_MAPS) are allowed. */
+export const SINGLE_TYPES = ["inset"];
+export const MAX_MAPS = 6;
 
 /** A new item of a type at a place in mm, with its defaults. */
 export function makeItem(type, rect = {}, props = {}) {
@@ -119,6 +120,30 @@ export const TEMPLATES = {
         makeItem("scalebar", { x: sx + 14, y: bottom - 48, w: side - 14, h: 10 }),
         makeItem("credits", { x: sx, y: bottom - 33, w: side, h: 26 }),
         makeItem("date", { x: sx, y: bottom - 5, w: side, h: 5 }),
+      ];
+    },
+  },
+  twoMaps: {
+    label: "Two maps side by side",
+    page: { size: "letter", orientation: "landscape", margin: 12.7 },
+    items({ x, y, w, h }) {
+      const gap = 6,
+        mapTop = y + 22,
+        mapH = h - 22 - 42,
+        mapW = Math.floor(((w - gap) / 2) * 10) / 10,
+        foot = mapTop + mapH + 4,
+        right = x + w * 0.6 + 4,
+        rw = w * 0.4 - 4;
+      return [
+        makeItem("title", { x, y, w, h: 12 }),
+        makeItem("subtitle", { x, y: y + 12, w, h: 7 }),
+        makeItem("map", { id: "map", x, y: mapTop, w: mapW, h: mapH }, { name: "Map 1" }),
+        makeItem("map", { id: "map-2", x: x + mapW + gap, y: mapTop, w: Math.floor((w - mapW - gap) * 10) / 10, h: mapH }, { name: "Map 2" }),
+        makeItem("north", { x: x + w - 14, y: mapTop + 4, w: 10, h: 14 }),
+        makeItem("legend", { x, y: foot, w: w * 0.6, h: 38 }, { columns: 2 }),
+        makeItem("scalebar", { x: right, y: foot, w: rw, h: 10 }),
+        makeItem("credits", { x: right, y: foot + 12, w: rw, h: 19 }),
+        makeItem("date", { x: right, y: y + h - 5, w: rw, h: 5 }),
       ];
     },
   },
@@ -227,14 +252,16 @@ function mergeRefit(items, placed) {
   return [...kept, ...items.filter((i) => !placed.some((p) => p.id === i.id))];
 }
 
-/** Adds an item of a type, centred on the page; null when the layout already has its one of that type. */
+/** Adds an item of a type, centred on the page; null when the layout already has its limit of that type. */
 export function addItem(layout, type, props = {}) {
   if (SINGLE_TYPES.includes(type) && layout.items.some((i) => i.type === type)) return null;
+  if (type === "map" && layout.items.filter((i) => i.type === "map").length >= MAX_MAPS) return null;
   const t = ITEM_TYPES[type];
   const { w, h } = pageSize(layout.page);
   const iw = Math.min(t.w, w - 20),
     ih = Math.min(t.h, h - 20);
-  const id = SINGLE_TYPES.includes(type) ? type : nextId(type + "-", layout.items.map((i) => i.id));
+  const ids = layout.items.map((i) => i.id);
+  const id = SINGLE_TYPES.includes(type) || (type === "map" && !ids.includes("map")) ? type : nextId(type + "-", ids);
   // A locator map goes in the map frame's lower-right corner; anything else in the page's middle.
   const map = layout.items.find((i) => i.type === "map");
   const at =
@@ -413,6 +440,37 @@ export function scaleBar(denominator, maxMm, units = "mi", segments = 4) {
 /** A north arrow's turn on the page, in degrees clockwise: against the map's bearing. */
 export const northRotation = (bearing) => -(bearing || 0);
 
+/** Checks a map frame's scene spec: null (follow main map), a layer group, or a list of layer ids. */
+export function normalizeScene(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.kind === "group" && typeof raw.group === "string" && raw.group.trim()) {
+    return { kind: "group", group: raw.group.trim().slice(0, 120) };
+  }
+  if (raw.kind === "layers" && Array.isArray(raw.layers)) {
+    return { kind: "layers", layers: [...new Set(raw.layers.filter((x) => typeof x === "string" && x).slice(0, 100))] };
+  }
+  return null;
+}
+
+/**
+ * Resolves which layer IDs a map frame draws (bottom → top stack order), or
+ * null when the frame mirrors whatever is shown on the main map. A group scene
+ * renders its enabled layers even when the group itself is hidden on the main map.
+ */
+export function sceneLayerIds(state, mapItem) {
+  const scene = mapItem?.scene;
+  if (!scene) return null;
+  const stack = state?.stack || [];
+  if (scene.kind === "group") {
+    return stack.filter((e) => e.group === scene.group && e.visible !== false).map((e) => e.id);
+  }
+  if (scene.kind === "layers") {
+    const pick = new Set(scene.layers || []);
+    return stack.filter((e) => pick.has(e.id)).map((e) => e.id);
+  }
+  return null;
+}
+
 const TYPE_KEYS = Object.keys(ITEM_TYPES);
 const color = (v, fallback) => (typeof v === "string" && /^#[0-9a-f]{3,8}$/i.test(v) ? v : fallback);
 
@@ -435,6 +493,8 @@ function normalizeItem(raw) {
   if ("align" in t.props) item.align = ["left", "center", "right"].includes(raw.align) ? raw.align : t.props.align;
   if ("color" in t.props) item.color = color(raw.color, t.props.color);
   if (raw.type === "map") {
+    item.name = typeof raw.name === "string" ? raw.name.slice(0, 120) : "";
+    item.scene = normalizeScene(raw.scene);
     item.follow = raw.follow !== false;
     const v = raw.view;
     item.view =
@@ -444,6 +504,7 @@ function normalizeItem(raw) {
     item.scale = raw.scale > 0 ? +raw.scale : null;
   }
   if ("frame" in t.props) item.frame = raw.frame !== false;
+  if ("mapId" in t.props) item.mapId = typeof raw.mapId === "string" && raw.mapId ? raw.mapId.slice(0, 120) : null;
   if (raw.type === "legend") {
     item.title = typeof raw.title === "string" ? raw.title.slice(0, 200) : t.props.title;
     item.layers = Array.isArray(raw.layers) ? raw.layers.filter((x) => typeof x === "string") : null;
@@ -472,6 +533,7 @@ export function normalizeLayout(raw) {
   };
   const seen = new Set(),
     single = new Set();
+  let mapCount = 0;
   const items = [];
   for (const r of raw.items) {
     const item = normalizeItem(r);
@@ -479,6 +541,10 @@ export function normalizeLayout(raw) {
     if (SINGLE_TYPES.includes(item.type)) {
       if (single.has(item.type)) continue;
       single.add(item.type);
+    }
+    if (item.type === "map") {
+      if (mapCount >= MAX_MAPS) continue;
+      mapCount++;
     }
     seen.add(item.id);
     items.push(item);

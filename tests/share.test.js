@@ -34,6 +34,7 @@ function sample() {
     filter: { kind: "radius", center: [-90.18, 32.3], miles: 25, orSelection: true },
     filterMode: "hide",
     roads: "below",
+    places: "none",
     land: true,
     sql: "SELECT secret",
   };
@@ -49,7 +50,7 @@ test("a share keeps catalog layers and settings, never imports, SQL or results",
   assert.equal(data.w.palette, "RdBu");
   assert.deepEqual(data.o.tracts, { measure: "child_poverty_pct", palette: "Ember" });
   const { text: encoded } = await encodeShare(data);
-  assert.ok(encoded.startsWith("1.") && encoded.length < 600, "compressed: " + encoded.length);
+  assert.ok(encoded.startsWith("1.") && encoded.length < 640, "compressed: " + encoded.length);
   assert.equal(shareFromHash("#state=" + encoded), encoded);
   assert.equal(shareUrl({ origin: "https://x.org", pathname: "/rumb/" }, encoded), "https://x.org/rumb/#state=" + encoded);
   assert.equal(shareUrl({ origin: "https://x.org", pathname: "/rumb/" }, encoded, "de"), "https://x.org/rumb/?r=de#state=" + encoded);
@@ -64,6 +65,7 @@ test("a share keeps catalog layers and settings, never imports, SQL or results",
   assert.deepEqual(state.filter, { kind: "radius", center: [-90.18, 32.3], miles: 25, orSelection: true });
   assert.equal(state.filterMode, "hide");
   assert.equal(state.roads, "below");
+  assert.equal(state.places, "none");
   assert.equal(state.classification, "jenks");
   assert.equal(state.land, true);
   assert.deepEqual(camera, { center: [-90.12346, 32.3], zoom: 7.12 });

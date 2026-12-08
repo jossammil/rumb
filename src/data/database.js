@@ -7,7 +7,7 @@ import {
   LogLevel,
 } from "@duckdb/duckdb-wasm";
 import { baseName, detectXY, layerTableName, MissingCRS, specOf, stemOf } from "./formats.js";
-import { ident, sqlString } from "./sql.js";
+import { ident, queryTables, sqlString } from "./sql.js";
 import { createTableSQL, invalidSQL, tableRows } from "../edit/model.js";
 
 const appURL = (path) => new URL(path, document.baseURI).href;
@@ -74,12 +74,11 @@ async function startRuntime() {
 }
 
 /**
- * Opens DuckDB with one reference layer registered as a view:
- * reference = { table, file (GeoParquet File), display (GeoJSON), idField, labelField, idText }
- * idText names its key for messages, such as "Mississippi tract GEOID".
+ * Opens DuckDB. The reference descriptor can supply a GeoParquet File and
+ * display collection directly, or load them only when a query needs them.
  */
-export async function openDatabase({ reference }) {
-  if (!reference?.file) throw new Error("The reference layer's GeoParquet file is missing.");
+export async function openDatabase({ reference, geoCatalog = false }) {
+  if (!reference?.file && !reference?.loadFile) throw new Error("The reference layer's GeoParquet file is missing.");
   const { table: refTable, idField, labelField, display, idText } = reference;
   const { engine, conn } = await startRuntime();
   const sources = new Map();
@@ -94,6 +93,21 @@ export async function openDatabase({ reference }) {
     if (!sources.has(name)) throw new Error("Unknown source " + name);
     return sources.get(name);
   };
+  const reservedPrefix = (name) =>
+    (reference.attributePrefix && name.startsWith(reference.attributePrefix)) ||
+    (geoCatalog && name.startsWith("geo_"));
+  const reservedName = (name) => name === refTable || (geoCatalog && name === "catalog") || reservedPrefix(name);
+
+  async function ensureSource(name) {
+    if (sources.has(name)) return;
+    if (name === refTable) {
+      const file = reference.file || await reference.loadFile();
+      await addSource({ files: [file], main: file.name, reader: "parquet" }, name, { materialize: true });
+    } else if (reference.attributePrefix && name.startsWith(reference.attributePrefix)) {
+      const data = await reference.loadAttribute(name);
+      if (data) await addTable(name, data, idField);
+    }
+  }
 
   // Parsing through DuckDB accepts its SQL dialect, including CTEs, while ensuring
   // that previews, exports and map layers all run one SELECT.
@@ -108,7 +122,13 @@ export async function openDatabase({ reference }) {
       throw new Error(ast.error_message || "Enter one SELECT query.");
     if (ast.statements?.length !== 1)
       throw new Error("Use one SELECT query at a time.");
-    return sql;
+    const tables = queryTables(ast);
+    for (const name of tables) await ensureSource(name);
+    return { sql, tables };
+  }
+  async function queryInfo(input) {
+    const { sql, tables } = await selectStatement(input);
+    return { tables, columns: await describe("SELECT * FROM (" + sql + ") AS described") };
   }
   async function inspect(name) {
     const info = checkSource(name);
@@ -376,7 +396,7 @@ export async function openDatabase({ reference }) {
     const columns = await describe("SELECT * FROM " + ident(viewName));
     const geometry = columns.find((c) => isGeo(c.type))?.name || null;
     const rows = await count(viewName);
-    sources.set(viewName, { paths: [], columns, geometry, rows });
+    sources.set(viewName, { paths: [], columns, geometry, rows, geoView: true });
     return inspect(viewName);
   }
   /** Registers the long-form `catalog` table from geo/catalog.json so SQL can browse available variables. */
@@ -408,18 +428,20 @@ export async function openDatabase({ reference }) {
   }
   /** Creates or replaces a joined boundary layer view in DuckDB from a SELECT query. */
   async function syncGeoView(viewName, selectSQL) {
+    if (sources.has(viewName) && !sources.get(viewName).geoView)
+      throw new Error("A table named " + viewName + " is already in use. Choose a different boundary layer.");
     await conn.query("CREATE OR REPLACE TEMP VIEW " + ident(viewName) + " AS " + selectSQL);
     const columns = await describe("SELECT * FROM " + ident(viewName));
     const geometry = columns.find((c) => isGeo(c.type))?.name || null;
     const rows = await count(viewName);
-    sources.set(viewName, { paths: [], columns, geometry, rows });
+    sources.set(viewName, { paths: [], columns, geometry, rows, geoView: true });
     return inspect(viewName);
   }
   /** A free table name: the preferred one, or base, base_2, base_3… */
   function freeName(base) {
-    let name = base,
-      n = 2;
-    while (sources.has(name)) name = base + "_" + n++;
+    if (reservedPrefix(base)) base = "import_" + base;
+    let name = base, n = 2;
+    while (sources.has(name) || reservedName(name)) name = base + "_" + n++;
     return name;
   }
   /**
@@ -429,6 +451,7 @@ export async function openDatabase({ reference }) {
    */
   async function importSource(input, preferredName, choices = {}) {
     if (preferredName && !/^[a-z_][a-z0-9_]*$/.test(preferredName)) throw new Error("Invalid saved SQL table name.");
+    if (preferredName === refTable) throw new Error("That name is used by the reference table.");
     const spec = specOf(input);
     const name = preferredName || freeName(layerTableName(spec.main, choices.layer, choices.many));
     return addSource(spec, name, { ...spec.choices, ...choices });
@@ -466,6 +489,7 @@ export async function openDatabase({ reference }) {
   }
   /** A table's geometry extent in longitude and latitude: { minX, minY, maxX, maxY }, or null. */
   async function extentOf(name) {
+    await ensureSource(name);
     const info = checkSource(name);
     if (!info.geometry) return null;
     const g = ident(info.geometry);
@@ -476,7 +500,7 @@ export async function openDatabase({ reference }) {
   }
   async function query(input, { limit = 100 } = {}) {
     safeLimit(limit, 10000);
-    const sql = await selectStatement(input);
+    const { sql } = await selectStatement(input);
     const columns = await describe("SELECT * FROM (" + sql + ") AS described");
     const projection = columns
       .map((c) =>
@@ -504,23 +528,27 @@ export async function openDatabase({ reference }) {
    * geometry budget (`maxBytes`). `simplify` (degrees) simplifies geometry
    * for display. `truncated` is false, "rows" or "bytes".
    */
-  async function mapQuery(input, { idColumn = idField, limit = 50000, simplify = 0, maxBytes = geometryLimit } = {}) {
+  async function mapQuery(input, { idColumn = idField, lookup = null, idLabel = idText, limit = 50000, simplify = 0, maxBytes = geometryLimit } = {}) {
     safeLimit(limit, 50000);
-    const sql = await selectStatement(input);
+    const { sql } = await selectStatement(input);
     const columns = await describe("SELECT * FROM (" + sql + ") AS described");
     const id = columns.find(
       (c) => c.name.toLowerCase() === idColumn.toLowerCase(),
     )?.name;
     let geom = columns.find((c) => isGeo(c.type))?.name;
     const from = "(" + sql + ") AS q";
+    let geomLookup = lookup;
     if (!geom) {
       if (!id)
         throw new Error(
-          "Include a geometry column or a " + idText + " to map this query.",
+          "Include a geometry column or a " + idLabel + " to map this query.",
         );
-      displayIndex ??= new Map(
-        display.features.map((f) => [String(f.properties[idField]), f.geometry]),
-      );
+      if (!geomLookup && !displayIndex) {
+        const referenceDisplay = display || await reference.loadDisplay?.();
+        if (!referenceDisplay) throw new Error("Reference geography is unavailable.");
+        displayIndex = new Map(referenceDisplay.features.map((f) => [String(f.properties[idField]).trim(), f.geometry]));
+      }
+      geomLookup ||= displayIndex;
     }
     const attrs = columns
       .filter((c) => !isGeo(c.type))
@@ -569,7 +597,7 @@ export async function openDatabase({ reference }) {
         }
         const geometry = geom
           ? JSON.parse(raw)
-          : displayIndex.get(String(row[id]).trim());
+          : geomLookup.get(String(row[id]).trim());
         if (!geometry) continue;
         features.push({
           type: "Feature",
@@ -596,12 +624,14 @@ export async function openDatabase({ reference }) {
     }
     return { collection: { type: "FeatureCollection", features }, truncated, seen };
   }
-  function joinSQL(name, key) {
+  function joinSQL(name, key, target = null) {
+    const tTable = target?.table || refTable;
+    const tId = target?.idField || idField;
     const source = checkSource(name);
     if (!source.columns.some((c) => c.name === key))
       throw new Error("Choose a join column.");
     const taken = new Set(
-      checkSource(refTable).columns.map((c) => c.name.toLowerCase()),
+      checkSource(tTable).columns.map((c) => c.name.toLowerCase()),
     );
     const attrs = source.columns
       .filter((c) => c.name !== key && !isGeo(c.type))
@@ -617,20 +647,23 @@ export async function openDatabase({ reference }) {
       "SELECT t.* EXCLUDE (geometry)" +
       (attrs.length ? ",\n       " + attrs.join(",\n       ") : "") +
       "\nFROM " +
-      ident(refTable) +
+      ident(tTable) +
       " AS t\nLEFT JOIN " +
       ident(name) +
-      " AS s\n  ON t." +
-      ident(idField) +
-      " = trim(CAST(s." +
+      " AS s\n  ON CAST(t." +
+      ident(tId) +
+      " AS VARCHAR) = trim(CAST(s." +
       ident(key) +
       " AS VARCHAR))"
     );
   }
-  async function joinReport(name, key) {
-    joinSQL(name, key);
+  async function joinReport(name, key, target = null) {
+    const tTable = target?.table || refTable;
+    const tId = target?.idField || idField;
+    await ensureSource(tTable);
+    joinSQL(name, key, target);
     const column = ident(key),
-      key2 = ident(idField);
+      key2 = ident(tId);
     const rows = await execute(
       "WITH groups AS (SELECT trim(CAST(" +
         column +
@@ -640,23 +673,26 @@ export async function openDatabase({ reference }) {
         "coalesce(sum(n) FILTER (WHERE t." + key2 + " IS NOT NULL), 0) AS matched, " +
         "coalesce(sum(n) FILTER (WHERE t." + key2 + " IS NULL), 0) AS unmatched, " +
         "count(*) FILTER (WHERE n > 1 AND id IS NOT NULL AND id <> '') AS \"duplicateKeys\", " +
-        "(SELECT count(*) FROM " + ident(refTable) + ") - count(t." + key2 + ') AS "missingReference" FROM groups LEFT JOIN ' +
-        ident(refTable) + " AS t ON id = t." + key2,
+        "(SELECT count(*) FROM " + ident(tTable) + ") - count(t." + key2 + ') AS "missingReference" FROM groups LEFT JOIN ' +
+        ident(tTable) + " AS t ON id = CAST(t." + key2 + " AS VARCHAR)",
     );
     return rows[0];
   }
-  function pointCountSQL(name) {
+  function pointCountSQL(name, target = null) {
+    const tTable = target?.table || refTable;
+    const tId = target?.idField || idField;
+    const tLabel = target ? target.labelField : labelField;
     const { geometry } = checkSource(name);
     if (!geometry) throw new Error("Choose an imported point layer.");
     // ST_Within excludes boundary points, avoiding double-counting shared edges.
-    const keys = [idField, labelField].filter(Boolean).map((c) => "t." + ident(c));
+    const keys = [tId, tLabel].filter(Boolean).map((c) => "t." + ident(c));
     return (
       "SELECT " +
       keys.join(", ") +
       ", count(p." +
       ident(geometry) +
       ") AS point_count\nFROM " +
-      ident(refTable) +
+      ident(tTable) +
       " AS t\nLEFT JOIN " +
       ident(name) +
       " AS p\n  ON ST_Within(p." +
@@ -666,7 +702,7 @@ export async function openDatabase({ reference }) {
     );
   }
   async function exportCSV(input) {
-    const sql = await selectStatement(input);
+    const { sql } = await selectStatement(input);
     const file = "rumb_export_" + crypto.randomUUID() + ".csv";
     // Prefer on-disk staging for large exports, including Safari's worker-accessible OPFS.
     let directory, handle;
@@ -790,8 +826,7 @@ export async function openDatabase({ reference }) {
    * own (not a view over a file), with each field's type, fid and geometry.
    */
   async function setEditable(name, features, fields) {
-    if (name === refTable) throw new Error("That name is taken.");
-    if (sources.has(name) && !sources.get(name).editable) await dropTable(name);
+    if (name === refTable || sources.has(name) && !sources.get(name).editable) throw new Error("That name is taken.");
     await withRows(features, fields, (path) => conn.query(createTableSQL(name, fields, path)));
     const columns = await describe("SELECT * FROM " + ident(name));
     sources.set(name, { paths: [], columns, geometry: "geometry", rows: features.length, editable: true });
@@ -821,7 +856,7 @@ export async function openDatabase({ reference }) {
    * simplified: tools then use the full shapes.
    */
   async function addQuery(input) {
-    const sql = await selectStatement(input);
+    const { sql } = await selectStatement(input);
     const columns = await describe("SELECT * FROM (" + sql + ") AS described");
     const geom = columns.find((c) => isGeo(c.type))?.name;
     if (!geom) throw new Error("This layer's query has no geometry column.");
@@ -863,7 +898,7 @@ export async function openDatabase({ reference }) {
     await engine.terminate();
   }
   try {
-    await addSource({ files: [reference.file], main: reference.file.name, reader: "parquet" }, refTable, { materialize: true });
+    if (reference.file) await ensureSource(refTable);
     // A streaming result owns the connection until its last batch. Queue concurrent
     // UI calls so a new preview cannot overwrite an in-flight export or map stream.
     let queue = Promise.resolve();
@@ -875,11 +910,15 @@ export async function openDatabase({ reference }) {
         return next;
       };
     return {
-      inspect: serial(inspect),
+      inspect: serial(async (name) => {
+        await ensureSource(name);
+        return inspect(name);
+      }),
       importFile: serial(importFile),
       importSource: serial(importSource),
       probe: serial(probe),
       dropTable: serial(dropTable),
+      tableNameTaken: (name) => sources.has(name) || reservedName(name),
       extentOf: serial(extentOf),
       reproject: serial(reproject),
       addTable: serial(addTable),
@@ -887,7 +926,8 @@ export async function openDatabase({ reference }) {
       registerGeoLevel: serial(registerGeoLevel),
       registerCatalog: serial(registerCatalog),
       syncGeoView: serial(syncGeoView),
-      describeQuery: serial(async (input) => describe("SELECT * FROM (" + (await selectStatement(input)) + ") AS described")),
+      describeQuery: serial(async (input) => (await queryInfo(input)).columns),
+      queryInfo: serial(queryInfo),
       query: serial(query),
       mapQuery: serial(mapQuery),
       joinSQL,

@@ -106,6 +106,8 @@ export function defaults(catalog) {
     groups: [],
     // Census roads draw above area fills, or below them.
     roads: "above",
+    // Basemap city names draw above area fills ("above"), below them ("below"), or not at all ("none").
+    places: "above",
     // The spatial filter (geo/filter.js) and whether features outside it are dimmed or hidden.
     filter: null,
     filterMode: "dim",
@@ -175,6 +177,8 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
     .slice(0, 30);
   state.layouts = normalizeLayouts(state.layouts);
   state.styles = normalizeStyles(state.styles);
+  state.roads = state.roads === "below" ? "below" : "above";
+  state.places = state.places === "below" || state.places === "none" ? state.places : "above";
   state.comparisons ||= {};
   // Projects saved before layers could stack drew only the active layer.
   const known = new Set([referenceLayer(catalog).id, ...state.layers.map((l) => l.id)]);

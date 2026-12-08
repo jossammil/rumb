@@ -57,6 +57,7 @@ export function compose(layout, env) {
 
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const label = (item) => {
+  if (item.type === "map" && item.name) return item.name;
   const names = { map: "the map", inset: "the locator map", title: "the title", subtitle: "the subtitle", text: "a text box", legend: "the legend", scalebar: "the scale bar", north: "the north arrow", image: "an image", credits: "the credits", date: "the date" };
   return names[item.type] || item.type;
 };
@@ -97,7 +98,8 @@ function swatch(ops, kind, color, x, y, w, h) {
 
 /** The legend: each shown layer's name and entries, in as many columns as the item has; true when cut off. */
 function legend(ops, env, item, warn) {
-  const specs = (env.legends || []).filter((s) => !item.layers || item.layers.includes(s.id));
+  const frameIds = item.mapId && env.mapLayers?.[item.mapId] ? env.mapLayers[item.mapId] : null;
+  const specs = (env.legends || []).filter((s) => (!frameIds || frameIds.includes(s.id)) && (!item.layers || item.layers.includes(s.id)));
   if (!specs.length) {
     warn(item, "The legend has no layers to show.");
     return;
@@ -174,7 +176,7 @@ function legend(ops, env, item, warn) {
 
 /** A scale bar for the main map frame: alternate segments, their lengths above, the scale below when there is room. */
 function bar(ops, env, item, warn) {
-  const f = env.frames?.map;
+  const f = (item.mapId && env.frames?.maps?.[item.mapId]) || env.frames?.map;
   if (!f) {
     warn(item, "The scale bar has no map frame to measure.");
     return;
@@ -218,7 +220,8 @@ function bar(ops, env, item, warn) {
 
 /** A north arrow turned against the map's bearing, with an upright N at its tip. */
 function north(ops, env, item) {
-  const bearing = env.frames?.map?.bearing || 0;
+  const f = (item.mapId && env.frames?.maps?.[item.mapId]) || env.frames?.map;
+  const bearing = f?.bearing || 0;
   const turn = (northRotation(bearing) * Math.PI) / 180;
   const letter = Math.min(item.w * 0.6, item.h * 0.28);
   const H = item.h - letter * 1.25,

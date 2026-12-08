@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   addVarsToGeoSpec,
+  defaultCountySpec,
   describeGeoLayer,
   geoLayerCredit,
   geoLayerId,
@@ -181,4 +182,17 @@ test("geo boundary layers round-trip cleanly in normalizeState and compact #stat
   });
   assert.equal(patch.active, "county");
   assert.equal(patch.measure, "v085_rawvalue");
+});
+
+test("defaultCountySpec picks a default county choropleth indicator and population for each region", () => {
+  const deGeo = readJSON("../public/data/de/geo/catalog.json");
+  for (const gc of [msGeo, deGeo]) {
+    const starter = defaultCountySpec(gc);
+    assert.ok(starter);
+    assert.equal(starter.id, "county");
+    assert.equal(starter.geo.level, "county");
+    assert.ok(starter.geo.vars.length >= 2);
+    assert.ok(starter.measure);
+    assert.ok(starter.geo.vars.some((v) => v.var === starter.measure));
+  }
 });

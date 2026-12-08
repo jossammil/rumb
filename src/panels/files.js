@@ -79,7 +79,11 @@ export function createFiles(app) {
           if (m?.file && next.base[m.file]) skipIds.add(id);
         }
       }
-      const res = migrateLegacyState(saved, gc, { skipIds });
+      const reservedIds = [
+        ...(next.inputs?.keys() || []),
+        ...saved.layers.flatMap((l) => l.editable ? [l.editable.table] : []),
+      ];
+      const res = migrateLegacyState(saved, gc, { skipIds, reservedIds });
       if (res.migrated.length) saved = res.state;
     }
     // A palette this version does not know falls back to the default.
@@ -87,9 +91,15 @@ export function createFiles(app) {
       app.notify("The project's color palette is not available here; using Lagoon.");
       saved.palette = "Lagoon";
     }
-    // The reference geography and weights; the app reads its other files when it needs them.
+    // The reference geography and weights are only fetched up front when bundled or referenced.
+    const usesRef =
+      !!next.base ||
+      saved.active === app.ref.id ||
+      (saved.stack || []).some((e) => (typeof e === "string" ? e : e?.id) === app.ref.id);
     const { display, neighbors } = app.ref.files;
-    const base = next.base || { [display]: await app.ws.asset(display), [neighbors]: await app.ws.asset(neighbors) };
+    const base =
+      next.base ||
+      (usesRef ? { [display]: await app.ws.asset(display), [neighbors]: await app.ws.asset(neighbors) } : null);
     // Imported tables open in a fresh database first, so a bad archive leaves
     // the open workspace untouched.
     const staged = await app.ws.stage({ ...next, base });
