@@ -2,7 +2,7 @@
 
 **rumb** is a desktop-style GIS that runs entirely in your browser: maps, spatial SQL, and spatial statistics, with no install, no backend, and nothing uploaded. It only talks to another server when you point it at a web map service, which is rather the point of a web map service.
 
-It opens on Mississippi census tracts with ACS and CDC PLACES estimates, with the other 49 states, D.C., and all 3,144 U.S. counties a click away. Boundaries and variables are stored separately so you can mix indicators across sources without hauling around duplicate geometry, drop in your own files, work offline, or pair directly with [denr](https://jossammil.github.io/denr/) for R workflows.
+It opens on Mississippi counties with County Health Rankings and 2020 Census indicators, with census tracts (ACS and CDC PLACES), districts, the other 49 states, D.C., and all 3,144 U.S. counties a click away. Boundaries and variables are stored separately so you can mix indicators across sources without hauling around duplicate geometry, drop in your own files, work offline, or pair directly with [denr](https://jossammil.github.io/denr/) for R workflows.
 
 Named for the rhumb line—a navigator's course of constant bearing. Formerly Field Atlas (`bgis`). *Vibed and Frankensteined by MillJS.*
 

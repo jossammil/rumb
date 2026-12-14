@@ -67,10 +67,13 @@ browser:
      GitHub Pages: index.html, app.js, chunks/, vendor/, data/<region>/ …
 ```
 
-The page reads the **catalog** for its region (`data/ms/catalog.json`) and
-shows the reference layer (Mississippi tracts) from a GeoJSON file. These load
-only when the reader first needs them:
+The page reads the **catalog** for its region (`data/ms/catalog.json`) and,
+in a fresh workspace, shows Mississippi's counties from the geo catalog
+(`data/ms/geo/county.geojson` with variables from `data/ms/data/`; section 6).
+These load only when the reader first needs them:
 
+- the **tract reference layer** (`data/ms/tracts.geojson` and its tables),
+  the region's analysis layer, when a project, link or command asks for it;
 - the **layer library** (`data/ms/layers/library.json`, 33 add-on layers) and
   each library layer's file;
 - the roads, which wait for the first map;
@@ -166,11 +169,13 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   └── data/
 │       ├── index.json       which regions exist
 │       └── ms/              Mississippi: catalog.json, tracts, backdrop and roads
+│           ├── geo/         boundaries by level (GeoJSON, GeoParquet, neighbors) and catalog.json
+│           ├── data/        variables: source=<src>/level=<level>/year=<yyyy>.parquet
 │           └── layers/      the library: library.json and one GeoJSON per add-on layer
 ├── src/
 │   ├── main.js              wiring: creates everything, binds commands and events
 │   ├── core/                state, commands, keys, settings, the workspace (pure, mostly)
-│   ├── catalog/             reading the catalog and library; formatting; popups
+│   ├── catalog/             reading the catalog, library and geo catalog; formatting; popups
 │   ├── geo/                 projection, measuring, plane geometry, filters, counts (pure)
 │   ├── map/                 MapLibre, the style and layer specs, classes, legend, shapes, sketching, PNG export
 │   ├── data/                DuckDB, project files, CSV and SQL quoting, offline
@@ -195,8 +200,9 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 **Generated files you never edit by hand:** everything in `dist/`;
 `.cache/vendor/` (DuckDB, from `scripts/vendor-db.mjs`); `public/icons/*.png`
 (from `scripts/make-icons.mjs`); `design/screens/` (from `scripts/screens.mjs`);
-the data in `public/data/ms/` except `catalog.json` (from the prepare scripts,
-see [REPRODUCIBILITY.md](REPRODUCIBILITY.md)).
+the data in `public/data/ms/` except `catalog.json`, including `geo/` and
+`data/` (from the prepare scripts, `geo/` and `data/` from
+`scripts/prepare-geo-catalog.R`; see [REPRODUCIBILITY.md](REPRODUCIBILITY.md)).
 
 ## 4. Follow an action through the code
 
@@ -366,6 +372,10 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `core/about.js` | yes | The about text | `ABOUT` |
 | `catalog/catalog.js` | yes | Loads and checks the catalog and the layer library; field labels; starter SQL | `loadCatalog`, `loadLibrary`, `layerMeta`, `fieldInfo`, `fieldLabel` |
 | `catalog/popup.js` | yes | Popup rows from a layer's popup fields, formatted | `popupRows`, `formatValue` |
+| `catalog/geo-catalog.js` | yes | The geo catalog (`geo/catalog.json`): loading and checking it; levels, sources, variables and their `(level, year)` availability; search; companion columns (MOE, CI, counts); DuckDB SQL for a boundary view and a layer's joined variables (`<var>_<year>` when two years are loaded); legacy layer ids to levels | `loadGeoCatalog`, `validateGeoCatalog`, `variablesForLevel`, `searchCatalogVariables`, `geoTableSQL`, `boundaryViewSQL`, `migrateLegacyLayer` |
+| `catalog/gaps.js` | yes | Notes for areas a source reports few measures for (`meta.gaps`, such as Connecticut's planning regions in County Health Rankings) | `gapNotes` |
+| `core/geo-layers.js` | yes | Boundary layers `{ kind: "geo", level, vars: [{ var, year }] }`: the starting county layer, ids, adding and removing variables (at most 80), subtitles and credits, migrating old projects and links | `defaultCountySpec`, `normalizeGeoSpec`, `geoLayerId`, `addVarsToGeoSpec`, `removeVarFromGeoSpec`, `migrateLegacyState` |
+| `core/bridge.js` | yes (BroadcastChannel) | The versioned `window.rumb.bridge` contract and its same-origin BroadcastChannel transport for pairing with DENR: capabilities, size limits, join keys, Parquet+WKB or GeoJSON payloads | `createBridge`, `openBridgeChannel`, `decodeBridgeParquet`, `joinBridgeTable`, `BRIDGE_VERSION` |
 | `core/stack.js` | yes | The layer stack and its groups: add, remove, move, drag drops, group visibility, the tree as rows, normalize | `withLayer`, `moveLayer`, `dropLayer`, `dropGroup`, `groupLayers`, `treeRows`, `isShown`, `normalizeStack` |
 | `core/fields.js` | yes | A layer's field settings: aliases, hidden fields, popup fields | `normalizeFieldConfig` |
 | `core/share.js` | yes (CompressionStream) | What a share link carries; encode, decode, check | `shareState`, `encodeShare`, `readShare` |
@@ -380,7 +390,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `map/look.js` | yes | A layer's look (`entry.style`): its keys and their checks, for links and saved styles | `LOOK_KEYS`, `normalizeLook` |
 | `map/proportional.js` | yes | Proportional symbols: sizes by area, Flannery or radius, legend steps, nested circles, where an area's circle goes | `sizer`, `sizeSettings`, `sizeLegend`, `nestedCircles`, `symbolPoint` |
 | `map/styles.js` | yes | Styles to copy, paste and save: capture, fit to another layer's fields, saved lists | `captureStyle`, `fitStyle`, `normalizeStyles`, `saveStyle` |
-| `map/labels.js` | yes | Label text from a field or `{field}` template; the label layer's layout and paint | `labelSpec`, `labelText`, `templateParts`, `normalizeLabelStyle` |
+| `map/labels.js` | yes | Label text from a field, a formatted field (`{rate:.1f}`) or an inline formula (`{round(rate, 1)}`, `{if(…)}`), rounding, "Only label where…" rules; the label layer's layout, filter and paint | `labelSpec`, `labelText`, `fillTemplate`, `parseFormula`, `normalizeLabelWhere`, `normalizeLabelStyle` |
 | `table/query.js` | yes | The attribute table's columns, filters, search, sort, statistics, counts and CSV | `columnsOf`, `filterRows`, `sortRows`, `fieldStats`, `valueCounts`, `toCSV` |
 | `map/deck.js` | no | deck.gl inside MapLibre (its own lazy bundle): hexagons, heatmap, arcs; picking | `createDeck` |
 | `map/hexbin.js` | yes | Points binned into pointy hexagons in Web Mercator metres, sized in miles | `hexbin`, `HEX_MILES`, `rgb` |
@@ -450,18 +460,23 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `core/derived.js` | yes | Derived-field and generated-layer specs: rates, models, access, density | `derivedSpec`, `modelSpec`, `accessSpec`, `densitySpec` |
 | `ui/chart.js` | partly | Moran scatterplot, point chart, line chart with a band, histogram; nice ticks (pure) | `scatter`, `pointChart`, `lineChart`, `histogram`, `niceTicks` |
 | `stats/weights.js` | yes | Queen/rook contiguity with jsts | `polygonNeighbors` |
+| `stats/grid.js` | yes | A uniform grid over projected points that narrows distance queries; results match a full scan exactly | `pointGrid`, `within`, `nearest` |
 | `stats/compare-score.js` | yes | Compare percentiles, scores, ranks, CSV | `compareAreas`, `comparisonCSV` |
 | `stats/pool.js` | yes | Pooled measures (Σ numerator / Σ denominator) with coverage | `aggregate`, `poolOf`, `neighborsOf` |
 | `stats/buffer.js` | worker | Buffer outlines with jsts | `bufferOutline` |
 | `stats/worker.js`, `stats/client.js` | worker | The worker and its persistent client | `callStats` |
 | `panels/*.js` | no | Layers, style, filter, tools, analysis, inspector, find, Compare, workbench, files, share, exports, smoothing | `create…`, `open…` |
+| `panels/add-data.js` | no | The Add data dialog (lazy): **By boundary** (a level, then variables by topic with source badges and year chips), **By variable** (search the catalog, pick a `level · year`), **Reference layers** (the library) and **Import** (files, web services, COG URLs) | `openAddData` |
+| `panels/bridge.js` | no | Analysis ▸ Connect to DENR…: opens or joins a bridge room (`?bridge=<uuid>`), answers DENR's requests, sends the current layer or selection as a data frame or sf object | `openBridge`, `connectBridge`, `denrBridgeUrl` |
+| `panels/compare.js` | no | Compare: rank areas on two or three weighted indicators with a linked map, scatterplot and table | `createCompare` |
+| `panels/find.js` | no | Find a feature by name, group or id; also feeds the palette | `findFeatures`, `openFind` |
 | `panels/layers.js` | no | The layer tree: rows, groups, drag and drop, the layer and group menus, rename in place, legends under rows | `renderLayers`, `fillLegends`, `openLibrary` |
 | `panels/properties.js` | no | Layer Properties tabs: the rules editor, Labels, Rendering's zoom range, Fields, Source | `createProperties` |
 | `panels/table.js` | no | The attribute table: tabs per layer, the windowed grid, column popovers, selection sync, stepping, CSV | `createTable` |
 | `panels/methods/*.js` | no | Controls a method adds under the Method menu (loaded when chosen) | `render` |
 | `panels/access.js`, `panels/density.js`, `panels/smooth.js`, `panels/flows.js` | no | The access, density surface, smoothing and flows dialogs (loaded when used) | `openAccess`, `openDensity`, `openSmooth`, `openFlows` |
 | `report/report.js` | no | The quick report (loaded when used) | `openReport`, `buildReport` |
-| `print/layout.js` | yes | Print layouts in mm, y down from the page's top-left: page sizes, item types, the four templates, add, move, resize and order items, snapping to margins, centres and other items, a frame's view and scale (and its zoom on screen), scale-bar lengths, the north arrow's turn, saved layouts checked | `createLayout`, `addItem`, `moveItem`, `snapRect`, `resizeRect`, `frameView`, `frameScale`, `screenZoom`, `scaleBar`, `normalizeLayouts`, `TEMPLATES` |
+| `print/layout.js` | yes | Print layouts in mm, y down from the page's top-left: page sizes, item types, the five templates (portrait, landscape, two maps side by side, poster, report), up to six map frames each with its own scene (follow the main map, one layer group, or chosen layers) and legends, scale bars and north arrows tied to a frame by `mapId`, add, move, resize and order items, snapping to margins, centres and other items, a frame's view and scale (and its zoom on screen), scale-bar lengths, the north arrow's turn, saved layouts checked | `createLayout`, `addItem`, `moveItem`, `snapRect`, `resizeRect`, `frameView`, `frameScale`, `screenZoom`, `scaleBar`, `normalizeLayouts`, `normalizeScene`, `sceneLayerIds`, `TEMPLATES`, `MAX_MAPS` |
 | `print/compose.js` | yes (given a text measure) | A layout as drawing operations (rectangles, lines, polygons, circles, text, frames, images) and warnings, which the PNG and PDF writers both draw: wrapped text, the legend in columns, the scale bar, the north arrow | `compose`, `fitText` |
 | `print/text.js` | yes | Text the PDF's standard fonts can encode (WinAnsi): ≥ as ">=", accents dropped where needed, else "?", and what was lost; word wrapping | `printable`, `wrapText`, `winAnsi` |
 | `print/paper.js` | yes | Paper colours for maps and the page's ink (Workstation light's map tokens; a test checks them against `tokens.css`) | `PAPER_COLORS`, `INK` |
@@ -471,10 +486,11 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `publish/package.js` | yes | A package's map.json and data files from the map's style (working marks, camera and terrain out; GeoJSON over 4 KB to files; tiles by address made absolute; rasters as image sources), the tiles for a raster's picture, the README, sizes | `packageMap`, `pictureGrid`, `packageReadme`, `packageBytes` |
 | `publish/build.js` | no | Gathers a package in the browser: the paper style, legends, popups, tiled layers' feature-state colours, raster pictures from their own tiles, the viewer's files; zips it with zip.js (lazy) | `makePackage`, `zipPackage` |
 | `viewer/viewer.js` | no | A package's viewer: reads map.json, draws it with MapLibre (PMTiles for linked tiles), title, legend, layer list, popups through `catalog/popup.js` | — |
-| `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), the locator map's bounds, the page's credits and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `drawOps`, `renderPNG`, `canvasLimit` |
+| `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), each frame's own layers, the locator map's bounds, the page's credits (from the layers drawn on the page) and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `creditsText`, `drawOps`, `renderPNG`, `canvasLimit` |
 | `print/pdf.js` | no | The PDF writer: pdf-lib, standard fonts, shapes as vectors, frames as PNG or JPEG pictures (lazy) | `renderPDF`, `savePDF` |
 | `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
+| `ui/icons.js` | yes | Stroke icons on a 24px grid, drawn with `currentColor` | `icons` |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
 | `ui/themes.js`, `ui/help.js`, `ui/statusbar.js`, `ui/drop.js`, `ui/fullscreen.js` | partly | Appearance, help sheet, status bar slots, drag-and-drop, browser Fullscreen API toggle with Apple touch detection | — |
 | `panels/reset.js` | partly | **Project ▸ Reset rumb…** confirmation dialog and origin-safe `clearBrowserData` (wipes `rumb-projects`, `rumb.*` preferences, `rumb-pending`, and optionally offline `rumb-*` caches) | `openReset`, `clearBrowserData` |
@@ -511,6 +527,59 @@ folder has a `catalog.json`:
   - `measures` (offered in the map style);
   - `fields`: label, unit, margin of error, count, universe, source, vintage;
   - `compare`: the reference file, lead fields, notes and links.
+
+**Boundaries and variables (the geo catalog).** A region whose `catalog.json`
+has `"geoCatalog": "geo/catalog.json"` keeps its boundaries apart from its
+indicators (written by `scripts/prepare-geo-catalog.R`; Mississippi and
+Delaware are committed):
+
+- `geo/<level>.geojson`, `.parquet` and `.neighbors.json` for each level
+  (`state`, `county`, `tract`, and districts), carrying only an id, a name and
+  a group field;
+- `data/source=<src>/level=<level>/year=<yyyy>.parquet`, one wide table per
+  source, level and year;
+- `geo/catalog.json`: `levels` (category `admin` or `district`, nouns,
+  count, id and label fields, vintage, files, `populationVar`), `sources`
+  (name, credit, vintage, confidence, URL), `variables` (label, topic,
+  format, unit, companion `moe`/`count`/`universe` columns, and
+  `availability`: `{ level, year, file, column, boundary }`), and
+  `legacyMap` (old polygon library ids to a level and its variables).
+  `validateGeoCatalog()` checks it, and `scripts/check-region.mjs` checks it
+  against the files.
+
+A boundary layer in the stack is `{ kind: "geo", level, vars: [{ var, year }] }`
+(`core/geo-layers.js`), with the level as its id (`county`,
+`school_district`, …), so a share link carries no geometry. The workspace
+reads `geo/catalog.json` on first use, caches each level's GeoJSON and
+neighbors, and reads only the asked-for columns (and their companions) from
+the Parquet tables with hyparquet. DuckDB gets a `catalog` table, a
+`geo_<level>` view for each boundary, and a view per layer that joins its
+variables (`SELECT * FROM county`). Older projects and links that name
+`chr_counties_2025`, `census_county_*_2020` or a district layer are moved to
+the matching level, with field names remapped, by `migrateLegacyState()`.
+Point, line and tile layers stay in the library.
+
+**What a new workspace opens on.** When the region has a geo catalog with a
+`county` level, a fresh workspace (no project, link or autosave) starts on
+Counties with one lead indicator (the first available of 2020 Census
+poverty, then County Health Rankings measures) and the level's population
+variable, so rates, access and Compare work at once (`starterState()` in
+`main.js`). The tract reference files then load only when something needs
+them. Setting the `rumb.start` preference to tracts in a browser
+(`localStorage.setItem("rumb.start", '"tracts"')`; preferences are stored
+as JSON) keeps the old tract start; a region without a geo catalog, or a county load that
+fails, also falls back to tracts. Offline, the county files and roads are
+precached by the service worker, so the county start works without a
+network.
+
+**Pairing with DENR.** **Analysis ▸ Connect to DENR…** (`panels/bridge.js`)
+opens a room shared with a DENR tab on the same origin
+(`../denr/?bridge=<uuid>`) over a BroadcastChannel; nothing goes through a
+server. `core/bridge.js` defines the versioned contract
+(`window.rumb.bridge`, `BRIDGE_VERSION`, capabilities and size limits) and
+moves layers either as Parquet with WKB geometry or, as a fallback, GeoJSON.
+DENR can ask for a layer or send back a table, which rumb joins on a guessed
+key.
 
 **The layer library** (`layers/library.json`) is written by
 `scripts/prepare-layers.R` from the manifest `scripts/layers.json`. Each layer
@@ -587,6 +656,8 @@ never changes type: a point layer switches between `-point` (circles) and
 | `classEdits`, `categoryStyle`, `legendFormat` | the reader's class colors, labels and hidden classes; category palette, count, colors, labels, hidden and merged values; legend numbers (`map/symbology.js`) |
 | `roads`, `graticule` | the backdrop options |
 | `styles` | saved styles, `[{ name, style }]` (`map/styles.js`), never in a share link |
+| `layers[].geo` | a boundary layer's level and variables, `{ kind: "geo", level, vars }` (`core/geo-layers.js`) |
+| `places` | basemap city names above areas, below them, or hidden (**Layer ▸ City names**) |
 
 `normalizeState()` brings older projects up to date. Their single active
 layer becomes the stack.
@@ -935,6 +1006,9 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
   actions (`click`, `fill`, `selectOption`…) and `waitText` to show the
   panel holding the target first (`rumb.reveal(selector)`), as a click on
   its tab would; `openPanel(p, id)` shows one by name.
+  - Most checks were written against the tract start, so the harness sets
+    the `rumb.start` preference to tracts in every new context unless a
+    check asks for `{ start: "counties" }`.
   - Switches: `BROWSER=webkit`, `SHOTS=dir` (screenshots; always on failure),
     `ONLY=clusters,keys`, `HEADED=1`, `RUMB_BASE=/other/` (another subpath),
     `STRICT=1` (a check that skips, or a name in `ONLY` that no check has,
@@ -986,6 +1060,21 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       column filter, search, selection both ways, CSV, zoom to, in view);
       stepping through the table from Identify and the arrow keys
       (`identify-step`);
+    - **boundaries and variables:** a boundary added from Add data and its
+      variables added and removed (`add-boundary-variables`); a variable
+      found by search and added at a `level · year` (`variable-first`); an
+      old project naming `census_county_poverty_2020` opening on the county
+      level (`old-project-migrates`); the `catalog` table, `geo_county` and
+      the joined `county` view in DuckDB (`geo-view-sql`); the dialog at
+      1440 and 390 px wide with no sideways scrolling (`add-data-width`);
+    - **county start:** a fresh workspace on Counties with its lead
+      indicator (`start-counties`); a CSV joined to the county layer and
+      points counted by county from Data (`county-data-targets`); the tract start when counties fail
+      (`county-start-fallback`); the county start offline
+      (`offline-county-start`);
+    - **DENR bridge:** `window.rumb.bridge`'s version and targets, a layer
+      exported, and a joined table and a Parquet+WKB layer received over the
+      BroadcastChannel (`bridge`);
     - **tools:** measuring, my location and go-to; the radius, buffer and
       area filters against GEOS; pooled selections and point counts;
     - **toolbox:** search, Enter and the menus opening forms
@@ -1037,7 +1126,11 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       one Letter landscape page, the title as text and the document's
       title, the standard fonts with nothing embedded, the map frame as a
       picture at 150 dpi); `layout-png` (Letter at 150 dpi: paper at the
-      corner, the map in the frame, ink in the title);
+      corner, the map in the frame, ink in the title); `layout-two-maps`
+      (two frames drawing different layer groups, the legend, scale bar and
+      north arrow tied to Map 2, credits from the drawn layers only, two map
+      pictures in the PDF); `layout-title-typing` (focus kept
+      while typing a title);
     - **publishing:** `viewer-link` (Publish's link with and without the
       legend; the viewer hides the workstation, lists the stack, opens a
       popup with no "Focus" button, hides a layer, ignores other keys,
@@ -1062,7 +1155,8 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       `web-wms-xyz-ogc`; `web-refused`: the CORS message; `web-link-png`:
       a PNG export with a raster and a share link that draws it in another
       browser. The fixture's origin is allowed only while these checks run;
-    - **privacy:** every other request stays on the site's own origin;
+    - **privacy:** every other request stays on the site's own origin
+      (`same-origin`);
     - **national:** Delaware's tile layer (`tiles`); and, only when the build
       merged `us` (`RUMB_REGIONS`), the counties (`us-counties`), the tract
       map and Open <state> (`us-tracts`), and its offline download

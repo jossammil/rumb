@@ -55,7 +55,7 @@ input_dir="$(mktemp -d)"
 Use Python 3 (standard library only) and R. To install the required R packages at their currently available versions, run the command below. For exact baseline reproduction, use the versions in the table.
 
 ```sh
-Rscript -e 'install.packages(c("sf", "spdep", "arrow", "rmapshaper", "jsonlite", "digest", "httr2", "classInt", "smerc"), repos="https://cloud.r-project.org")'
+Rscript -e 'install.packages(c("sf", "spdep", "arrow", "rmapshaper", "geojsonsf", "jsonlite", "digest", "httr2", "classInt", "smerc"), repos="https://cloud.r-project.org")'
 ```
 
 A source installation of `sf` needs GDAL, GEOS and PROJ. The repository locks JavaScript dependencies. R and native library versions are recorded here as a reference environment.
@@ -68,7 +68,7 @@ A source installation of `sf` needs GDAL, GEOS and PROJ. The repository locks Ja
 
 ### Options shared by the data scripts
 
-`prepare-data.R`, `prepare-tables.R`, `prepare-outline.R` and `prepare-basemap.R` build one state at a time and take the same options ([`scripts/lib/region.R`](scripts/lib/region.R)):
+`prepare-data.R`, `prepare-tables.R`, `prepare-outline.R`, `prepare-basemap.R` and `prepare-geo-catalog.R` build one state at a time and take the same options ([`scripts/lib/region.R`](scripts/lib/region.R)):
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -89,12 +89,23 @@ Rscript scripts/prepare-tables.R --out "$out"
 Rscript scripts/prepare-outline.R --out "$out"
 Rscript scripts/prepare-basemap.R --out "$out"
 python3 scripts/prepare-places.py .cache/sources/us/PLACES_tract_GIS_2025.csv --out "$out"
+Rscript scripts/prepare-geo-catalog.R --out "$out"
 Rscript scripts/compare-region.R public/data/ms "$out"
 ```
 
+### Boundaries and variables (the geo catalog)
+
+[`scripts/prepare-geo-catalog.R`](scripts/prepare-geo-catalog.R) runs last, after the data, layers and tables scripts, and splits a built region into boundaries and variables:
+
+- `geo/<level>.geojson` (display), `geo/<level>.parquet` (GeoParquet 1.1 for DuckDB) and `geo/<level>.neighbors.json` (queen and rook contiguity) for each boundary level: the state outline, counties, tracts and, where the library has them, districts (school, chancery court, PSC, community college, mental health, highway patrol, PSAP, tribal lands). Boundary files carry only an id, a name and a group field.
+- `data/source=<source>/level=<level>/year=<yyyy>.parquet`: one wide, Snappy-compressed table per source, level and year (ACS S1701 and DP profiles, CDC PLACES, County Health Rankings, 2020 Census), keyed by the level's id.
+- `geo/catalog.json`: the levels, the sources with their credits, and a long-form list of variables, each with its label, topic, format, companion columns (margin of error, count, universe) and every `(level, year, boundary vintage)` where it is available. `legacyMap` maps the old polygon library ids (`chr_counties_2025`, `census_county_*_2020`, district layers) to a level and its variables, so older projects and links still open.
+
+Mississippi had shipped county geometry five times, once per indicator layer; it now ships once in `geo/county.*`. The region's `catalog.json` points at the file with `"geoCatalog": "geo/catalog.json"`. `compare-region.R` compares `geo/` and `data/` like the other files.
+
 ### Building states
 
-[`scripts/build-regions.mjs`](scripts/build-regions.mjs) runs the scripts in order for each state (data, layers, tables, outline, backdrop, the PLACES comparison file), writes its `catalog.json` ([`scripts/region-catalog.mjs`](scripts/region-catalog.mjs)) and checks the folder ([`scripts/check-region.mjs`](scripts/check-region.mjs)). The check runs the app's own catalog, library and table validators, confirms that every named file exists and that ids agree across files, that neighbors are symmetric, and that no file exceeds 100 MB.
+[`scripts/build-regions.mjs`](scripts/build-regions.mjs) runs the scripts in order for each state (data, layers, tables, outline, backdrop, the geo catalog, the PLACES comparison file), writes its `catalog.json` ([`scripts/region-catalog.mjs`](scripts/region-catalog.mjs)) and checks the folder ([`scripts/check-region.mjs`](scripts/check-region.mjs)). The check runs the app's own catalog, library and table validators, confirms that every named file exists and that ids agree across files, that neighbors are symmetric, and that no file exceeds 100 MB. For the geo catalog it also checks that each boundary file has the catalog's feature count, unique ids and no attributes beyond its id, name and group fields, and that every variable's Parquet file exists.
 
 ```sh
 node scripts/build-regions.mjs de                # one state into .cache/data/de
