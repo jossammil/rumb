@@ -56,6 +56,8 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
     seq = 0,
     timer = 0,
     closed = false,
+    // What the player covers is inert while it shows, so Tab stays in the story.
+    covered = [],
     // Stage changes run one after another; a newer request skips the ones it overtook.
     queue = Promise.resolve();
 
@@ -208,6 +210,7 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
         await stage.unmount?.();
       } finally {
         root.remove();
+        for (const el of covered) el.inert = false;
         onExit?.(index);
       }
     };
@@ -218,6 +221,9 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
   return {
     root,
     open(parent = doc.body) {
+      // Live regions (messages) stay heard.
+      covered = [...parent.children].filter((el) => !el.inert && !el.matches('[role="status"], [role="alert"]'));
+      for (const el of covered) el.inert = true;
       parent.append(root);
       stage.mount?.(mapHost);
       win.addEventListener("keydown", onKey, true);

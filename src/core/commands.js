@@ -141,7 +141,7 @@ export const COMMANDS = [
   { id: "print-layout", label: "Print layout: templates you adjust, saved as PDF or PNG…", short: "Print layout…", group: "File" },
   { id: "story", label: "Story: scenes from the map, presented as a tour…", short: "Story…", group: "File" },
   { id: "story-add-scene", label: "Add the map as a story scene", short: "Add scene to story", group: "File" },
-  { id: "story-present", label: "Present the story as a tour, full screen", short: "Present story", group: "File" },
+  { id: "story-present", label: "Present the story as a tour of its scenes", short: "Present story", group: "File" },
   { id: "report", label: "Quick report: a printable page of the map and its analysis…", short: "Quick report…", group: "File" },
   { id: "offline", label: "Download for offline use", group: "File" },
   { id: "reset", label: "Reset rumb (clear saved browser data)…", short: "Reset rumb…", group: "File" },

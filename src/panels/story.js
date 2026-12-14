@@ -103,7 +103,9 @@ export function createStoryPanel(app) {
   }
 
   function move(scene, to) {
-    commit(moveScene(story(), scene.id, to), { rerender: false });
+    const st = story();
+    if (to < 0 || to >= st.scenes.length || st.scenes[to].id === scene.id) return;
+    commit(moveScene(st, scene.id, to), { rerender: false });
     sceneId = scene.id;
     render();
     mount.querySelector(`.story-scene[data-scene="${scene.id}"] .story-scene-pick`)?.focus();
@@ -180,7 +182,7 @@ export function createStoryPanel(app) {
       );
     const present = h(
       "button",
-      { class: "primary story-present", id: "story-present", type: "button", title: "Present the story from the start, full screen (Esc ends)", disabled: !st.scenes.length, onclick: () => app.story.present(st.id).catch(report) },
+      { class: "primary story-present", id: "story-present", type: "button", title: "Present the story from the start (F for full screen, Esc to end)", disabled: !st.scenes.length, onclick: () => app.story.present(st.id).catch(report) },
       icon("present", 16),
       "Present",
     );
@@ -217,20 +219,18 @@ export function createStoryPanel(app) {
           },
           ondblclick: () => goTo(scene).catch(report),
           onkeydown: (e) => {
-            if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-              e.preventDefault();
-              move(scene, i + (e.key === "ArrowUp" ? -1 : 1));
-            } else if (!e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-              e.preventDefault();
-              const next = st.scenes[i + (e.key === "ArrowUp" ? -1 : 1)];
-              if (next) {
-                sceneId = next.id;
-                render();
-                mount.querySelector(`.story-scene[data-scene="${next.id}"] .story-scene-pick`)?.focus();
-              }
-            } else if (e.key === "Delete") {
-              e.preventDefault();
-              remove(scene);
+            const arrow = e.key === "ArrowUp" || e.key === "ArrowDown";
+            if (!(arrow || e.key === "Delete") || e.ctrlKey || e.metaKey) return;
+            // The list's keys are its own: not the map's, nor an edit session's Delete.
+            e.preventDefault();
+            e.stopPropagation();
+            const to = i + (e.key === "ArrowUp" ? -1 : 1);
+            if (e.key === "Delete") remove(scene);
+            else if (e.altKey) move(scene, to);
+            else if (st.scenes[to]) {
+              sceneId = st.scenes[to].id;
+              render();
+              mount.querySelector(`.story-scene[data-scene="${sceneId}"] .story-scene-pick`)?.focus();
             }
           },
         },
