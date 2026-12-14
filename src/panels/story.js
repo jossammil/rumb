@@ -1,0 +1,426 @@
+// The Story panel: a story's scenes in order (each a view of the map with
+// its layers and looks, or a title card), with text for the audience and
+// notes for the presenter, how each is reached and when it moves on. Add
+// the map as it is now as a scene, update a scene from the map, go to a
+// scene to change it, drag scenes into order. Stories live in the project
+// (state.stories, story/core/model.js); a scene's map is kept by
+// story/capture.js. Loaded the first time the panel shows.
+import {
+  addScene,
+  ADVANCES,
+  createStory,
+  duplicateScene,
+  LIMITS,
+  makeScene,
+  moveScene,
+  removeScene,
+  sceneLabel,
+  TRANSITIONS,
+  updateScene,
+  updateStory,
+} from "../story/core/model.js";
+import { applyScene, captureScene, knownLayer, missingLayers } from "../story/capture.js";
+import { $, fill, h, icon, options, report, toast } from "../ui/dom.js";
+import { openMenu } from "../ui/menu.js";
+
+export function createStoryPanel(app) {
+  const mount = $("story-panel");
+  let storyId = null,
+    sceneId = null,
+    // Our own edits re-render on purpose (or not at all, while typing); undo and opening a project re-render here.
+    own = false;
+
+  const stories = () => app.state.stories || [];
+  const story = () => stories().find((s) => s.id === storyId) || stories()[0] || null;
+  const sceneOf = (st = story()) => st?.scenes.find((s) => s.id === sceneId) || st?.scenes[0] || null;
+
+  /** Puts a changed story in the project: one undo step, unless `typing`. */
+  function commit(next, { typing = false, rerender = !typing } = {}) {
+    if (!typing) app.autosave?.checkpoint();
+    storyId = next.id;
+    own = true;
+    try {
+      const list = stories();
+      app.store.set({ stories: list.some((s) => s.id === next.id) ? list.map((s) => (s.id === next.id ? next : s)) : [...list, next] });
+    } finally {
+      own = false;
+    }
+    if (rerender) render();
+  }
+  app.store.subscribe((state, changed) => {
+    if (changed.has("stories") && !own) render();
+  });
+
+  /** The map's title, for a new story's or scene's name. */
+  const mapTitle = () => $("map-title")?.textContent.trim() || app.layer()?.name || "";
+
+  /** A new story named after the map; it joins the project with its first change (commit). */
+  function freshStory() {
+    sceneId = null;
+    return createStory(stories(), { title: mapTitle(), subtitle: $("map-subtitle")?.textContent.trim() || "" }).story;
+  }
+
+  /** Adds the map as it is now as a scene after the selected one (a new story when there is none). */
+  function addFromMap() {
+    const st = story() || freshStory();
+    const scene = makeScene(st, { title: mapTitle(), ...captureScene(app) });
+    commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+    sceneId = scene.id;
+    render();
+    app.notify("Added scene " + (story().scenes.findIndex((s) => s.id === scene.id) + 1) + " to “" + story().title + "”.");
+    return scene;
+  }
+
+  function addTitle() {
+    const st = story() || freshStory();
+    const scene = makeScene(st, { title: st.title, narrative: st.subtitle, stage: { type: "title" }, transition: { kind: "fade" } });
+    commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+    sceneId = scene.id;
+    render();
+  }
+
+  async function goTo(scene) {
+    if (scene.stage.type !== "map") return;
+    app.autosave?.checkpoint();
+    const missing = await applyScene(app, scene, { kind: "ease", ms: 900 });
+    if (missing.length) app.notify("This scene's map had layers the project no longer has: " + missing.join(", ") + ".");
+  }
+
+  function updateFromMap(scene) {
+    const st = story();
+    commit(updateScene(st, scene.id, captureScene(app)));
+    app.notify("Updated “" + sceneLabel(scene, st.scenes.indexOf(scene)) + "” from the map.");
+  }
+
+  function remove(scene) {
+    const st = story(),
+      before = stories();
+    const i = st.scenes.indexOf(scene);
+    commit(removeScene(st, scene.id), { rerender: false });
+    sceneId = st.scenes[i + 1]?.id || st.scenes[i - 1]?.id || null;
+    render();
+    toast("Deleted " + sceneLabel(scene, i), { action: () => app.store.set({ stories: before }), label: "Undo" });
+  }
+
+  function move(scene, to) {
+    commit(moveScene(story(), scene.id, to), { rerender: false });
+    sceneId = scene.id;
+    render();
+    mount.querySelector(`.story-scene[data-scene="${scene.id}"] .story-scene-pick`)?.focus();
+  }
+
+  function removeStory(st) {
+    const before = stories();
+    app.autosave?.checkpoint();
+    own = true;
+    try {
+      app.store.set({ stories: stories().filter((s) => s.id !== st.id) });
+    } finally {
+      own = false;
+    }
+    storyId = null;
+    sceneId = null;
+    render();
+    toast("Deleted the story “" + st.title + "”", { action: () => app.store.set({ stories: before }), label: "Undo" });
+  }
+
+  // ---- Drawing ---------------------------------------------------------------------
+  function render() {
+    const st = story();
+    if (!st) return fill(mount, emptyState());
+    storyId = st.id;
+    const sc = sceneOf(st);
+    sceneId = sc?.id || null;
+    fill(mount, bar(st), sceneList(st, sc), addRow(st), sc ? inspector(st, sc) : h("p", { class: "subtle story-note", text: "Add the map as it is now as the first scene." }), storyDetails(st));
+  }
+
+  function emptyState() {
+    return h(
+      "div",
+      { class: "story-empty", id: "story-empty" },
+      h("h3", { text: "Tell a story with the map" }),
+      h("p", {
+        class: "subtle",
+        text: "A story is a sequence of scenes. Each scene keeps a view of the map with its layers and looks, and text to show beside it. Present it as a tour, scene by scene.",
+      }),
+      h("button", { class: "primary", id: "story-start", type: "button", text: "Start a story from this map", onclick: () => addFromMap() }),
+    );
+  }
+
+  function bar(st) {
+    const pick = h(
+      "select",
+      {
+        id: "story-pick",
+        "aria-label": "Story",
+        onchange: (e) => {
+          storyId = e.target.value;
+          sceneId = null;
+          render();
+        },
+      },
+      options(stories().map((s) => [s.id, s.title]), st.id),
+    );
+    const more = h("button", { class: "iconbtn", id: "story-more", type: "button", "aria-haspopup": "menu", title: "Stories", "aria-label": "Stories" }, icon("more", 16));
+    more.onclick = () =>
+      openMenu(
+        more,
+        [
+          {
+            label: "New story",
+            action: () => {
+              commit(freshStory());
+              $("story-details").open = true;
+              $("story-title")?.select();
+            },
+          },
+          { label: "Delete this story…", action: () => confirm("Delete the story “" + st.title + "” and its " + st.scenes.length + " scenes?") && removeStory(st) },
+        ],
+        { label: "Stories" },
+      );
+    return h("div", { class: "story-bar" }, pick, more);
+  }
+
+  function thumbOf(scene, missing) {
+    if (scene.stage.type === "title") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Title" }));
+    return h(
+      "span",
+      { class: "story-thumb", "aria-hidden": "true" },
+      scene.thumb ? h("img", { src: scene.thumb, alt: "", width: 96, height: 60, loading: "lazy" }) : icon("map", 22),
+      missing.length > 0 && h("span", { class: "story-missing", title: "Layers no longer in the project: " + missing.join(", ") }, icon("eye-off", 12)),
+    );
+  }
+
+  function sceneList(st, current) {
+    const isKnown = knownLayer(app);
+    const list = h("ol", { class: "story-scenes", id: "story-scenes", "aria-label": "Scenes" });
+    let dragged = null;
+    st.scenes.forEach((scene, i) => {
+      const missing = scene.stage.type === "map" ? missingLayers(scene.stage.snapshot, isKnown) : [];
+      const pickBtn = h(
+        "button",
+        {
+          class: "story-scene-pick",
+          type: "button",
+          "aria-current": scene.id === current.id ? "true" : null,
+          title: "Double-click to go to this scene on the map. Alt+↑ and Alt+↓ move it.",
+          onclick: () => {
+            sceneId = scene.id;
+            render();
+            mount.querySelector(`.story-scene[data-scene="${scene.id}"] .story-scene-pick`)?.focus();
+          },
+          ondblclick: () => goTo(scene).catch(report),
+          onkeydown: (e) => {
+            if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+              e.preventDefault();
+              move(scene, i + (e.key === "ArrowUp" ? -1 : 1));
+            } else if (!e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+              e.preventDefault();
+              const next = st.scenes[i + (e.key === "ArrowUp" ? -1 : 1)];
+              if (next) {
+                sceneId = next.id;
+                render();
+                mount.querySelector(`.story-scene[data-scene="${next.id}"] .story-scene-pick`)?.focus();
+              }
+            } else if (e.key === "Delete") {
+              e.preventDefault();
+              remove(scene);
+            }
+          },
+        },
+        thumbOf(scene, missing),
+        h("span", { class: "story-scene-name" }, h("span", { class: "story-scene-n", text: i + 1 + "" }), h("span", { class: "story-scene-label", text: sceneLabel(scene, i) })),
+      );
+      const menuBtn = h("button", { class: "iconbtn story-scene-more", type: "button", "aria-haspopup": "menu", "aria-label": "Scene " + (i + 1) + " actions", title: "Scene actions" }, icon("more", 16));
+      menuBtn.onclick = () =>
+        openMenu(
+          menuBtn,
+          [
+            { label: "Go to this scene on the map", disabled: scene.stage.type !== "map", action: () => goTo(scene).catch(report) },
+            { label: "Update from the map", disabled: scene.stage.type !== "map", action: () => updateFromMap(scene) },
+            { label: "Present from here", disabled: !app.story.present, action: () => app.story.present?.(st.id, scene.id) },
+            { label: "Duplicate", action: () => commit(duplicateScene(story(), scene.id)) },
+            { label: "Move up", disabled: i === 0, action: () => move(scene, i - 1) },
+            { label: "Move down", disabled: i === st.scenes.length - 1, action: () => move(scene, i + 1) },
+            { label: "Delete", action: () => remove(scene) },
+          ],
+          { label: "Scene actions" },
+        );
+      const li = h("li", { class: "story-scene" + (scene.id === current.id ? " current" : ""), dataset: { scene: scene.id }, draggable: "true" }, pickBtn, menuBtn);
+      li.addEventListener("dragstart", (e) => {
+        dragged = scene;
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", scene.id);
+        li.classList.add("dragging");
+      });
+      li.addEventListener("dragend", () => li.classList.remove("dragging"));
+      li.addEventListener("dragover", (e) => {
+        if (!dragged) return;
+        e.preventDefault();
+        const r = li.getBoundingClientRect();
+        li.classList.toggle("drop-before", e.clientY < r.top + r.height / 2);
+        li.classList.toggle("drop-after", e.clientY >= r.top + r.height / 2);
+      });
+      li.addEventListener("dragleave", () => li.classList.remove("drop-before", "drop-after"));
+      li.addEventListener("drop", (e) => {
+        e.preventDefault();
+        if (!dragged || dragged.id === scene.id) return;
+        const after = li.classList.contains("drop-after");
+        const from = st.scenes.findIndex((s) => s.id === dragged.id);
+        let to = i + (after ? 1 : 0);
+        if (from < to) to--;
+        const d = dragged;
+        dragged = null;
+        move(d, to);
+      });
+      list.append(li);
+    });
+    return list;
+  }
+
+  function addRow(st) {
+    return h(
+      "div",
+      { class: "story-add" },
+      h(
+        "button",
+        { class: "small-btn", id: "story-add-scene", type: "button", title: "Add the map as it is now as a scene after the selected one", onclick: () => addFromMap() },
+        icon("plus", 14),
+        "Scene from map",
+      ),
+      h("button", { class: "small-btn", id: "story-add-title", type: "button", title: "Add a title card", onclick: () => addTitle() }, icon("plus", 14), "Title card"),
+      h("span", { class: "subtle story-count", text: st.scenes.length === 1 ? "1 scene" : st.scenes.length + " scenes" }),
+    );
+  }
+
+  /** A text box whose typing changes the scene without drawing the panel again. */
+  function field(id, label, value, onValue, { rows = 0, max, hint } = {}) {
+    const input = rows
+      ? h("textarea", { id, rows, maxlength: max, value, spellcheck: "true" })
+      : h("input", { id, type: "text", maxlength: max, value, spellcheck: "true" });
+    input.addEventListener("input", () => onValue(input.value));
+    // A finished edit is an undo step of its own.
+    input.addEventListener("change", () => app.autosave?.checkpoint());
+    return h("label", { class: "story-field", for: id }, h("span", { text: label }), input, hint && h("span", { class: "subtle story-hint", text: hint }));
+  }
+
+  function inspector(st, sc) {
+    const i = st.scenes.indexOf(sc);
+    const set = (patch, opts) => commit(updateScene(story(), sc.id, patch), opts);
+    const typed = (key) => (value) => {
+      set({ [key]: value }, { typing: true });
+      if (key === "title") {
+        const row = mount.querySelector(`.story-scene[data-scene="${sc.id}"]`);
+        const label = row?.querySelector(".story-scene-label"),
+          card = row?.querySelector(".story-thumb.title span");
+        if (label) label.textContent = sceneLabel({ ...sc, title: value.trim() }, i);
+        if (card) card.textContent = value.trim() || "Title";
+      }
+    };
+    const ms = h("input", {
+      id: "story-ms",
+      type: "number",
+      min: 0,
+      max: LIMITS.ms,
+      step: 100,
+      value: sc.transition.ms,
+      "aria-label": "Transition time in milliseconds",
+      disabled: sc.transition.kind === "jump",
+      onchange: (e) => set({ transition: { ...sc.transition, ms: Number(e.target.value) } }),
+    });
+    const secs = h("input", {
+      id: "story-seconds",
+      type: "number",
+      min: 1,
+      max: LIMITS.seconds,
+      value: sc.advance.seconds,
+      "aria-label": "Seconds before moving on",
+      hidden: sc.advance.kind !== "timer",
+      onchange: (e) => set({ advance: { ...sc.advance, seconds: Number(e.target.value) } }),
+    });
+    return h(
+      "section",
+      { class: "story-inspector", id: "story-inspector", "aria-label": "Scene " + (i + 1) },
+      h("h3", { class: "story-inspector-head", text: "Scene " + (i + 1) + (sc.stage.type === "title" ? " · title card" : "") }),
+      field("story-scene-title", "Title", sc.title, typed("title"), { max: LIMITS.title }),
+      field("story-scene-text", sc.stage.type === "title" ? "Subtitle and text" : "Text beside the map", sc.narrative, typed("narrative"), {
+        rows: 6,
+        max: LIMITS.text,
+        hint: "Markdown: **bold**, *italic*, - lists, [links](https://…), # headings.",
+      }),
+      field("story-scene-notes", "Presenter notes", sc.notes, typed("notes"), { rows: 3, max: LIMITS.notes, hint: "Only you see these while presenting." }),
+      h(
+        "div",
+        { class: "story-row" },
+        h(
+          "label",
+          { for: "story-transition" },
+          "Arrive by ",
+          h(
+            "select",
+            {
+              id: "story-transition",
+              onchange: (e) => set({ transition: { kind: e.target.value, ms: TRANSITIONS[e.target.value].ms } }),
+            },
+            options(Object.entries(TRANSITIONS).map(([k, t]) => [k, t.label]), sc.transition.kind),
+          ),
+        ),
+        ms,
+        h("span", { class: "subtle", text: "ms" }),
+      ),
+      h(
+        "div",
+        { class: "story-row" },
+        h(
+          "label",
+          { for: "story-advance" },
+          "Move on ",
+          h(
+            "select",
+            { id: "story-advance", onchange: (e) => set({ advance: { ...sc.advance, kind: e.target.value } }) },
+            options(Object.entries(ADVANCES), sc.advance.kind),
+          ),
+        ),
+        secs,
+        !secs.hidden && h("span", { class: "subtle", text: "s" }),
+      ),
+      sc.stage.type === "map" &&
+        h(
+          "div",
+          { class: "story-row story-actions" },
+          h("button", { class: "small-btn", id: "story-go", type: "button", title: "Show this scene's map in the workstation, to change it", onclick: () => goTo(sc).catch(report) }, "Go to scene"),
+          h("button", { class: "small-btn", id: "story-update", type: "button", title: "Keep the map as it is now for this scene", onclick: () => updateFromMap(sc) }, "Update from map"),
+        ),
+    );
+  }
+
+  function storyDetails(st) {
+    const set = (key) => (value) => {
+      own = true;
+      try {
+        app.store.set({ stories: updateStory(stories(), st.id, { [key]: value }) });
+      } finally {
+        own = false;
+      }
+      if (key === "title") {
+        const opt = mount.querySelector(`#story-pick option[value="${st.id}"]`);
+        if (opt) opt.textContent = value.trim() || "Untitled story";
+      }
+    };
+    return h(
+      "details",
+      { class: "story-details", id: "story-details" },
+      h("summary", { text: "Story title and byline" }),
+      field("story-title", "Title", st.title, set("title"), { max: LIMITS.title }),
+      field("story-subtitle", "Subtitle", st.subtitle, set("subtitle"), { max: LIMITS.title }),
+      field("story-author", "By", st.author, set("author"), { max: LIMITS.title }),
+    );
+  }
+
+  return {
+    render,
+    addFromMap,
+    /** The story the panel shows, and its selected scene. */
+    current: () => ({ story: story(), scene: sceneOf() }),
+  };
+}

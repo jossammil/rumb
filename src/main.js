@@ -11,6 +11,7 @@ import "./styles/themes.css";
 import "./styles/print.css";
 import "./styles/layout-editor.css";
 import "./styles/viewer.css";
+import "./styles/story.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
@@ -99,6 +100,7 @@ const PANEL_BODIES = {
   sql: "sql-content",
   log: "log-panel",
   print: "print-panel",
+  story: "story-panel",
 };
 const STATE_LABEL = { ready: "READY", loading: "LOAD", running: "RUN", error: "ERR" };
 const timings = {};
@@ -862,6 +864,7 @@ async function start() {
     if (added.includes("browser")) loadBrowser().catch(report);
     if (added.includes("toolbox")) app.toolbox.load().catch(report);
     if (added.includes("print")) app.loadPrint().then((p) => p.render(), report);
+    if (added.includes("story")) app.story.load().then((p) => p.render(), report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -1366,6 +1369,9 @@ async function start() {
   // The print layout editor loads the first time its panel shows.
   let printPanel = null;
   app.loadPrint = () => (printPanel ||= import("./panels/print.js").then((m) => m.createPrint(app)));
+  // The Story panel (stories of scenes from the map) loads the first time it shows.
+  let storyPanel = null;
+  app.story = { load: () => (storyPanel ||= import("./panels/story.js").then((m) => m.createStoryPanel(app))) };
   app.toolbox = {
     load: () => (toolbox ||= import("./panels/toolbox.js").then((m) => m.createToolbox(app))),
     /** Shows the Toolbox on a tool's form (`values` fills it, as History does). */
@@ -1727,6 +1733,11 @@ function wire(app) {
     "prev-tab": () => app.docks.cycleTab(-1),
     inspector: () => focusSection(app, "inspector"),
     "print-layout": () => app.docks.show("print"),
+    story: () => app.docks.show("story"),
+    "story-add-scene": () => {
+      app.docks.show("story");
+      app.story.load().then((p) => p.addFromMap(), report);
+    },
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
     "tool-select": () => setMode("select"),

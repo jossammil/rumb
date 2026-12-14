@@ -26,6 +26,7 @@ export const PANELS = {
   log: { label: "Log", icon: "list", home: "bottom" },
   // Optional panels show only when asked for, never in a saved layout on their own.
   print: { label: "Print layout", icon: "page", home: "center", optional: true },
+  story: { label: "Story", icon: "story", home: "left", optional: true },
 };
 export const PANEL_IDS = Object.keys(PANELS);
 /** The map is always in the layout. */

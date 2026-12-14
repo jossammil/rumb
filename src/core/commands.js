@@ -139,6 +139,8 @@ export const COMMANDS = [
   { id: "publish", label: "Publish: a viewer link and code to embed the map…", short: "Publish…", group: "File" },
   { id: "export-data", label: "Export layer data (CSV, GeoJSON, GeoParquet)…", group: "File" },
   { id: "print-layout", label: "Print layout: templates you adjust, saved as PDF or PNG…", short: "Print layout…", group: "File" },
+  { id: "story", label: "Story: scenes from the map, presented as a tour…", short: "Story…", group: "File" },
+  { id: "story-add-scene", label: "Add the map as a story scene", short: "Add scene to story", group: "File" },
   { id: "report", label: "Quick report: a printable page of the map and its analysis…", short: "Quick report…", group: "File" },
   { id: "offline", label: "Download for offline use", group: "File" },
   { id: "reset", label: "Reset rumb (clear saved browser data)…", short: "Reset rumb…", group: "File" },
@@ -158,7 +160,7 @@ export const MENUS = [
   {
     id: "project",
     label: "Project",
-    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "report", "share", "publish", "-", "regions", "offline", "-", "reset"],
+    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "story", "story-add-scene", "report", "share", "publish", "-", "regions", "offline", "-", "reset"],
   },
   {
     id: "edit",

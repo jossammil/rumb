@@ -65,4 +65,7 @@ export const icons = {
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/>',
   copy: '<rect x="8" y="8" width="13" height="13" rx="1"/><path d="M16 8V3H3v13h5"/>',
   paste: '<path d="M9 4H5v17h14V4h-4M9 2h6v4H9z"/>',
+  // Stories: an open book, and a screen on a stand for presenting.
+  story: '<path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zm0 0v14"/>',
+  present: '<path d="M3 4h18v12H3zM12 16v4m-4 0h8M10 8l4 2-4 2z"/>',
 };
