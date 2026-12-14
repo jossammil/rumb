@@ -5336,6 +5336,77 @@ await check("geo-view-sql", async () => {
   await p.context().close();
 });
 
+await check("story-scenes", async () => {
+  const p = await openPage();
+  const sceneCount = () => p.locator(".sp-count").textContent();
+  const measure = () => p.evaluate(() => window.rumb.state.measure);
+  // Scene 1, the region as it opens; scene 2, Jackson with another variable; then a title card.
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.fill("#story-scene-title", "The state");
+  await p.fill("#story-scene-text", "Read **darker** as higher.");
+  await p.fill("#story-scene-notes", "Start wide.");
+  const wide = await measure();
+  const other = await p.evaluate(() => [...document.querySelectorAll("#measure option")].map((o) => o.value).find((v) => v && v !== window.rumb.state.measure));
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.18, 32.3], zoom: 10 }));
+  await revealFor(p, "#measure");
+  await p.selectOption("#measure", other);
+  await p.waitForFunction((m) => window.rumb.state.measure === m, other);
+  await p.click("#story-add-scene");
+  await p.fill("#story-scene-title", "Jackson");
+  await p.click("#story-add-title");
+  await p.fill("#story-scene-title", "Questions?");
+  // The title card moves to the front from the keyboard.
+  await p.locator('.story-scene[data-scene="scene3"] .story-scene-pick').press("Alt+ArrowUp");
+  await p.keyboard.press("Alt+ArrowUp");
+  const order = () => p.evaluate(() => window.rumb.state.stories[0].scenes.map((s) => s.title).join());
+  expect((await order()) === "Questions?,The state,Jackson", "scene order " + (await order()));
+  // Somewhere else on the map before presenting: presenting must come back here.
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-89.7, 32.7], zoom: 7 }));
+  const before = await p.evaluate(() => {
+    window.rumb.app.autosave.checkpoint();
+    return { undo: window.rumb.app.autosave.undoLabel, zoom: window.rumb.map.getZoom() };
+  });
+  await p.click("#story-present");
+  await p.locator(".story-player .sp-title h1", { hasText: "Questions?" }).waitFor();
+  expect((await sceneCount()) === "1 / 3", "starts at the first scene");
+  expect(await p.evaluate(() => !!document.querySelector(".sp-map #canvas-area")), "map not on the stage");
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-card h2", { hasText: "The state" }).waitFor();
+  await p.waitForFunction((m) => window.rumb.state.measure === m, wide);
+  await p.keyboard.press("Space");
+  await p.locator(".sp-card h2", { hasText: "Jackson" }).waitFor();
+  await p.waitForFunction((m) => window.rumb.state.measure === m && Math.abs(window.rumb.map.getZoom() - 10) < 0.01, other);
+  expect((await p.locator(".sp-live").textContent()) === "Scene 3 of 3: Jackson", "announced scene");
+  // Notes show for scenes that have them; rumb's own shortcuts wait.
+  await p.keyboard.press("s");
+  expect(await p.locator(".sp-notes").isHidden(), "notes shown for a scene without notes");
+  await p.keyboard.press("ArrowLeft");
+  await p.locator(".sp-notes", { hasText: "Start wide." }).waitFor();
+  await p.keyboard.press("Control+k");
+  expect(!(await p.evaluate(() => document.querySelector("dialog[open]"))), "a rumb shortcut opened a dialog while presenting");
+  await p.keyboard.press("End");
+  await p.waitForFunction(() => document.querySelector(".sp-count").textContent === "3 / 3");
+  await p.keyboard.press("Home");
+  await p.waitForFunction(() => document.querySelector(".sp-count").textContent === "1 / 3");
+  await shot("story-present", p);
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player") && !window.rumb.app.story.player);
+  const after = await p.evaluate(() => ({ undo: window.rumb.app.autosave.undoLabel, zoom: window.rumb.map.getZoom(), inPane: !!document.querySelector(".pane-body > #canvas-area") }));
+  expect((await measure()) === other && Math.abs(after.zoom - before.zoom) < 0.01, "the map is not as it was before presenting");
+  expect(after.inPane, "map not back in its pane");
+  expect(after.undo === before.undo, `presenting left an undo step: ${after.undo}`);
+  // The story is part of the project: it comes back after a reload.
+  await autosaved(p);
+  await p.reload();
+  await ready(p);
+  await waitText("#toast", "Reopened Untitled", p);
+  expect((await order()) === "Questions?,The state,Jackson", "story not kept: " + (await order()));
+  await p.evaluate(() => window.rumb.runCommand("story"));
+  await p.locator(".story-scene").nth(2).waitFor();
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });

@@ -77,6 +77,9 @@ export function presentStory(app, story, sceneId = null) {
       }
     },
   });
+  // A message from before (a scene added, say) does not cover the story.
+  const toast = $("toast");
+  if (toast) toast.hidden = true;
   player.open();
   app.story.player = player;
   return presenting;
