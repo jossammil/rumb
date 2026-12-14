@@ -19,6 +19,7 @@ import {
   updateStory,
 } from "../src/story/core/model.js";
 import { parseInline, parseMarkdown, plainText, safeHref, toNodes } from "../src/story/core/markdown.js";
+import { announcement, keyAction, stepIndex } from "../src/story/core/player.js";
 import { defaults, normalizeState } from "../src/core/state.js";
 import { shareState } from "../src/core/share.js";
 
@@ -129,6 +130,27 @@ test("Markdown never lets script or unsafe links through", () => {
   assert.deepEqual(made.sort(), ["a", "p"]);
   assert.equal(nodes[0].children[0], '<img src=x onerror="alert(1)"> <script>alert(1)</script> ');
   assert.equal(nodes[0].children[1].props.rel, "noopener noreferrer");
+});
+
+test("the player's keys step through a story and stay in range", () => {
+  for (const key of ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"]) assert.equal(keyAction(key), "next", key);
+  for (const key of ["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p"]) assert.equal(keyAction(key), "prev", key);
+  assert.equal(keyAction("Home"), "first");
+  assert.equal(keyAction("End"), "last");
+  assert.equal(keyAction("Escape"), "exit");
+  assert.equal(keyAction("s"), "notes");
+  assert.equal(keyAction("F"), "fullscreen");
+  assert.equal(keyAction("x"), null);
+  assert.equal(keyAction("Tab"), null);
+  assert.equal(stepIndex("next", 0, 3), 1);
+  assert.equal(stepIndex("next", 2, 3), 2);
+  assert.equal(stepIndex("prev", 0, 3), 0);
+  assert.equal(stepIndex("first", 2, 3), 0);
+  assert.equal(stepIndex("last", 0, 3), 2);
+  assert.equal(stepIndex("next", 0, 0), -1);
+  const scene = normalizeScene({ id: "scene2", title: "", stage: mapStage });
+  assert.equal(announcement(scene, 1, 5), "Scene 2 of 5: Scene 2");
+  assert.equal(announcement({ ...scene, title: "The coast" }, 1, 5), "Scene 2 of 5: The coast");
 });
 
 test("src/story/core imports nothing outside it but ui/dom.js", () => {

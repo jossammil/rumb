@@ -12,6 +12,7 @@ import "./styles/print.css";
 import "./styles/layout-editor.css";
 import "./styles/viewer.css";
 import "./styles/story.css";
+import "./story/core/player.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
 import { featureTitle, popupRows } from "./catalog/popup.js";
@@ -1371,7 +1372,19 @@ async function start() {
   app.loadPrint = () => (printPanel ||= import("./panels/print.js").then((m) => m.createPrint(app)));
   // The Story panel (stories of scenes from the map) loads the first time it shows.
   let storyPanel = null;
-  app.story = { load: () => (storyPanel ||= import("./panels/story.js").then((m) => m.createStoryPanel(app))) };
+  app.story = {
+    load: () => (storyPanel ||= import("./panels/story.js").then((m) => m.createStoryPanel(app))),
+    /** The player while a story is presented. */
+    player: null,
+    /** Presents a story (the panel's, by default, from its start) as a tour on the live map. */
+    async present(storyId, sceneId) {
+      const { stories } = app.state;
+      const story = stories.find((s) => s.id === storyId) || (storyPanel && (await storyPanel).current().story) || stories[0];
+      if (!story?.scenes.length) return app.notify("A story needs a scene first: Project ▸ Add scene to story.");
+      const { presentStory } = await import("./story/rumb-stage.js");
+      return presentStory(app, story, sceneId);
+    },
+  };
   app.toolbox = {
     load: () => (toolbox ||= import("./panels/toolbox.js").then((m) => m.createToolbox(app))),
     /** Shows the Toolbox on a tool's form (`values` fills it, as History does). */
@@ -1738,6 +1751,7 @@ function wire(app) {
       app.docks.show("story");
       app.story.load().then((p) => p.addFromMap(), report);
     },
+    "story-present": () => app.story.present().catch(report),
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
     "tool-select": () => setMode("select"),

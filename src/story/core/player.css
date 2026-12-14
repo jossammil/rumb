@@ -1,0 +1,316 @@
+/* The story player (story/core/player.js), as a tour: the stage fills the
+   window, the scene's text sits in a card at the right, and a bar at the
+   bottom moves through the scenes. Colours are its own (with rumb's accent
+   and font when it runs in rumb), so an exported story looks the same. */
+.story-player {
+  --sp-bg: #0e1013;
+  --sp-fg: #f3f2ee;
+  --sp-muted: #c3c5c9;
+  --sp-card: rgb(255 255 255 / 0.97);
+  --sp-card-fg: #1d1f23;
+  --sp-card-muted: #5b5f66;
+  --sp-accent: #2f6fde;
+  --sp-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  overflow: hidden;
+  background: var(--sp-bg);
+  color: var(--sp-fg);
+  font-family: var(--sp-font);
+  font-size: 16px;
+  text-transform: none;
+  letter-spacing: normal;
+  outline: none;
+}
+/* Messages stay readable over a story shown in the window. */
+:root:has(.story-player) #toast {
+  z-index: 950;
+  bottom: 76px;
+}
+.sp-stage,
+.sp-map {
+  position: absolute;
+  inset: 0;
+}
+/* The stage's map fills it (rumb's #canvas-area is a flex child), below a title card. */
+.sp-map {
+  z-index: 0;
+  display: flex;
+}
+.sp-map > * {
+  flex: 1;
+  min-width: 0;
+}
+/* rumb's map furniture that a story does not use. */
+.story-player .map-title,
+.story-player .map-controls,
+.story-player #tool-card {
+  display: none !important;
+}
+.sp-title {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 8vh 8vw;
+  background: radial-gradient(ellipse at 50% 40%, #1c2129, var(--sp-bg) 70%);
+  text-align: center;
+  cursor: pointer;
+}
+.sp-title[hidden] {
+  display: none;
+}
+.sp-title-inner {
+  max-width: 48rem;
+}
+.story-player h1,
+.story-player h2,
+.story-player h3,
+.story-player h4,
+.story-player h5 {
+  color: inherit;
+  font-family: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.sp-title h1 {
+  margin: 0 0 0.45em;
+  font-size: clamp(2rem, 5vw, 3.7rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+.sp-title p,
+.sp-title li {
+  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  line-height: 1.5;
+  color: var(--sp-muted);
+}
+.sp-title ul,
+.sp-title ol {
+  display: inline-block;
+  text-align: left;
+}
+.sp-byline {
+  margin-top: 1.6em;
+}
+.sp-fade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition-property: opacity;
+  transition-timing-function: ease;
+}
+.sp-top {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sp-story {
+  max-width: 40vw;
+  padding: 5px 12px;
+  overflow: hidden;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgb(0 0 0 / 0.5);
+  border-radius: 999px;
+}
+.sp-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: #fff;
+  background: rgb(0 0 0 / 0.55);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.sp-btn:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.78);
+  border-color: rgb(255 255 255 / 0.55);
+}
+.sp-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sp-btn[aria-pressed="true"] {
+  background: var(--sp-accent);
+}
+.sp-btn:focus-visible,
+.sp-dots button:focus-visible {
+  outline: 2px solid var(--sp-accent);
+  outline-offset: 2px;
+}
+.sp-card {
+  position: absolute;
+  z-index: 2;
+  top: 16px;
+  right: 16px;
+  width: min(26rem, calc(100% - 32px));
+  max-height: calc(100% - 100px);
+  overflow: auto;
+  padding: 18px 22px 8px;
+  color: var(--sp-card-fg);
+  font-size: 1.02rem;
+  line-height: 1.55;
+  background: var(--sp-card);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.35);
+}
+.sp-card[hidden],
+.sp-notes[hidden] {
+  display: none;
+}
+.sp-card h2 {
+  margin: 0 0 0.5em;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+.sp-card h3,
+.sp-card h4,
+.sp-card h5 {
+  margin: 1em 0 0.4em;
+  font-size: 1.08rem;
+}
+.sp-card p,
+.sp-card ul,
+.sp-card ol,
+.sp-card blockquote {
+  margin: 0 0 0.8em;
+}
+.sp-card ul,
+.sp-card ol {
+  padding-left: 1.3em;
+}
+.sp-card blockquote {
+  padding-left: 0.9em;
+  color: var(--sp-card-muted);
+  border-left: 3px solid currentColor;
+}
+.sp-card a {
+  color: var(--sp-accent);
+}
+.sp-card code {
+  padding: 0 0.25em;
+  font-size: 0.9em;
+  background: rgb(0 0 0 / 0.06);
+  border-radius: 3px;
+}
+.sp-card hr {
+  border: 0;
+  border-top: 1px solid rgb(0 0 0 / 0.15);
+}
+.sp-notes {
+  position: absolute;
+  z-index: 3;
+  top: 60px;
+  left: 16px;
+  width: min(30rem, calc(100% - 32px));
+  max-height: 38%;
+  overflow: auto;
+  padding: 12px 16px;
+  color: #f4f4f0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  background: rgb(10 10 12 / 0.9);
+  border-radius: 8px;
+}
+.story-player .sp-notes h2 {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #b8b8b0;
+}
+.sp-notes p {
+  margin: 0 0 0.6em;
+}
+.sp-bar {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 5px 8px;
+  background: rgb(0 0 0 / 0.72);
+  border-radius: 999px;
+  transform: translateX(-50%);
+  backdrop-filter: blur(6px);
+}
+.sp-bar .sp-btn {
+  background: transparent;
+  border-color: transparent;
+}
+.sp-dots {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 40vw;
+  margin: 0;
+  padding: 3px 4px;
+  overflow: hidden;
+  list-style: none;
+}
+.sp-dots button {
+  display: block;
+  width: 9px;
+  height: 9px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: rgb(255 255 255 / 0.35);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.sp-dots button.seen {
+  background: rgb(255 255 255 / 0.65);
+}
+.sp-dots button.on {
+  width: 12px;
+  height: 12px;
+  background: #fff;
+}
+.sp-count {
+  min-width: 3.6em;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: #fff;
+}
+.sp-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+@media (max-width: 700px) {
+  .sp-card {
+    top: auto;
+    right: 8px;
+    bottom: 68px;
+    left: 8px;
+    width: auto;
+    max-height: 42%;
+  }
+  .sp-story,
+  .sp-dots {
+    display: none;
+  }
+}

@@ -41,6 +41,7 @@ export const icons = {
   "split-down": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 13h18"/>',
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
   "chevron-right": '<path d="m9 5 7 7-7 7"/>',
+  "chevron-left": '<path d="m15 5-7 7 7 7"/>',
   expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/>',
   collapse: '<path d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5"/>',
   fold: '<path d="M4 20h16M7 9l5 5 5-5"/>',

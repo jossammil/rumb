@@ -178,7 +178,13 @@ export function createStoryPanel(app) {
         ],
         { label: "Stories" },
       );
-    return h("div", { class: "story-bar" }, pick, more);
+    const present = h(
+      "button",
+      { class: "primary story-present", id: "story-present", type: "button", title: "Present the story from the start, full screen (Esc ends)", disabled: !st.scenes.length, onclick: () => app.story.present(st.id).catch(report) },
+      icon("present", 16),
+      "Present",
+    );
+    return h("div", { class: "story-bar" }, pick, present, more);
   }
 
   function thumbOf(scene, missing) {
@@ -238,7 +244,7 @@ export function createStoryPanel(app) {
           [
             { label: "Go to this scene on the map", disabled: scene.stage.type !== "map", action: () => goTo(scene).catch(report) },
             { label: "Update from the map", disabled: scene.stage.type !== "map", action: () => updateFromMap(scene) },
-            { label: "Present from here", disabled: !app.story.present, action: () => app.story.present?.(st.id, scene.id) },
+            { label: "Present from here", action: () => app.story.present(st.id, scene.id).catch(report) },
             { label: "Duplicate", action: () => commit(duplicateScene(story(), scene.id)) },
             { label: "Move up", disabled: i === 0, action: () => move(scene, i - 1) },
             { label: "Move down", disabled: i === st.scenes.length - 1, action: () => move(scene, i + 1) },
