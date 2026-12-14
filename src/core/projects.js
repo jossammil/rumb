@@ -161,6 +161,7 @@ export function describeChange(before, after, nameOf = (id) => id) {
   if (keys.includes("bookmarks")) return "change bookmarks";
   if (keys.includes("layouts")) return "change print layouts";
   if (keys.includes("styles")) return "change saved styles";
+  if (keys.includes("stories")) return "change the story";
   if (keys.some((k) => SYMBOLOGY.has(k))) return "change symbology";
   if (keys.some((k) => LAYER_VIEW_KEYS.includes(k))) return "change analysis settings";
   if (keys.includes("comparisons") || keys.includes("compareLayer")) return "change Compare";
