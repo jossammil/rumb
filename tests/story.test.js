@@ -153,3 +153,63 @@ test("src/story/core imports nothing outside it but ui/dom.js", () => {
     }
   }
 });
+
+test("a map scene keeps the stack, looks and views, and goes back as a store patch", async () => {
+  const { snapshotScene, scenePatch, missingLayers, SCENE_VIEW_KEYS } = await import("../src/story/capture.js");
+  const base = defaults(catalog);
+  const state = {
+    ...base,
+    active: "lyrA",
+    measure: "uninsured",
+    palette: "Viridis",
+    mode: "cluster",
+    result: { kind: "lisa", values: [1, 2] },
+    selected: "28049",
+    picks: ["1"],
+    stack: [
+      { id: "lyrB", visible: false, style: { opacity: 0.5 } },
+      { id: "lyrA", visible: true, label: "name", group: "g1" },
+    ],
+    groups: [{ id: "g1", name: "Health", open: true, visible: true }],
+    layerViews: { lyrB: { measure: "poverty", mode: "value", result: { big: true }, selected: "x" } },
+    roads: "below",
+    filter: { kind: "radius", center: [-90, 32], miles: 10 },
+    filterMode: "hide",
+  };
+  const snap = snapshotScene(state);
+  assert.deepEqual(Object.keys(snap.views).sort(), ["lyrA", "lyrB"]);
+  assert.equal(snap.views.lyrA.result.kind, "lisa");
+  // A result the map does not show, and the selection, stay out.
+  assert.equal(snap.views.lyrB.result, undefined);
+  assert.equal(snap.views.lyrB.selected, undefined);
+  assert.ok(!SCENE_VIEW_KEYS.includes("selected"));
+  // The snapshot is a copy: later edits to the state do not reach it.
+  state.stack[0].style.opacity = 1;
+  assert.equal(snap.stack[0].style.opacity, 0.5);
+
+  // Back over a state where another layer is current and lyrB is gone from the project.
+  const now = { ...base, active: "other", measure: "m1", stack: [{ id: "other", visible: true }], layerViews: {}, selected: "9", roads: "above" };
+  const known = (id) => id !== "lyrB";
+  assert.deepEqual(missingLayers(snap, known), ["lyrB"]);
+  const patch = scenePatch(now, snap, known);
+  assert.equal(patch.active, "lyrA");
+  assert.deepEqual(patch.stack.map((e) => e.id), ["lyrA"]);
+  assert.equal(patch.stack[0].group, "g1");
+  assert.equal(patch.measure, "uninsured");
+  assert.equal(patch.result.kind, "lisa");
+  assert.equal(patch.selected, null);
+  assert.deepEqual(patch.picks, []);
+  // The layer that was current keeps its own view for later.
+  assert.equal(patch.layerViews.other.measure, "m1");
+  assert.equal(patch.layerViews.lyrA, undefined);
+  assert.equal(patch.roads, "below");
+  assert.equal(patch.filterMode, "hide");
+  assert.equal(patch.filter.miles, 10);
+  // All of a scene's layers gone: nothing to put back.
+  assert.equal(scenePatch(now, snap, () => false), null);
+  assert.equal(scenePatch(now, null), null);
+  // A scene whose current layer is gone shows its top layer instead.
+  const p2 = scenePatch(now, { ...snap, active: "lyrZ" }, () => true);
+  assert.equal(p2.active, "lyrA");
+  assert.equal(p2.measure, "uninsured");
+});

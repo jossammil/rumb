@@ -199,7 +199,9 @@ export async function startAutosave(app, { fresh = false } = {}) {
   const undo = new UndoStack();
   let baseline = snapshot(app.state),
     stepTimer = 0,
-    applying = false;
+    applying = false,
+    // Presenting a story changes the map scene by scene and puts it back after: no saves, no undo steps.
+    held = 0;
   function commitStep() {
     clearTimeout(stepTimer);
     const after = snapshot(app.state);
@@ -208,12 +210,12 @@ export async function startAutosave(app, { fresh = false } = {}) {
     baseline = after;
   }
   app.store.subscribe((state, changed) => {
-    if (suspended || applying || [...changed].every((k) => PASSING_KEYS.has(k))) return;
+    if (suspended || applying || held || [...changed].every((k) => PASSING_KEYS.has(k))) return;
     clearTimeout(stepTimer);
     stepTimer = setTimeout(commitStep, STEP_DELAY);
     schedule();
   });
-  app.atlas.map.on("moveend", () => project && !applying && !suspended && schedule(SAVE_DELAY * 2));
+  app.atlas.map.on("moveend", () => project && !applying && !held && !suspended && schedule(SAVE_DELAY * 2));
 
   /** Opens `next` ({ state, inputs }) in place, as a project file opens. */
   async function apply(next) {
@@ -284,6 +286,25 @@ export async function startAutosave(app, { fresh = false } = {}) {
     save,
     /** Ends the undo step under way now, rather than when changes pause (a save of edits is a step of its own). */
     checkpoint: commitStep,
+    /**
+     * Stops saving and undo steps until the returned function is called (a
+     * story being presented); changes already made become a step first.
+     */
+    hold() {
+      commitStep();
+      clearTimeout(stepTimer);
+      held++;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        held = Math.max(0, held - 1);
+        if (!held) {
+          baseline = snapshot(app.state);
+          schedule();
+        }
+      };
+    },
     async undo() {
       commitStep();
       const s = undo.undo();
