@@ -41,6 +41,7 @@ export const icons = {
   "split-down": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 13h18"/>',
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
   "chevron-right": '<path d="m9 5 7 7-7 7"/>',
+  "chevron-left": '<path d="m15 5-7 7 7 7"/>',
   expand: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/>',
   collapse: '<path d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5"/>',
   fold: '<path d="M4 20h16M7 9l5 5 5-5"/>',
@@ -65,4 +66,7 @@ export const icons = {
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/>',
   copy: '<rect x="8" y="8" width="13" height="13" rx="1"/><path d="M16 8V3H3v13h5"/>',
   paste: '<path d="M9 4H5v17h14V4h-4M9 2h6v4H9z"/>',
+  // Stories: an open book, and a screen on a stand for presenting.
+  story: '<path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zm0 0v14"/>',
+  present: '<path d="M3 4h18v12H3zM12 16v4m-4 0h8M10 8l4 2-4 2z"/>',
 };

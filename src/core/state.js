@@ -9,6 +9,7 @@ import { normalizeRaster } from "../raster/layers.js";
 import { normalizeGeoSpec } from "./geo-layers.js";
 import { normalizeLayouts } from "../print/layout.js";
 import { normalizeSymbology, SYMBOLOGY_DEFAULTS, SYMBOLOGY_KEYS } from "../map/symbology.js";
+import { normalizeStories } from "../story/core/model.js";
 
 /** Settings each map layer remembers when you switch away from it and back. */
 export const LAYER_VIEW_KEYS = [
@@ -119,6 +120,8 @@ export function defaults(catalog) {
     layouts: [],
     // Saved styles (map/styles.js): [{ name, style }], kept with the project, never in a share link.
     styles: [],
+    // Stories (story/core/model.js): scenes to present, kept with the project, never in a share link.
+    stories: [],
   };
 }
 
@@ -177,6 +180,7 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
     .slice(0, 30);
   state.layouts = normalizeLayouts(state.layouts);
   state.styles = normalizeStyles(state.styles);
+  state.stories = normalizeStories(state.stories);
   state.roads = state.roads === "below" ? "below" : "above";
   state.places = state.places === "below" || state.places === "none" ? state.places : "above";
   state.comparisons ||= {};

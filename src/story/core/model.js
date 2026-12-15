@@ -1,0 +1,194 @@
+// Stories: scenes to present in order (a tour now; a scroll narrative and
+// narrated playback later), each with what it shows (its stage), text,
+// presenter notes, how it is reached and when it moves on. The format is
+// rumb's own but kept apart from the app, so other apps can present it too:
+// nothing in src/story/core imports from outside it except ui/dom.js
+// (tests/story.test.js checks). A map stage's own snapshot belongs to the app
+// that made it (rumb's is in src/story/capture.js); this module only keeps
+// it. Pure: tests/story.test.js.
+
+export const STORY_FORMAT = "rumb-story";
+export const STORY_VERSION = 1;
+export const MAX_STORIES = 20;
+export const MAX_SCENES = 200;
+/** How the camera reaches a scene: a flight, a glide, a cut, or a fade through the background. */
+export const TRANSITIONS = {
+  fly: { label: "Fly", ms: 2000 },
+  ease: { label: "Glide", ms: 1200 },
+  jump: { label: "Cut", ms: 0 },
+  fade: { label: "Fade", ms: 600 },
+};
+/** When a scene moves on: on a click or key, or by itself after some seconds. */
+export const ADVANCES = { click: "On click", timer: "After a time" };
+/** Stage types this version draws; a scene of another type (a newer rumb's) is kept as it is. */
+export const STAGE_TYPES = ["map", "title"];
+export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600 };
+/** A thumbnail is a small JPEG or PNG data URL; anything larger is dropped. */
+const THUMB_MAX = 96 * 1024;
+
+const finite = (v) => typeof v === "number" && Number.isFinite(v);
+const text = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
+const clamp = (v, lo, hi, fallback) => (finite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+
+/** A camera view { center, zoom, bearing, pitch }, rounded, or null. */
+export function normalizeView(raw) {
+  const c = raw?.center;
+  if (!Array.isArray(c) || !finite(c[0]) || !finite(c[1]) || Math.abs(c[1]) > 90 || !finite(raw.zoom)) return null;
+  return {
+    center: [+c[0].toFixed(6), +c[1].toFixed(6)],
+    zoom: +clamp(raw.zoom, 0, 24, 0).toFixed(3),
+    bearing: finite(raw.bearing) ? +(((raw.bearing % 360) + 540) % 360 - 180).toFixed(1) : 0,
+    pitch: +clamp(raw.pitch, 0, 85, 0).toFixed(1),
+  };
+}
+
+/** A copy of plain JSON data (an app's snapshot), or null when it is not plain data. */
+function plain(value) {
+  if (value == null || typeof value !== "object") return null;
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return null;
+  }
+}
+
+function normalizeStage(raw) {
+  const type = typeof raw?.type === "string" ? raw.type : "";
+  if (type === "map") {
+    const view = normalizeView(raw.view);
+    if (!view) return null;
+    return { type, view, snapshot: plain(raw.snapshot) };
+  }
+  if (type === "title") return { type };
+  // A stage a newer version made: kept, but only as plain data.
+  return type ? { ...plain(raw), type } : null;
+}
+
+function normalizeTransition(raw) {
+  const kind = TRANSITIONS[raw?.kind] ? raw.kind : "fly";
+  return { kind, ms: Math.round(clamp(raw?.ms, 0, LIMITS.ms, TRANSITIONS[kind].ms)) };
+}
+
+function normalizeAdvance(raw) {
+  const kind = ADVANCES[raw?.kind] ? raw.kind : "click";
+  return { kind, seconds: Math.round(clamp(raw?.seconds, 1, LIMITS.seconds, 8)) };
+}
+
+const thumbOf = (v) => (typeof v === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= THUMB_MAX ? v : null);
+
+/** A scene with every field valid, or null when its stage cannot be read. */
+export function normalizeScene(raw) {
+  const stage = normalizeStage(raw?.stage);
+  const id = typeof raw?.id === "string" && /^[\w-]{1,40}$/.test(raw.id) ? raw.id : null;
+  if (!stage || !id) return null;
+  return {
+    id,
+    title: text(raw.title, LIMITS.title).trim(),
+    stage,
+    narrative: text(raw.narrative, LIMITS.text),
+    notes: text(raw.notes, LIMITS.notes),
+    transition: normalizeTransition(raw.transition),
+    advance: normalizeAdvance(raw.advance),
+    thumb: thumbOf(raw.thumb),
+  };
+}
+
+/** A story with valid, uniquely named scenes, or null. */
+export function normalizeStory(raw) {
+  const id = typeof raw?.id === "string" && /^[\w-]{1,40}$/.test(raw.id) ? raw.id : null;
+  if (!id) return null;
+  const seen = new Set(),
+    scenes = [];
+  for (const s of Array.isArray(raw.scenes) ? raw.scenes : []) {
+    const scene = normalizeScene(s);
+    if (!scene || seen.has(scene.id)) continue;
+    seen.add(scene.id);
+    scenes.push(scene);
+    if (scenes.length === MAX_SCENES) break;
+  }
+  return {
+    id,
+    title: text(raw.title, LIMITS.title).trim() || "Untitled story",
+    subtitle: text(raw.subtitle, LIMITS.title).trim(),
+    author: text(raw.author, LIMITS.title).trim(),
+    scenes,
+  };
+}
+
+/** The well-formed stories of a saved list, with unique ids. */
+export function normalizeStories(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set(),
+    out = [];
+  for (const s of raw) {
+    const story = normalizeStory(s);
+    if (!story || seen.has(story.id)) continue;
+    seen.add(story.id);
+    out.push(story);
+    if (out.length === MAX_STORIES) break;
+  }
+  return out;
+}
+
+/** `prefix` + one more than the highest number already taken, so a deleted id is never reused. */
+export function freshId(prefix, taken) {
+  let n = 0;
+  for (const id of taken) {
+    const m = id.startsWith(prefix) ? /^\d+$/.exec(id.slice(prefix.length)) : null;
+    if (m) n = Math.max(n, Number(m[0]));
+  }
+  return prefix + (n + 1);
+}
+
+/** A new, empty story added to the list: → { stories, story }. */
+export function createStory(stories, { title = "", subtitle = "", author = "" } = {}) {
+  if (stories.length >= MAX_STORIES) throw new Error("A project keeps up to " + MAX_STORIES + " stories.");
+  const story = normalizeStory({ id: freshId("story", stories.map((s) => s.id)), title, subtitle, author, scenes: [] });
+  return { stories: [...stories, story], story };
+}
+
+/** A new scene (not yet in a story), its id fresh for `story`. */
+export function makeScene(story, fields) {
+  return normalizeScene({ ...fields, id: freshId("scene", story.scenes.map((s) => s.id)) });
+}
+
+/** The story with `scene` added after `afterId` (at the end without one). */
+export function addScene(story, scene, afterId = null) {
+  if (story.scenes.length >= MAX_SCENES) throw new Error("A story holds up to " + MAX_SCENES + " scenes.");
+  const at = afterId ? story.scenes.findIndex((s) => s.id === afterId) + 1 : story.scenes.length;
+  const scenes = [...story.scenes];
+  scenes.splice(at > 0 ? at : scenes.length, 0, scene);
+  return { ...story, scenes };
+}
+
+/** The story with one scene's fields changed (and checked again). */
+export function updateScene(story, id, patch) {
+  return { ...story, scenes: story.scenes.map((s) => (s.id === id ? normalizeScene({ ...s, ...patch, id }) || s : s)) };
+}
+
+export const removeScene = (story, id) => ({ ...story, scenes: story.scenes.filter((s) => s.id !== id) });
+
+/** The story with a scene moved to position `to` (0-based, clamped). */
+export function moveScene(story, id, to) {
+  const from = story.scenes.findIndex((s) => s.id === id);
+  if (from < 0) return story;
+  const scenes = [...story.scenes];
+  const [scene] = scenes.splice(from, 1);
+  scenes.splice(Math.max(0, Math.min(scenes.length, to)), 0, scene);
+  return { ...story, scenes };
+}
+
+/** A copy of a scene placed right after it. */
+export function duplicateScene(story, id) {
+  const scene = story.scenes.find((s) => s.id === id);
+  if (!scene) return story;
+  const copy = makeScene(story, { ...scene, title: scene.title ? scene.title + " (copy)" : "" });
+  return addScene(story, copy, id);
+}
+
+/** The list with one story's fields changed. */
+export const updateStory = (stories, id, patch) =>
+  stories.map((s) => (s.id === id ? normalizeStory({ ...s, ...patch, id }) || s : s));
+
+/** The scene's name in lists: its title, else "Scene n". */
+export const sceneLabel = (scene, index) => scene.title || (scene.stage.type === "title" ? "Title" : "Scene " + (index + 1));

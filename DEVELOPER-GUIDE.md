@@ -155,6 +155,7 @@ the legend, popups and PNG export agree with what deck draws.
 | Layer exports, quick report | Main thread; GeoParquet in the DuckDB worker | `src/data/export.js`, `src/panels/exports.js`, `src/report/report.js` (loaded when used) |
 | Viewer links, embed code and web map packages | Main thread (the package viewer is a page of its own) | `src/core/viewer.js`, `src/panels/viewer.js`, `src/panels/publish.js`, `src/publish/package.js`, `src/publish/build.js` (loaded when used), `src/viewer/` (built into `vendor/viewer-<hash>/`) |
 | Print layouts: the editor, map frames off screen, PNG and PDF | Main thread (second MapLibre maps, canvases) | `src/print/layout.js`, `src/print/compose.js`, `src/print/render.js`, `src/print/pdf.js` (pdf-lib), `src/panels/print.js` (all loaded when used) |
+| Stories: scenes from the map, presenting them as a tour | Main thread (the live map moves into the player) | `src/story/core/` (model, Markdown, player), `src/story/capture.js`, `src/story/rumb-stage.js`, `src/panels/story.js` (all loaded when used) |
 | Reference data | R and Python, by hand | `scripts/prepare-*.R`, `scripts/prepare-places.py`, `scripts/layers.json` |
 
 ## 3. Repository map
@@ -185,6 +186,7 @@ rumb (this repository, jossammil/rumb; it was jossammil/bgis)
 │   ├── print/               print layouts: the model, drawing operations, frames off screen, PNG and PDF (loaded when used)
 │   ├── publish/             web map packages: map.json and data files from the style, raster pictures, the zip
 │   ├── viewer/              a package's own viewer (page, script, CSS), built on its own
+│   ├── story/               stories: scenes from the map and presenting them; core/ is the separable part
 │   ├── web/                 web services: ArcGIS REST, WMS, WMTS, OGC API, XYZ; web layer specs
 │   ├── tools/               the processing toolbox: tool registry, vector SQL builders, running a tool
 │   ├── edit/                editable layers and the edit session (terra-draw); their DuckDB tables
@@ -344,6 +346,35 @@ the data in `public/data/ms/` except `catalog.json`, including `geo/` and
    picks what may travel. `encodeShare()` deflates it into `#state=…`.
    Opening that link runs `readShare()` and replaces the state.
 
+### Present a story
+
+1. **Project ▸ Add scene to story** loads `src/panels/story.js`.
+   `captureScene()` (`src/story/capture.js`) keeps the camera, a JPEG
+   thumbnail of the map canvas and `snapshotScene(state)`: the stack and
+   groups, each shown layer's view keys (`LAYER_VIEW_KEYS` less the
+   selection), roads, places, graticule and the filter. Layers are kept by
+   id, not copied; a scene whose layers are gone is flagged in the list.
+2. The panel changes `state.stories` through the pure functions of
+   `src/story/core/model.js`, one undo step per change (typing is one step
+   when the box loses focus). Stories travel in projects, versions and
+   `.rumb` files, never in share links.
+3. **Present** calls `presentStory()` (`src/story/rumb-stage.js`), which
+   holds autosave (`autosave.hold()`: no saves or undo steps), keeps a
+   shallow copy of the state and the camera, and opens the player
+   (`src/story/core/player.js`). The player's stage moves `#canvas-area`
+   into itself; a `MutationObserver` keeps it there if the dock layout
+   redraws.
+4. Each map scene goes through `applyScene()`: `scenePatch()` makes a store
+   patch as a project restore would, then `loadStack()`, `ensureTables()`,
+   `ensureDerived()` and `renderAll()`, and `moveCamera()` flies, glides,
+   cuts or fades (reduced motion makes every move a cut). Scene changes run
+   one after another; a newer one skips those it overtook and stops the
+   camera mid-flight.
+5. Keys are read on `window` in the capture phase and stopped there, so
+   rumb's shortcuts wait. **Esc** closes the player; the state keys that
+   changed (all but `stories` and `layers`) are set back, the map is redrawn,
+   `docks.render()` returns the map to its pane and the hold is released.
+
 ### Change the theme
 
 **T**, the palette or the Appearance dialog call `update()` in
@@ -489,6 +520,12 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), each frame's own layers, the locator map's bounds, the page's credits (from the layers drawn on the page) and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `creditsText`, `drawOps`, `renderPNG`, `canvasLimit` |
 | `print/pdf.js` | no | The PDF writer: pdf-lib, standard fonts, shapes as vectors, frames as PNG or JPEG pictures (lazy) | `renderPDF`, `savePDF` |
 | `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
+| `story/core/model.js` | yes | The story format (`rumb-story` v1): stories, scenes (a stage, Markdown text, presenter notes, a transition and how it moves on, a thumbnail), checking saved ones, adding, moving, copying and removing scenes | `normalizeStories`, `createStory`, `makeScene`, `addScene`, `moveScene`, `duplicateScene`, `removeScene`, `updateScene`, `sceneLabel`, `TRANSITIONS` |
+| `story/core/markdown.js` | yes | The Markdown subset scene text uses, parsed to a tree and drawn with `h()`: headings, lists, quotes, rules, bold, italic, code, links (http, https and mailto only); no HTML gets through | `parseMarkdown`, `toNodes`, `safeHref`, `plainText` |
+| `story/core/player.js` | partly (its key and step helpers) | The player as a tour: the stage, title cards, the text card, the bar, keys, notes, full screen, timers, `aria-live` announcements; the caller's `stage` puts map scenes on a map | `createPlayer`, `keyAction`, `stepIndex` |
+| `story/capture.js` | no | A map scene from rumb's state (the stack, groups, each shown layer's view keys, roads, places, graticule, the filter, the camera, a thumbnail) and putting one back, as a project restore does | `snapshotScene`, `scenePatch`, `captureScene`, `applyScene`, `moveCamera` |
+| `story/rumb-stage.js` | no | Presenting inside rumb: the live map as the player's stage, autosave and undo held, the project and camera put back on exit (lazy) | `presentStory`, `rumbStage` |
+| `panels/story.js` | no | The Story panel: stories, the scene list (thumbnails, drag and Alt+arrow reordering, per-scene menu), the scene's text and timing (lazy) | `createStoryPanel` |
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
 | `ui/icons.js` | yes | Stroke icons on a 24px grid, drawn with `currentColor` | `icons` |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
@@ -1131,6 +1168,13 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       north arrow tied to Map 2, credits from the drawn layers only, two map
       pictures in the PDF); `layout-title-typing` (focus kept
       while typing a title);
+    - **stories:** `story-scenes` (two map scenes with different variables
+      and a title card, the title card moved to the front with Alt+↑;
+      presenting from the start: the map on the stage, each scene's
+      variable and zoom, the scene announced, notes only where a scene has
+      them, Ctrl+K kept from rumb, Home and End; Esc puts the map, the
+      variable and the zoom back with no undo step; the story kept after a
+      reload);
     - **publishing:** `viewer-link` (Publish's link with and without the
       legend; the viewer hides the workstation, lists the stack, opens a
       popup with no "Focus" button, hides a layer, ignores other keys,

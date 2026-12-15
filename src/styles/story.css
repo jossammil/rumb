@@ -1,0 +1,215 @@
+/* The Story panel (src/panels/story.js): the story picker, its scenes as a
+   list of thumbnails, and the selected scene's text and timing. */
+.story-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 14px;
+}
+.story-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.story-bar select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.story-empty {
+  padding: 10px 4px;
+}
+.story-empty h3 {
+  margin: 0 0 6px;
+}
+.story-empty p {
+  margin: 0 0 12px;
+  line-height: 1.45;
+}
+.story-scenes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.story-scene {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.story-scene.current {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.story-scene.dragging {
+  opacity: 0.45;
+}
+.story-scene.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.story-scene.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.story-scene-pick {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 3px;
+  text-align: left;
+}
+.story-scene-pick:hover {
+  background: var(--hover);
+}
+.story-scene-more {
+  flex: none;
+  opacity: 0.6;
+}
+.story-scene:hover .story-scene-more,
+.story-scene.current .story-scene-more,
+.story-scene-more:focus-visible {
+  opacity: 1;
+}
+.story-thumb {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--bg3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--text3);
+}
+.story-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.story-thumb.title span {
+  padding: 0 4px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text2);
+  text-align: center;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.story-missing {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sem-warn);
+  color: #000;
+}
+.story-scene-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.story-scene-n {
+  flex: none;
+  font-family: var(--mono-font);
+  font-size: 0.75rem;
+  color: var(--text3);
+}
+.story-scene-label {
+  font-size: 0.86rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.story-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.story-add .small-btn,
+.story-actions .small-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.story-count {
+  margin-left: auto;
+  font-size: 0.8rem;
+}
+.story-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.story-inspector-head {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.story-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.story-field textarea {
+  resize: vertical;
+  line-height: 1.4;
+  font-family: var(--sans-font);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.story-field input {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.story-hint {
+  font-size: 0.75rem;
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+.story-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.story-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.story-row select {
+  width: auto;
+}
+.story-row input[type="number"] {
+  width: 5.5rem;
+}
+.story-details {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.story-details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.story-note {
+  margin: 0;
+}
