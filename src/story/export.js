@@ -5,7 +5,7 @@
 // (looks.js), compresses assets (media.js), and packs with the standalone
 // player bundle (vendor/story-*, pack.js).
 import { STORY_FORMAT, STORY_VERSION } from "./core/model.js";
-import { bytesToBase64, gzipBytes } from "./core/media.js";
+import { base64ToBytes, bytesToBase64, gzipBytes } from "./core/media.js";
 import { packFolder, packSingleFile, STORY_FOLDER_BYTES, STORY_NOTE_BYTES } from "./core/pack.js";
 import { applyScene, currentView } from "./capture.js";
 import { dedupeLooks } from "./looks.js";
@@ -221,6 +221,21 @@ export async function exportStory(app, story, { progress = () => {} } = {}) {
     });
   }
 
+  // Extract uploaded video data URLs into binary assets so folder (.zip) stores them in media/.
+  const videoAssets = new Map();
+  for (const s of story.scenes) {
+    if (s.stage.type !== "video" || !s.stage.src) continue;
+    const m = /^data:(video\/(mp4|webm|quicktime));base64,([A-Za-z0-9+/=]+)$/.exec(s.stage.src);
+    if (!m) continue;
+    const assetId = "vid-" + fileName(s.id);
+    const mime = m[1];
+    const ext = m[2] === "webm" ? ".webm" : m[2] === "quicktime" ? ".mov" : ".mp4";
+    const text = m[3];
+    const bytes = base64ToBytes(text);
+    assets.push({ id: assetId, encoding: "base64", mime, ext, bytes, text });
+    videoAssets.set(s.id, assetId);
+  }
+
   // Collect external origins for the strict CSP header.
   const tileOrigins = [
     ...new Set(
@@ -251,6 +266,11 @@ export async function exportStory(app, story, { progress = () => {} } = {}) {
     styleBase: styleBase || { version: 8 },
     sources: deduped.sharedSources,
     scenes: story.scenes.map((s) => {
+      if (s.stage.type === "video" && videoAssets.has(s.id)) {
+        const { thumb: _t, ...rest } = s;
+        const { src: _src, ...stageRest } = s.stage;
+        return { ...rest, stage: { ...stageRest, asset: videoAssets.get(s.id) } };
+      }
       if (s.stage.type !== "map") {
         const { thumb: _t, ...rest } = s;
         return rest;

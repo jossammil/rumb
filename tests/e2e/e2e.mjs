@@ -5603,6 +5603,44 @@ await check("story-export", async () => {
   }
 });
 
+await check("story-annotations", async () => {
+  const p = await openPage();
+  // Map scene with a hand-drawn callout annotation pinned to the map center.
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.fill("#story-scene-title", "Annotated map");
+  await p.locator("#story-annotations summary").click();
+  await p.selectOption("#story-ann-kind", "callout");
+  await p.selectOption("#story-ann-style", "sketch");
+  await p.click("#story-ann-add");
+  await p.locator(".story-ann-item .story-ann-text").fill("Study area");
+
+  // Add a Text slide via the Slide / media menu.
+  await p.click("#story-add-more");
+  await p.locator('[role="menuitem"]', { hasText: "Text slide" }).click();
+  await p.fill("#story-scene-title", "Key takeaways");
+  await p.fill("#story-scene-text", "- Finding **one**\n- Finding two");
+
+  // Present: verify SVG annotation renders, laser pointer and blank curtain toggle, and text slide renders.
+  await p.click("#story-present");
+  await p.locator(".story-player .sp-annotations .sp-ann-callout path").first().waitFor();
+  const annText = await p.locator(".story-player .sp-annotations text").first().textContent();
+  expect(annText === "Study area", "annotation text: " + annText);
+
+  await p.keyboard.press("l");
+  expect(await p.locator(".story-player.sp-laser-on").count() === 1, "laser pointer did not activate");
+  await p.keyboard.press("b");
+  await p.locator('.sp-curtain[data-mode="black"]').waitFor({ state: "visible" });
+  await p.keyboard.press("Escape");
+  await p.locator(".sp-curtain").waitFor({ state: "hidden" });
+
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-slide h1", { hasText: "Key takeaways" }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });

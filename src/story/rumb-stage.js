@@ -22,8 +22,10 @@ export function rumbStage(app) {
     currentScene = null,
     interactive = true,
     moving = false,
-    userMoveCb = null;
+    userMoveCb = null,
+    renderCb = null;
   const map = () => app.atlas.map;
+  const onMapMove = () => renderCb?.();
 
   const notifyMove = () => {
     if (interactive && !moving) userMoveCb?.();
@@ -51,6 +53,7 @@ export function rumbStage(app) {
       const onMoveStart = (e) => e.originalEvent && notifyMove();
       m.on("dragstart", notifyMove);
       m.on("movestart", onMoveStart);
+      m.on("move", onMapMove);
       m.on("wheel", notifyMove);
       m.on("touchstart", notifyMove);
       this._onMoveStart = onMoveStart;
@@ -83,6 +86,12 @@ export function rumbStage(app) {
     onUserMove(cb) {
       userMoveCb = cb;
     },
+    onRender(cb) {
+      renderCb = cb;
+    },
+    project(lngLat) {
+      return map().project(lngLat);
+    },
     resize() {
       map().resize();
     },
@@ -93,6 +102,7 @@ export function rumbStage(app) {
       const m = map();
       m.off("dragstart", notifyMove);
       if (this._onMoveStart) m.off("movestart", this._onMoveStart);
+      m.off("move", onMapMove);
       m.off("wheel", notifyMove);
       m.off("touchstart", notifyMove);
       applyInteractive(true);

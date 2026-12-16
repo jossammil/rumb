@@ -7,6 +7,8 @@
 // that made it (rumb's is in src/story/capture.js); this module only keeps
 // it. Pure: tests/story.test.js.
 
+import { normalizeAnnotations } from "./annotations.js";
+
 export const STORY_FORMAT = "rumb-story";
 export const STORY_VERSION = 1;
 export const MAX_STORIES = 20;
@@ -23,7 +25,7 @@ export const ADVANCES = { click: "On click", timer: "After a time" };
 /** How a story is laid out when presented or exported. */
 export const LAYOUTS = { tour: "Tour (step by step)", scroll: "Scroll (sidecar)" };
 /** Stage types this version draws; a scene of another type (a newer rumb's) is kept as it is. */
-export const STAGE_TYPES = ["map", "title", "image"];
+export const STAGE_TYPES = ["map", "title", "text", "image", "video"];
 export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600, alt: 1000, source: 80 };
 /**
  * An image stage holds its picture: a PNG, JPEG, WebP or SVG data URL up to
@@ -34,6 +36,11 @@ const IMAGE_SRC = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={
 
 /** True when `src` is a picture an image stage can hold. */
 export const isImageSource = (src) => typeof src === "string" && src.length <= IMAGE_MAX && IMAGE_SRC.test(src);
+
+/** A video stage holds a short MP4 or WebM clip (up to 40 MB as a base64 data URL). */
+export const VIDEO_MAX = 40 * 1024 * 1024;
+const VIDEO_SRC = /^data:video\/(mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/;
+export const isVideoSource = (src) => typeof src === "string" && src.length <= VIDEO_MAX && VIDEO_SRC.test(src);
 /** A thumbnail is a small JPEG or PNG data URL; anything larger is dropped. */
 const THUMB_MAX = 96 * 1024;
 
@@ -75,10 +82,23 @@ function normalizeStage(raw) {
     return out;
   }
   if (type === "title") return { type };
-  // A picture, such as a plot sent from DENR: `source` says where it came from.
+  if (type === "text") return { type, align: raw.align === "center" ? "center" : "left" };
+  // A picture, such as a plot sent from DENR or uploaded in rumb: `source` says where it came from.
   if (type === "image") {
     if (!isImageSource(raw.src)) return null;
     return { type, src: raw.src, alt: text(raw.alt, LIMITS.alt).trim(), source: text(raw.source, LIMITS.source).trim() };
+  }
+  if (type === "video") {
+    const asset = typeof raw.asset === "string" && /^[\w-]{1,60}$/.test(raw.asset) ? raw.asset : null;
+    if (!asset && !isVideoSource(raw.src)) return null;
+    return {
+      type,
+      ...(asset ? { asset } : { src: raw.src }),
+      alt: text(raw.alt, LIMITS.alt).trim(),
+      muted: !!raw.muted,
+      loop: !!raw.loop,
+      autoplay: !!raw.autoplay,
+    };
   }
   // A stage a newer version made: kept, but only as plain data.
   return type ? { ...plain(raw), type } : null;
@@ -107,6 +127,7 @@ export function normalizeScene(raw) {
     stage,
     narrative: text(raw.narrative, LIMITS.text),
     notes: text(raw.notes, LIMITS.notes),
+    annotations: normalizeAnnotations(raw.annotations),
     transition: normalizeTransition(raw.transition),
     advance: normalizeAdvance(raw.advance),
     thumb: thumbOf(raw.thumb),
@@ -228,4 +249,5 @@ export const updateStory = (stories, id, patch) =>
   stories.map((s) => (s.id === id ? normalizeStory({ ...s, ...patch, id }) || s : s));
 
 /** The scene's name in lists: its title, else "Scene n". */
-export const sceneLabel = (scene, index) => scene.title || (scene.stage.type === "title" ? "Title" : "Scene " + (index + 1));
+export const sceneLabel = (scene, index) =>
+  scene.title || (scene.stage.type === "title" ? "Title" : scene.stage.type === "text" ? "Slide" : scene.stage.type === "video" ? "Video" : "Scene " + (index + 1));

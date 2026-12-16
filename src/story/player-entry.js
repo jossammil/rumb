@@ -32,6 +32,7 @@ function start() {
   const stage = createMapStage(doc, assets, { reduced });
   const player = createPlayer(doc, {
     stage,
+    assets,
     layout: doc.layout || "tour",
     allowExit: false,
     allowLayoutToggle: true,

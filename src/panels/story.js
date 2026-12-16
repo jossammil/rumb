@@ -10,6 +10,10 @@ import {
   ADVANCES,
   createStory,
   duplicateScene,
+  freshId,
+  IMAGE_MAX,
+  isImageSource,
+  isVideoSource,
   LAYOUTS,
   LIMITS,
   makeScene,
@@ -19,7 +23,9 @@ import {
   TRANSITIONS,
   updateScene,
   updateStory,
+  VIDEO_MAX,
 } from "../story/core/model.js";
+import { ANNOTATION_COLORS, ANNOTATION_KINDS, ANNOTATION_STYLES, MAX_ANNOTATIONS } from "../story/core/annotations.js";
 import { applyScene, captureScene, knownLayer, missingLayers } from "../story/capture.js";
 import { number, plural } from "../catalog/format.js";
 import { $, fill, h, icon, options, report, saveBlob, toast } from "../ui/dom.js";
@@ -27,8 +33,22 @@ import { openMenu } from "../ui/menu.js";
 
 /** What the inspector calls a scene that is not a map, after its number. */
 const kindNote = (stage) =>
-  stage.type === "title" ? " · title card" : stage.type === "image" ? " · picture" + (stage.source ? " from " + stage.source : "") : "";
-const TEXT_LABEL = { title: "Subtitle and text", image: "Text beside the picture", map: "Text beside the map" };
+  stage.type === "title"
+    ? " · title card"
+    : stage.type === "text"
+      ? " · slide"
+      : stage.type === "video"
+        ? " · video"
+        : stage.type === "image"
+          ? " · picture" + (stage.source ? " from " + stage.source : "")
+          : "";
+const TEXT_LABEL = {
+  title: "Subtitle and text",
+  text: "Slide text",
+  image: "Text beside the picture",
+  video: "Text beside the video",
+  map: "Text beside the map",
+};
 
 export function createStoryPanel(app) {
   const mount = $("story-panel");
@@ -84,6 +104,45 @@ export function createStoryPanel(app) {
     commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
     sceneId = scene.id;
     render();
+  }
+
+  function addTextSlide() {
+    const st = story() || freshStory();
+    const scene = makeScene(st, { title: "New slide", narrative: "", stage: { type: "text", align: "left" }, transition: { kind: "fade" } });
+    commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+    sceneId = scene.id;
+    render();
+  }
+
+  function pickMedia(kind) {
+    const input = h("input", {
+      type: "file",
+      accept: kind === "video" ? "video/mp4,video/webm,video/quicktime" : "image/png,image/jpeg,image/webp,image/svg+xml",
+    });
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const limit = kind === "video" ? VIDEO_MAX : IMAGE_MAX;
+      if (file.size > limit * 0.75) {
+        app.notify(`That ${kind} is too large (max ~${Math.round((limit * 0.75) / 1024 / 1024)} MB).`, true);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const src = String(reader.result || "");
+        if (kind === "image" && !isImageSource(src)) return app.notify("Choose a PNG, JPEG, WebP or SVG image.", true);
+        if (kind === "video" && !isVideoSource(src)) return app.notify("Choose an MP4 or WebM video clip.", true);
+        const st = story() || freshStory();
+        const name = file.name.replace(/\.[^.]+$/, "");
+        const stage = kind === "video" ? { type: "video", src, alt: name, muted: false, loop: false, autoplay: false } : { type: "image", src, alt: name, source: "" };
+        const scene = makeScene(st, { title: name, narrative: "", stage, transition: { kind: "fade" } });
+        commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+        sceneId = scene.id;
+        render();
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
   }
 
   async function goTo(scene) {
@@ -205,6 +264,8 @@ export function createStoryPanel(app) {
 
   function thumbOf(scene, missing) {
     if (scene.stage.type === "title") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Title" }));
+    if (scene.stage.type === "text") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Slide" }));
+    if (scene.stage.type === "video") return h("span", { class: "story-thumb", "aria-hidden": "true" }, icon("play", 20));
     if (scene.stage.type === "image")
       return h("span", { class: "story-thumb picture", "aria-hidden": "true" }, h("img", { src: scene.stage.src, alt: "", width: 96, height: 60, loading: "lazy" }));
     return h(
@@ -301,6 +362,22 @@ export function createStoryPanel(app) {
   }
 
   function addRow(st) {
+    const moreAdd = h(
+      "button",
+      { class: "small-btn", id: "story-add-more", type: "button", "aria-haspopup": "menu", title: "Add a text slide, image or video scene" },
+      icon("plus", 14),
+      "Slide / media",
+    );
+    moreAdd.onclick = () =>
+      openMenu(
+        moreAdd,
+        [
+          { label: "Text slide (Markdown)", action: () => addTextSlide() },
+          { label: "Image file (PNG, JPEG, WebP, SVG)…", action: () => pickMedia("image") },
+          { label: "Video clip (MP4, WebM)…", action: () => pickMedia("video") },
+        ],
+        { label: "Add scene" },
+      );
     return h(
       "div",
       { class: "story-add" },
@@ -311,6 +388,7 @@ export function createStoryPanel(app) {
         "Scene from map",
       ),
       h("button", { class: "small-btn", id: "story-add-title", type: "button", title: "Add a title card", onclick: () => addTitle() }, icon("plus", 14), "Title card"),
+      moreAdd,
       h("span", { class: "subtle story-count", text: st.scenes.length === 1 ? "1 scene" : st.scenes.length + " scenes" }),
     );
   }
@@ -372,12 +450,39 @@ export function createStoryPanel(app) {
         max: LIMITS.text,
         hint: "Markdown: **bold**, *italic*, - lists, [links](https://…), # headings.",
       }),
-      sc.stage.type === "image" &&
-        field("story-scene-alt", "Picture description", sc.stage.alt, (value) => set({ stage: { ...sc.stage, alt: value } }, { typing: true }), {
+      (sc.stage.type === "image" || sc.stage.type === "video") &&
+        field("story-scene-alt", sc.stage.type === "video" ? "Video description" : "Picture description", sc.stage.alt, (value) => set({ stage: { ...sc.stage, alt: value } }, { typing: true }), {
           rows: 2,
           max: LIMITS.alt,
-          hint: "Screen readers read this in place of the picture.",
+          hint: "Screen readers read this in place of the media.",
         }),
+      sc.stage.type === "text" &&
+        h(
+          "div",
+          { class: "story-row" },
+          h(
+            "label",
+            { for: "story-slide-align" },
+            "Alignment ",
+            h(
+              "select",
+              {
+                id: "story-slide-align",
+                onchange: (e) => set({ stage: { ...sc.stage, align: e.target.value } }),
+              },
+              options([["left", "Left"], ["center", "Centered"]], sc.stage.align || "left"),
+            ),
+          ),
+        ),
+      sc.stage.type === "video" &&
+        h(
+          "div",
+          { class: "story-row" },
+          h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!sc.stage.muted, onchange: (e) => set({ stage: { ...sc.stage, muted: e.target.checked } }) }), " Muted"),
+          h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!sc.stage.loop, onchange: (e) => set({ stage: { ...sc.stage, loop: e.target.checked } }) }), " Loop"),
+          h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!sc.stage.autoplay, onchange: (e) => set({ stage: { ...sc.stage, autoplay: e.target.checked } }) }), " Autoplay"),
+        ),
+      annotationsSection(sc, set),
       field("story-scene-notes", "Presenter notes", sc.notes, typed("notes"), { rows: 3, max: LIMITS.notes, hint: "Only you see these while presenting." }),
       h(
         "div",
@@ -432,6 +537,106 @@ export function createStoryPanel(app) {
           { class: "story-row story-actions" },
           h("button", { class: "small-btn", id: "story-go", type: "button", title: "Show this scene's map in the workstation, to change it", onclick: () => goTo(sc).catch(report) }, "Go to scene"),
           h("button", { class: "small-btn", id: "story-update", type: "button", title: "Keep the map as it is now for this scene", onclick: () => updateFromMap(sc) }, "Update from map"),
+        ),
+    );
+  }
+
+  function annotationsSection(sc, set) {
+    const anns = sc.annotations || [];
+    const kindSel = h("select", { id: "story-ann-kind", "aria-label": "Annotation type" }, options(Object.entries(ANNOTATION_KINDS), "callout"));
+    const styleSel = h("select", { id: "story-ann-style", "aria-label": "Annotation style" }, options(Object.entries(ANNOTATION_STYLES), "clean"));
+    const addAnn = () => {
+      if (anns.length >= MAX_ANNOTATIONS) return app.notify("A scene holds up to " + MAX_ANNOTATIONS + " annotations.");
+      const id = freshId("ann", anns.map((a) => a.id));
+      const isMap = sc.stage.type === "map";
+      const center = isMap ? app.atlas.map.getCenter().toArray() : null;
+      const next = {
+        id,
+        kind: kindSel.value,
+        style: styleSel.value,
+        color: ANNOTATION_COLORS[0],
+        text: kindSel.value === "callout" || kindSel.value === "label" ? "Note" : "",
+        anchor: isMap ? "map" : "stage",
+        x: 0.5,
+        y: 0.5,
+        ...(center ? { lngLat: center } : {}),
+      };
+      set({ annotations: [...anns, next] });
+    };
+    const updateAnn = (id, patch, opts) =>
+      set({ annotations: (sceneOf()?.annotations || anns).map((a) => (a.id === id ? { ...a, ...patch } : a)) }, opts);
+    const removeAnn = (id) => set({ annotations: anns.filter((a) => a.id !== id) });
+
+    return h(
+      "details",
+      { class: "story-annotations", id: "story-annotations", open: anns.length > 0 },
+      h("summary", { text: anns.length ? `Annotations (${anns.length})` : "Annotations" }),
+      h(
+        "div",
+        { class: "story-row" },
+        kindSel,
+        styleSel,
+        h("button", { class: "small-btn", id: "story-ann-add", type: "button", onclick: addAnn }, icon("plus", 14), "Add"),
+      ),
+      anns.length > 0 &&
+        h(
+          "ul",
+          { class: "story-ann-list" },
+          anns.map((a) => {
+            const txt = h("input", {
+              type: "text",
+              class: "story-ann-text",
+              placeholder: "Label text",
+              maxlength: 300,
+              value: a.text || "",
+              "aria-label": "Annotation text",
+              oninput: (e) => updateAnn(a.id, { text: e.target.value }, { typing: true }),
+              onchange: () => app.autosave?.checkpoint(),
+            });
+            txt.value = a.text || "";
+            return h(
+              "li",
+              { class: "story-ann-item", dataset: { ann: a.id } },
+              h(
+                "div",
+                { class: "story-row" },
+                h(
+                  "select",
+                  { "aria-label": "Type", onchange: (e) => updateAnn(a.id, { kind: e.target.value }) },
+                  options(Object.entries(ANNOTATION_KINDS), a.kind),
+                ),
+                h(
+                  "select",
+                  { "aria-label": "Style", onchange: (e) => updateAnn(a.id, { style: e.target.value }) },
+                  options(Object.entries(ANNOTATION_STYLES), a.style),
+                ),
+                h("input", {
+                  type: "color",
+                  class: "story-ann-color",
+                  value: a.color,
+                  "aria-label": "Color",
+                  onchange: (e) => updateAnn(a.id, { color: e.target.value }),
+                }),
+                h("button", { class: "iconbtn", type: "button", title: "Remove annotation", "aria-label": "Remove annotation", onclick: () => removeAnn(a.id) }, icon("trash", 14)),
+              ),
+              txt,
+              sc.stage.type === "map" &&
+                h(
+                  "div",
+                  { class: "story-row" },
+                  h(
+                    "button",
+                    {
+                      class: "plain-btn",
+                      type: "button",
+                      title: "Pin this annotation to the current map center",
+                      onclick: () => updateAnn(a.id, { anchor: "map", lngLat: app.atlas.map.getCenter().toArray() }),
+                    },
+                    a.anchor === "map" ? "Re-pin to map center" : "Pin to map center",
+                  ),
+                ),
+            );
+          }),
         ),
     );
   }
