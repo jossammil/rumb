@@ -311,6 +311,8 @@ export function createStoryPanel(app) {
     const input = rows
       ? h("textarea", { id, rows, maxlength: max, value, spellcheck: "true" })
       : h("input", { id, type: "text", maxlength: max, value, spellcheck: "true" });
+    // h() sets a string as an attribute, which a textarea does not show: set the text itself.
+    input.value = value || "";
     input.addEventListener("input", () => onValue(input.value));
     // A finished edit is an undo step of its own.
     input.addEventListener("change", () => app.autosave?.checkpoint());
