@@ -1752,6 +1752,10 @@ function wire(app) {
       app.story.load().then((p) => p.addFromMap(), report);
     },
     "story-present": () => app.story.present().catch(report),
+    "story-export": () => {
+      app.docks.show("story");
+      app.story.load().then((p) => p.openExportDialog(), report);
+    },
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
     "tool-select": () => setMode("select"),

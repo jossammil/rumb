@@ -10,6 +10,7 @@ import {
   ADVANCES,
   createStory,
   duplicateScene,
+  LAYOUTS,
   LIMITS,
   makeScene,
   moveScene,
@@ -20,7 +21,8 @@ import {
   updateStory,
 } from "../story/core/model.js";
 import { applyScene, captureScene, knownLayer, missingLayers } from "../story/capture.js";
-import { $, fill, h, icon, options, report, toast } from "../ui/dom.js";
+import { number, plural } from "../catalog/format.js";
+import { $, fill, h, icon, options, report, saveBlob, toast } from "../ui/dom.js";
 import { openMenu } from "../ui/menu.js";
 
 /** What the inspector calls a scene that is not a map, after its number. */
@@ -181,6 +183,7 @@ export function createStoryPanel(app) {
               $("story-title")?.select();
             },
           },
+          { label: "Export story…", disabled: !st.scenes.length, action: () => openExportDialog(st) },
           { label: "Delete this story…", action: () => confirm("Delete the story “" + st.title + "” and its " + st.scenes.length + " scenes?") && removeStory(st) },
         ],
         { label: "Stories" },
@@ -191,7 +194,13 @@ export function createStoryPanel(app) {
       icon("present", 16),
       "Present",
     );
-    return h("div", { class: "story-bar" }, pick, present, more);
+    const expBtn = h(
+      "button",
+      { class: "small-btn", id: "story-export", type: "button", title: "Export this story as a standalone HTML file", disabled: !st.scenes.length, onclick: () => openExportDialog(st) },
+      icon("download", 14),
+      "Export…",
+    );
+    return h("div", { class: "story-bar" }, pick, present, expBtn, more);
   }
 
   function thumbOf(scene, missing) {
@@ -407,6 +416,18 @@ export function createStoryPanel(app) {
       ),
       sc.stage.type === "map" &&
         h(
+          "label",
+          { class: "check story-lock", for: "story-scene-locked" },
+          h("input", {
+            id: "story-scene-locked",
+            type: "checkbox",
+            checked: !!sc.stage.locked,
+            onchange: (e) => set({ stage: { ...sc.stage, locked: e.target.checked } }),
+          }),
+          " Lock map (prevent panning and zooming)",
+        ),
+      sc.stage.type === "map" &&
+        h(
           "div",
           { class: "story-row story-actions" },
           h("button", { class: "small-btn", id: "story-go", type: "button", title: "Show this scene's map in the workstation, to change it", onclick: () => goTo(sc).catch(report) }, "Go to scene"),
@@ -431,16 +452,141 @@ export function createStoryPanel(app) {
     return h(
       "details",
       { class: "story-details", id: "story-details" },
-      h("summary", { text: "Story title and byline" }),
+      h("summary", { text: "Story title, byline and layout" }),
       field("story-title", "Title", st.title, set("title"), { max: LIMITS.title }),
       field("story-subtitle", "Subtitle", st.subtitle, set("subtitle"), { max: LIMITS.title }),
       field("story-author", "By", st.author, set("author"), { max: LIMITS.title }),
+      h(
+        "label",
+        { class: "story-field", for: "story-layout" },
+        h("span", { text: "Default layout" }),
+        h(
+          "select",
+          {
+            id: "story-layout",
+            onchange: (e) => {
+              app.autosave?.checkpoint();
+              set("layout")(e.target.value);
+            },
+          },
+          options(Object.entries(LAYOUTS), st.layout || "tour"),
+        ),
+      ),
     );
+  }
+
+  function openExportDialog(targetStory = story()) {
+    const st = typeof targetStory === "string" ? stories().find((s) => s.id === targetStory) : targetStory;
+    if (!st?.scenes?.length) {
+      app.notify("A story needs a scene before it can be exported.");
+      return;
+    }
+    const body = h("div", { class: "dialog-body story-export-dialog", id: "story-export-dialog" });
+    $("dialog-content").replaceChildren(body);
+    $("dialog").showModal();
+
+    const run = async () => {
+      const status = h("p", { class: "subtle", role: "status", text: "Preparing the story…" });
+      fill(
+        body,
+        h("h2", { text: "Export “" + st.title + "”" }),
+        h("p", { text: "A single self-contained HTML file that opens directly in any browser, with no web server and no rumb install." }),
+        status,
+      );
+      try {
+        const { exportStory, zipStoryFolder } = await import("../story/export.js");
+        const exported = await exportStory(app, st, { progress: (msg) => (status.textContent = msg) });
+        const mb = exported.bytes / 1e6;
+        const sizeText =
+          (mb < 0.1 ? "Under 0.1" : number(mb, 1)) +
+          " MB · " +
+          plural(exported.sceneCount, "scene") +
+          (exported.layers.length ? " · Layers: " + exported.layers.join(", ") : "") +
+          ".";
+        fill(
+          body,
+          h("h2", { text: "Export “" + st.title + "”" }),
+          h("p", { text: "Ready to share. Recipients can open the downloaded file straight from their computer, Teams, SharePoint, Drive or LMS." }),
+          h("p", { id: "story-export-size", text: sizeText }),
+          exported.suggestFolder
+            ? h("p", {
+                class: "warn",
+                id: "story-export-large",
+                text: "This story is over 300 MB. Download the Folder (.zip) instead so browsers and file shares handle it smoothly.",
+              })
+            : exported.noteLarge
+              ? h("p", {
+                  class: "warn",
+                  id: "story-export-large",
+                  text: "This file is over 150 MB, which may exceed email or LMS upload limits. You can also download it as a Folder (.zip).",
+                })
+              : null,
+          exported.left.length > 0 &&
+            h("p", { class: "subtle", id: "story-export-left", text: "Left out: " + exported.left.join(", ") + "." }),
+          exported.online.length > 0 &&
+            h("p", {
+              class: "subtle",
+              id: "story-export-online",
+              text: "Needs a connection to draw: " + exported.online.join(", ") + (exported.tileOrigins.length ? " (" + exported.tileOrigins.join(", ") + ")" : "") + ".",
+            }),
+          h(
+            "div",
+            { class: "story-export-actions" },
+            h("button", {
+              class: "primary",
+              id: "story-export-download",
+              type: "button",
+              text: "Download " + exported.name + ".story.html",
+              onclick: () => saveBlob(new Blob([exported.html], { type: "text/html;charset=utf-8" }), exported.name + ".story.html"),
+            }),
+            h("button", {
+              class: "small-btn",
+              id: "story-export-preview",
+              type: "button",
+              text: "Preview in new tab",
+              onclick: () => {
+                const url = URL.createObjectURL(new Blob([exported.html], { type: "text/html;charset=utf-8" }));
+                window.open(url, "_blank", "noopener");
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+              },
+            }),
+            h("button", {
+              class: "small-btn",
+              id: "story-export-folder",
+              type: "button",
+              text: "Download folder (.zip)",
+              onclick: async (e) => {
+                e.target.disabled = true;
+                try {
+                  saveBlob(await zipStoryFolder(exported), exported.name + ".zip");
+                } catch (err) {
+                  report(err);
+                  app.notify("The story folder could not be zipped: " + err.message, true);
+                } finally {
+                  e.target.disabled = false;
+                }
+              },
+            }),
+            h("button", { class: "plain-btn", type: "button", text: "Export again", onclick: () => run() }),
+          ),
+        );
+      } catch (err) {
+        report(err);
+        fill(
+          body,
+          h("h2", { text: "Export “" + st.title + "”" }),
+          h("p", { class: "warn", text: "The story could not be exported: " + (err?.message || String(err)) }),
+          h("button", { class: "small-btn", type: "button", text: "Try again", onclick: () => run() }),
+        );
+      }
+    };
+    run();
   }
 
   return {
     render,
     addFromMap,
+    openExportDialog,
     /** The story the panel shows, and its selected scene. */
     current: () => ({ story: story(), scene: sceneOf() }),
   };
