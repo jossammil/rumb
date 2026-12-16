@@ -1,10 +1,12 @@
-// The story player, as a tour: one scene at a time on a stage, its text in a
-// card beside it, and a bar to move through the story by keys, clicks or a
-// scene's timer. Title cards and pictures are drawn here; map scenes are put on the stage
-// by the caller's `stage` ({ mount(host), show(scene, transition),
-// interrupt(), unmount() }): story/rumb-stage.js drives rumb's live map, and
-// an exported story will bring its own. So that one player serves both, it
-// imports nothing outside story/core but ui/dom.js.
+// The story player, in Tour (step-by-step) or Scroll (sidecar) layout:
+// one scene at a time on a stage, its text in a card or scrollable column,
+// and controls to move through the story by keys, clicks, scrolling or a
+// scene's timer. Title cards and pictures are drawn here; map scenes are put
+// on the stage by the caller's `stage` ({ mount(host), show(scene, transition),
+// interrupt(), unmount(), setInteractive?(on), resetView?(), onUserMove?(cb),
+// resize?() }): story/rumb-stage.js drives rumb's live map, and
+// story/map-stage.js drives exported stories. Imports nothing outside
+// story/core except ui/dom.js.
 import { h, icon } from "../../ui/dom.js";
 import { parseMarkdown, toNodes } from "./markdown.js";
 import { sceneLabel } from "./model.js";
@@ -28,6 +30,9 @@ const KEYS = {
   f: "fullscreen",
 };
 
+const SCROLL_NATIVE_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "Home", "End"]);
+const SAFE_HTTP = /^https?:\/\/[^\s<>"']+$/;
+
 /** What a key does in the player: next, prev, first, last, exit, notes, fullscreen, or null. */
 export const keyAction = (key) => KEYS[key.length === 1 ? key.toLowerCase() : key] || null;
 
@@ -43,28 +48,70 @@ export const announcement = (scene, i, n) => "Scene " + (i + 1) + " of " + n + "
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const markdown = (text) => toNodes(parseMarkdown(text || ""), h);
+const rumbHref = (scene) => (typeof scene?.stage?.rumbUrl === "string" && SAFE_HTTP.test(scene.stage.rumbUrl) ? scene.stage.rumbUrl : null);
 
 /**
  * A player for `story`, not yet on the page: `open(parent)` shows it at
  * scene `start`. `onExit(index)` runs once it has closed and the stage is
  * unmounted. `reduced` drops fades (the stage drops camera flights itself).
  */
-export function createPlayer(story, { stage, start = 0, onExit, onError = console.error, reduced = false, win = globalThis.window } = {}) {
+export function createPlayer(
+  story,
+  {
+    stage,
+    start = 0,
+    layout: initialLayout = story.layout || "tour",
+    allowExit = true,
+    allowLayoutToggle = true,
+    onExit,
+    onError = console.error,
+    reduced = false,
+    win = globalThis.window,
+  } = {},
+) {
   const scenes = story.scenes;
   const doc = win.document;
   let index = -1,
     seq = 0,
     timer = 0,
     closed = false,
+    layout = initialLayout === "scroll" ? "scroll" : "tour",
+    exploring = false,
+    scrollRaf = 0,
+    suppressScrollUntil = 0,
     // What the player covers is inert while it shows, so Tab stays in the story.
     covered = [],
     // Stage changes run one after another; a newer request skips the ones it overtook.
     queue = Promise.resolve();
 
   const mapHost = h("div", { class: "sp-map" });
-  const titleCard = h("div", { class: "sp-title", hidden: true, onclick: () => go(index + 1) });
+  const titleCard = h("div", { class: "sp-title", hidden: true, onclick: () => layout === "tour" && go(index + 1) });
   const figure = h("figure", { class: "sp-figure", hidden: true });
   const fade = h("div", { class: "sp-fade", "aria-hidden": "true" });
+
+  const exploreBtn = h("button", {
+    class: "sp-action sp-explore",
+    type: "button",
+    hidden: true,
+    "aria-pressed": "false",
+    text: "Explore",
+    onclick: () => {
+      exploring = !exploring;
+      syncInteractive(scenes[index]);
+    },
+  });
+  const backBtn = h("button", {
+    class: "sp-action sp-back",
+    type: "button",
+    hidden: true,
+    text: "Back to scene",
+    onclick: () => {
+      backBtn.hidden = true;
+      stage.resetView?.();
+    },
+  });
+  const stageActions = h("div", { class: "sp-stage-actions" }, exploreBtn, backBtn);
+
   const card = h("article", { class: "sp-card", hidden: true });
   const notes = h("aside", { class: "sp-notes", hidden: true, "aria-label": "Presenter notes" });
   const live = h("div", { class: "sp-live", role: "status", "aria-live": "polite" });
@@ -81,15 +128,73 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
   const prevBtn = button("sp-prev", "Previous scene", "chevron-left", () => go(index - 1), "←");
   const nextBtn = button("sp-next", "Next scene", "chevron-right", () => go(index + 1), "→");
   const notesBtn = button("sp-notes-btn", "Presenter notes", "list", () => toggleNotes(), "S");
+  const layoutBtn = allowLayoutToggle
+    ? h("button", {
+        class: "sp-pill sp-layout-btn",
+        type: "button",
+        title: "Switch between Tour and Scroll layouts",
+        onclick: () => setLayout(layout === "tour" ? "scroll" : "tour"),
+      })
+    : null;
+
+  function rumbLinkEl(scene) {
+    const href = rumbHref(scene);
+    if (!href) return null;
+    return h(
+      "p",
+      { class: "sp-rumb-wrap" },
+      h("a", { class: "sp-rumb-link", href, target: "_blank", rel: "noopener noreferrer", text: "Open this in rumb ↗" }),
+    );
+  }
+
+  // Scroll layout steps (one section per scene).
+  const stepEls = scenes.map((scene, i) => {
+    const text = scene.narrative.trim();
+    const isTitle = scene.stage.type === "title";
+    const heading = scene.title || (isTitle ? story.title : sceneLabel(scene, i));
+    return h(
+      "section",
+      {
+        class: "sp-step" + (isTitle ? " sp-step-title" : ""),
+        dataset: { sceneIndex: String(i) },
+        onclick: (e) => {
+          if (e.target.closest?.("a, button, summary, details")) return;
+          if (i !== index) go(i, { fromScroll: true });
+        },
+      },
+      h(
+        "div",
+        { class: "sp-step-card" },
+        h("div", { class: "sp-step-kicker", text: i + 1 + " / " + scenes.length }),
+        heading && h(isTitle ? "h1" : "h2", { text: heading }),
+        ...markdown(text),
+        i === 0 && isTitle && story.author ? h("p", { class: "sp-step-byline", text: story.author }) : null,
+        rumbLinkEl(scene),
+        scene.notes &&
+          h("details", { class: "sp-step-notes" }, h("summary", { text: "Presenter notes" }), ...markdown(scene.notes)),
+      ),
+    );
+  });
+  const scrollPane = h("div", { class: "sp-scroll", hidden: layout !== "scroll" }, ...stepEls);
+
   const root = h(
     "div",
-    { class: "story-player", role: "dialog", "aria-modal": "true", "aria-label": story.title, tabindex: "-1" },
-    h("div", { class: "sp-stage" }, mapHost, titleCard, figure, fade),
+    {
+      class: "story-player",
+      role: allowExit ? "dialog" : "main",
+      "aria-modal": allowExit ? "true" : null,
+      "aria-label": story.title,
+      tabindex: "-1",
+      dataset: { layout },
+    },
+    h("div", { class: "sp-stage" }, mapHost, titleCard, figure, fade, stageActions),
+    scrollPane,
     h(
       "div",
       { class: "sp-top" },
-      button("sp-exit", "Exit the story", "close", () => close(), "Esc"),
+      allowExit && button("sp-exit", "Exit the story", "close", () => close(), "Esc"),
       h("span", { class: "sp-story", text: story.title }),
+      layoutBtn,
     ),
     card,
     notes,
@@ -105,6 +210,80 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
     ),
     live,
   );
+
+  function syncLayoutBtn() {
+    if (!layoutBtn) return;
+    layoutBtn.textContent = layout === "tour" ? "Scroll view" : "Tour view";
+    layoutBtn.setAttribute("aria-pressed", String(layout === "scroll"));
+  }
+  syncLayoutBtn();
+
+  function isInteractive(scene) {
+    if (!scene || scene.stage.type !== "map") return false;
+    if (scene.stage.locked) return false;
+    return layout === "tour" ? true : exploring;
+  }
+
+  function syncInteractive(scene) {
+    const isMap = scene?.stage.type === "map";
+    const locked = !!scene?.stage.locked;
+    exploreBtn.hidden = !isMap || layout !== "scroll" || locked;
+    exploreBtn.textContent = exploring ? "Done exploring" : "Explore";
+    exploreBtn.setAttribute("aria-pressed", String(exploring));
+    const on = isInteractive(scene);
+    if (!isMap || !on) backBtn.hidden = true;
+    stage.setInteractive?.(on);
+  }
+
+  function syncFromScroll() {
+    scrollRaf = 0;
+    if (closed || layout !== "scroll" || Date.now() < suppressScrollUntil) return;
+    const rr = root.getBoundingClientRect();
+    const targetY = rr.top + rr.height * (rr.width <= 700 ? 0.62 : 0.5);
+    let best = index,
+      bestDist = Infinity;
+    for (let i = 0; i < stepEls.length; i++) {
+      const r = stepEls[i].getBoundingClientRect();
+      const mid = r.top + r.height / 2;
+      const d = Math.abs(mid - targetY);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    if (best !== index && best >= 0) go(best, { fromScroll: true });
+  }
+
+  function onScroll() {
+    if (closed || layout !== "scroll" || scrollRaf) return;
+    scrollRaf = win.requestAnimationFrame ? win.requestAnimationFrame(syncFromScroll) : setTimeout(syncFromScroll, 16);
+  }
+
+  function setLayout(next) {
+    const mode = next === "scroll" ? "scroll" : "tour";
+    if (mode === layout) return;
+    layout = mode;
+    root.dataset.layout = layout;
+    scrollPane.hidden = layout !== "scroll";
+    exploring = false;
+    backBtn.hidden = true;
+    syncLayoutBtn();
+    if (index >= 0) {
+      drawChrome(scenes[index], index);
+      syncInteractive(scenes[index]);
+    }
+    if (layout === "scroll") {
+      if (index >= 0 && stepEls[index]) {
+        stepEls[index].scrollIntoView({ behavior: "auto", block: "center" });
+      }
+      suppressScrollUntil = 0;
+      root.addEventListener("scroll", onScroll, { passive: true });
+    } else {
+      root.removeEventListener("scroll", onScroll);
+    }
+    stage.resize?.();
+    win.requestAnimationFrame?.(() => !closed && stage.resize?.());
+  }
 
   function toggleNotes(on = !root.classList.contains("sp-notes-on")) {
     notes.hidden = !on || !scenes[index]?.notes;
@@ -128,11 +307,17 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
       if (j === i) b.setAttribute("aria-current", "step");
       else b.removeAttribute("aria-current");
     });
+    stepEls.forEach((el, j) => {
+      el.classList.toggle("active", j === i);
+      if (j === i) el.setAttribute("aria-current", "step");
+      else el.removeAttribute("aria-current");
+    });
     const type = scene.stage.type;
     const text = scene.narrative.trim();
-    // Maps and pictures have their title and text in the card beside them.
-    card.hidden = (type !== "map" && type !== "image") || (!scene.title && !text);
-    card.replaceChildren(...(scene.title ? [h("h2", { text: scene.title })] : []), ...markdown(text));
+    const link = rumbLinkEl(scene);
+    // Maps and pictures have their title and text in the card beside them (Tour mode).
+    card.hidden = layout === "scroll" || (type !== "map" && type !== "image") || (!scene.title && !text && !link);
+    card.replaceChildren(...(scene.title ? [h("h2", { text: scene.title })] : []), ...markdown(text), ...(link ? [link] : []));
     card.scrollTop = 0;
     if (type === "image") {
       figure.classList.toggle("sp-figure-wide", card.hidden);
@@ -161,16 +346,24 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
   }
 
   /** Shows scene i: the chrome at once, then the stage by the scene's transition. */
-  function go(i) {
+  function go(i, { fromScroll = false } = {}) {
     if (closed || !scenes.length) return;
     i = Math.max(0, Math.min(scenes.length - 1, i));
     if (i === index) return;
     const first = index < 0;
     index = i;
+    exploring = false;
+    backBtn.hidden = true;
     const token = ++seq;
     clearTimeout(timer);
     const scene = scenes[i];
     drawChrome(scene, i);
+    syncInteractive(scene);
+    if (layout === "scroll" && !fromScroll && stepEls[i]) {
+      const smooth = !first && !reduced;
+      if (smooth) suppressScrollUntil = Date.now() + 450;
+      stepEls[i].scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+    }
     stage.interrupt?.();
     queue = queue
       .then(async () => {
@@ -182,7 +375,7 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
         figure.hidden = scene.stage.type !== "image";
         if (scene.stage.type === "map") await stage.show(scene, transition);
         if (fading) await fadeTo(0, transition.ms / 2);
-        if (token === seq && !closed && scene.advance.kind === "timer" && i < scenes.length - 1)
+        if (token === seq && !closed && layout === "tour" && scene.advance.kind === "timer" && i < scenes.length - 1)
           timer = setTimeout(() => go(i + 1), scene.advance.seconds * 1000);
       })
       .catch(onError);
@@ -193,11 +386,21 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
     // rumb's own shortcuts wait while a story is shown; the browser's still work.
     e.stopPropagation();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (layout === "scroll" && SCROLL_NATIVE_KEYS.has(e.key)) return;
     const action = keyAction(e.key);
     // Enter and Space press the focused button.
     if (!action || ((e.key === "Enter" || e.key === " ") && e.target.closest?.("button, a"))) return;
+    if (action === "exit") {
+      if (doc.fullscreenElement) {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (allowExit) {
+        e.preventDefault();
+        close();
+      }
+      return;
+    }
     e.preventDefault();
-    if (action === "exit") return doc.fullscreenElement ? toggleFullscreen() : close();
     if (action === "notes") return toggleNotes();
     if (action === "fullscreen") return toggleFullscreen();
     go(stepIndex(action, index, scenes.length));
@@ -208,6 +411,9 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
     closed = true;
     seq++;
     clearTimeout(timer);
+    root.removeEventListener("scroll", onScroll);
+    if (scrollRaf && win.cancelAnimationFrame) win.cancelAnimationFrame(scrollRaf);
+    scrollRaf = 0;
     win.removeEventListener("keydown", onKey, true);
     if (doc.fullscreenElement === root) doc.exitFullscreen?.().catch(() => {});
     stage.interrupt?.();
@@ -228,17 +434,25 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
     root,
     open(parent = doc.body) {
       // Live regions (messages) stay heard.
-      covered = [...parent.children].filter((el) => !el.inert && !el.matches('[role="status"], [role="alert"]'));
+      covered = allowExit ? [...parent.children].filter((el) => !el.inert && !el.matches('[role="status"], [role="alert"]')) : [];
       for (const el of covered) el.inert = true;
       parent.append(root);
       stage.mount?.(mapHost);
+      stage.onUserMove?.(() => {
+        if (!closed && isInteractive(scenes[index])) backBtn.hidden = false;
+      });
       win.addEventListener("keydown", onKey, true);
+      if (layout === "scroll") root.addEventListener("scroll", onScroll, { passive: true });
       root.focus();
       go(start);
     },
     go,
     next: () => go(index + 1),
     prev: () => go(index - 1),
+    setLayout,
+    get layout() {
+      return layout;
+    },
     close,
     get index() {
       return index;
