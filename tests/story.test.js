@@ -25,6 +25,16 @@ import {
   updateScene,
   updateStory,
 } from "../src/story/core/model.js";
+import {
+  ANNOTATION_KINDS,
+  ANNOTATION_STYLES,
+  normalizeAnnotation,
+  normalizeAnnotations,
+  resolvePoints,
+  sketchEllipsePath,
+  sketchLinePath,
+  sketchRectPath,
+} from "../src/story/core/annotations.js";
 import { base64ToBytes, bytesToBase64, gunzipBytes, gzipBytes } from "../src/story/core/media.js";
 import { buildCsp, packFolder, packSingleFile, safeScriptText } from "../src/story/core/pack.js";
 import { dedupeLooks, rewriteExpressions } from "../src/story/looks.js";
@@ -411,4 +421,40 @@ test("media.js and pack.js round-trip gzip+base64, build strict CSP, escape scri
   });
   const paths = folder.entries.map((e) => e.path);
   assert.deepEqual(paths, ["index.html", "player.js", "player.css", "THIRD-PARTY.txt", "README.txt", "media/lyr-a.geojson.gz"]);
+});
+
+test("annotations normalize, project, and generate deterministic sketchy paths", () => {
+  assert.ok(ANNOTATION_KINDS.callout && ANNOTATION_STYLES.sketch);
+  const a = normalizeAnnotation({ id: "ann1", kind: "callout", style: "sketch", color: "#2f6fde", text: "Capital", anchor: "map", lngLat: [-90.1848, 32.2988] });
+  assert.equal(a.anchor, "map");
+  assert.deepEqual(a.lngLat, [-90.1848, 32.2988]);
+  assert.equal(normalizeAnnotation({ id: "bad!", kind: "callout" }), null);
+  // Invalid lngLat falls back to stage anchor.
+  assert.equal(normalizeAnnotation({ id: "ann2", kind: "arrow", anchor: "map", lngLat: [0, 99] }).anchor, "stage");
+  assert.equal(normalizeAnnotations([a, { ...a }, { id: "ann3", kind: "box" }]).length, 2);
+
+  // Deterministic sketchy paths for the same seed.
+  assert.equal(sketchLinePath(0, 0, 100, 50, "ann1"), sketchLinePath(0, 0, 100, 50, "ann1"));
+  assert.ok(sketchRectPath(10, 10, 80, 40, "ann1").startsWith("M "));
+  assert.ok(sketchEllipsePath(50, 50, 30, 20, "ann1").startsWith("M "));
+
+  const pts = resolvePoints(a, { width: 1000, height: 600, project: ([lng, lat]) => ({ x: lng + 500, y: lat + 200 }) });
+  assert.equal(pts.ax, -90.1848 + 500);
+  assert.equal(pts.ay, 32.2988 + 200);
+});
+
+test("model supports text slides, video stages, scene annotations, and live-presenting keys", () => {
+  const slide = normalizeScene({ id: "s1", title: "Key findings", narrative: "- Point 1", stage: { type: "text", align: "center" }, annotations: [{ id: "ann1", kind: "label", text: "Hi" }] });
+  assert.deepEqual(slide.stage, { type: "text", align: "center" });
+  assert.equal(slide.annotations.length, 1);
+
+  const vid = normalizeScene({ id: "s2", stage: { type: "video", src: "data:video/mp4;base64,AAAA", alt: "Demo", muted: true, loop: true } });
+  assert.equal(vid.stage.type, "video");
+  assert.equal(vid.stage.muted, true);
+  assert.equal(normalizeScene({ id: "s3", stage: { type: "video", src: "https://evil.example/v.mp4" } }), null);
+  assert.equal(normalizeScene({ id: "s4", stage: { type: "video", asset: "vid-s2" } }).stage.asset, "vid-s2");
+
+  assert.equal(keyAction("l"), "laser");
+  assert.equal(keyAction("b"), "blank-black");
+  assert.equal(keyAction("w"), "blank-white");
 });
