@@ -5,6 +5,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   IMAGE_MAX,
+  LAYOUTS,
+  STORY_FORMAT,
+  STORY_VERSION,
   addImageScene,
   addScene,
   createStory,
@@ -15,12 +18,16 @@ import {
   moveScene,
   normalizeScene,
   normalizeStories,
+  normalizeStory,
   normalizeView,
   removeScene,
   sceneLabel,
   updateScene,
   updateStory,
 } from "../src/story/core/model.js";
+import { base64ToBytes, bytesToBase64, gunzipBytes, gzipBytes } from "../src/story/core/media.js";
+import { buildCsp, packFolder, packSingleFile, safeScriptText } from "../src/story/core/pack.js";
+import { dedupeLooks, rewriteExpressions } from "../src/story/looks.js";
 import { parseInline, parseMarkdown, plainText, safeHref, toNodes } from "../src/story/core/markdown.js";
 import { announcement, keyAction, stepIndex } from "../src/story/core/player.js";
 import { defaults, normalizeState } from "../src/core/state.js";
@@ -265,4 +272,143 @@ test("a map scene keeps the stack, looks and views, and goes back as a store pat
   const p2 = scenePatch(now, { ...snap, active: "lyrZ" }, () => true);
   assert.equal(p2.active, "lyrA");
   assert.equal(p2.measure, "uninsured");
+});
+
+test("model normalizes story layout, locked map stages and safe rumbUrl", () => {
+  assert.ok(LAYOUTS.tour && LAYOUTS.scroll);
+  assert.equal(normalizeStory({ id: "s1", layout: "scroll", scenes: [] }).layout, "scroll");
+  assert.equal(normalizeStory({ id: "s1", layout: "bogus", scenes: [] }).layout, "tour");
+  const locked = normalizeScene({ id: "sc1", stage: { type: "map", view, locked: true, rumbUrl: "https://example.org/rumb/?viewer=1#state=abc" } });
+  assert.equal(locked.stage.locked, true);
+  assert.equal(locked.stage.rumbUrl, "https://example.org/rumb/?viewer=1#state=abc");
+  const badUrl = normalizeScene({ id: "sc2", stage: { type: "map", view, rumbUrl: "javascript:alert(1)" } });
+  assert.equal(badUrl.stage.locked, false);
+  assert.equal(badUrl.stage.rumbUrl, undefined);
+});
+
+test("looks.js deduplicates shared GeoJSON geometry and rewrites __rumb_* expressions", () => {
+  const makeFeature = (id, name, color, size, out) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [-90 + id, 32] },
+    properties: { __rumb_id: id, name, __rumb_color: color, ...(size != null ? { __rumb_size: size } : {}), ...(out != null ? { __rumb_out: out } : {}) },
+  });
+  const mkStyle = (features) => ({
+    version: 8,
+    sources: {
+      "lyr-a": { type: "geojson", data: { type: "FeatureCollection", features } },
+    },
+    layers: [
+      {
+        id: "lyr-a-fill",
+        type: "circle",
+        source: "lyr-a",
+        paint: {
+          "circle-color": ["coalesce", ["get", "__rumb_color"], "#ccc"],
+          "circle-radius": ["get", "__rumb_size"],
+        },
+        filter: ["!=", ["get", "__rumb_out"], true],
+      },
+    ],
+  });
+
+  const s1 = {
+    sceneId: "scene1",
+    style: mkStyle([makeFeature(1, "A", "#f00", 6, false), makeFeature(2, "B", "#0f0", 10, true)]),
+    layers: [{ id: "a", name: "Layer A", mapLayers: ["lyr-a-fill"] }],
+    legend: [],
+    credits: "",
+    view,
+  };
+  // Scene 2: same geometry, different colours, same sizes -> shares source, new __c2, reuses __s1.
+  const s2 = {
+    sceneId: "scene2",
+    style: mkStyle([makeFeature(1, "A", "#00f", 6, false), makeFeature(2, "B", "#ff0", 10, false)]),
+    layers: [{ id: "a", name: "Layer A", mapLayers: ["lyr-a-fill"] }],
+    legend: [],
+    credits: "",
+    view,
+  };
+  // Scene 3: same colours as Scene 1 -> reuses __c1!
+  const s3 = {
+    sceneId: "scene3",
+    style: mkStyle([makeFeature(1, "A", "#f00", 6, false), makeFeature(2, "B", "#0f0", 10, true)]),
+    layers: [{ id: "a", name: "Layer A", mapLayers: ["lyr-a-fill"] }],
+    legend: [],
+    credits: "",
+    view,
+  };
+  // Scene 4: filtered geometry (1 feature instead of 2) -> gets variant id lyr-a~2 without clobbering lyr-a.
+  const s4 = {
+    sceneId: "scene4",
+    style: mkStyle([makeFeature(1, "A", "#123", 8, false)]),
+    layers: [{ id: "a", name: "Layer A", mapLayers: ["lyr-a-fill"] }],
+    legend: [],
+    credits: "",
+    view,
+  };
+
+  const out = dedupeLooks([s1, s2, s3, s4]);
+  assert.deepEqual([...out.sharedGeojson.keys()], ["lyr-a", "lyr-a~2"]);
+  const sharedA = out.sharedGeojson.get("lyr-a");
+  assert.equal(sharedA.features.length, 2);
+  assert.equal(sharedA.features[0].properties.__c1, "#f00");
+  assert.equal(sharedA.features[0].properties.__c2, "#00f");
+  assert.equal(sharedA.features[0].properties.__s1, 6);
+  assert.equal(sharedA.features[0].properties.__s2, undefined);
+  assert.equal(sharedA.features[0].properties.__rumb_color, undefined);
+
+  assert.deepEqual(out.scenes[0].styleLayers[0].paint["circle-color"], ["coalesce", ["get", "__c1"], "#ccc"]);
+  assert.deepEqual(out.scenes[1].styleLayers[0].paint["circle-color"], ["coalesce", ["get", "__c2"], "#ccc"]);
+  assert.deepEqual(out.scenes[1].styleLayers[0].paint["circle-radius"], ["get", "__s1"]);
+  assert.deepEqual(out.scenes[2].styleLayers[0].paint["circle-color"], ["coalesce", ["get", "__c1"], "#ccc"]);
+  assert.equal(out.scenes[3].styleLayers[0].source, "lyr-a~2");
+  assert.equal(out.sharedGeojson.get("lyr-a~2").features.length, 1);
+  assert.deepEqual(rewriteExpressions(["==", "__rumb_out", true], { __rumb_out: "__o1" }), ["==", "__o1", true]);
+});
+
+test("media.js and pack.js round-trip gzip+base64, build strict CSP, escape script tags and pack folder", async () => {
+  const payload = JSON.stringify({ hello: "world", arr: Array.from({ length: 100 }, (_, i) => i) });
+  const gz = await gzipBytes(payload);
+  const b64 = bytesToBase64(gz);
+  const back = new TextDecoder().decode(await gunzipBytes(base64ToBytes(b64)));
+  assert.equal(back, payload);
+
+  const csp = buildCsp(["https://tiles.example.org", "javascript:evil", "https://tiles.example.org"]);
+  assert.ok(csp.includes("connect-src data: blob: https://tiles.example.org"));
+  assert.ok(!csp.includes("javascript:"));
+  assert.ok(!csp.includes("https://*"));
+  assert.equal(safeScriptText("a</script>b<!--c"), "a<\\/script>b<\\!--c");
+
+  const storyDoc = {
+    format: STORY_FORMAT,
+    version: STORY_VERSION,
+    title: "Test </script> Story",
+    scenes: [{ id: "scene1", title: "Hi", narrative: "Break </script> tag", stage: { type: "title" } }],
+  };
+  const html = packSingleFile({
+    title: storyDoc.title,
+    playerJs: "console.log('ok');",
+    playerCss: "body{margin:0}",
+    story: storyDoc,
+    assets: [{ id: "lyr-a", encoding: "gzip+base64", mime: "application/geo+json", text: b64 }],
+    tileOrigins: ["https://tiles.example.org"],
+    thirdParty: "MIT License",
+  });
+  assert.ok(html.includes('http-equiv="Content-Security-Policy"'));
+  assert.ok(html.includes("https://tiles.example.org"));
+  assert.ok(!html.includes("Break </script> tag"));
+  assert.ok(html.includes("Break <\\/script> tag"));
+  assert.ok(html.includes('data-id="lyr-a" data-encoding="gzip+base64"'));
+
+  const folder = packFolder({
+    title: "Folder Story",
+    playerJs: "console.log('ok');",
+    playerCss: "body{margin:0}",
+    story: storyDoc,
+    assets: [{ id: "lyr-a", encoding: "gzip+base64", mime: "application/geo+json", ext: ".geojson.gz", bytes: gz, text: b64 }],
+    tileOrigins: ["https://tiles.example.org"],
+    thirdParty: "MIT License",
+  });
+  const paths = folder.entries.map((e) => e.path);
+  assert.deepEqual(paths, ["index.html", "player.js", "player.css", "THIRD-PARTY.txt", "README.txt", "media/lyr-a.geojson.gz"]);
 });

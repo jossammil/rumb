@@ -16,7 +16,7 @@ Named for the rhumb line—a navigator's course of constant bearing. Formerly Fi
 - **Boundaries and variables:** Unified **Add data** dialog separating boundaries (state, counties, tracts, districts) from Parquet variable tables (ACS, CDC PLACES, County Health Rankings, 2020 Census), alongside point reference layers, web services, and local imports (GeoJSON, Shapefile, GeoPackage, GeoParquet, CSV, KML, FlatGeobuf, GeoTIFF).
 - **Spatial SQL:** In-browser DuckDB-Wasm with spatial extensions over `tracts`, `geo_<level>`, `catalog`, and any imported or joined layers.
 - **Spatial statistics:** Moran's *I*, Local Moran (LISA), Getis–Ord *G<sub>i</sub>\**, Kulldorff spatial scan, empirical Bayes smoothing, OLS/SAR/SEM/count regression, point patterns, kernel density, and 2SFCA access—verified against R's `spdep` and `smerc`.
-- **Stories:** Scenes captured from the map (its layers, looks, and view) with Markdown text and presenter notes, presented as a full-screen tour on the live map; title cards between them.
+- **Stories:** Scenes captured from the map (its layers, looks, and view) with Markdown text and presenter notes, presented as a Tour or Scroll (sidecar) narrative on desktop and phone, and exported as a single self-contained `.story.html` file (opens directly from `file://`) or a `.zip` folder.
 - **DENR bridge:** Direct same-origin tab pairing with [denr](https://github.com/jossammil/denr-app) over `BroadcastChannel` using binary Parquet+WKB (or GeoJSON fallback) with zero server traffic.
 - **Keyboard and offline:** `Ctrl`/`Ctrl+Alt` navigation across panels and tabs, `.rumb` project archives, `#state=` share links, and full offline caching via Service Worker.
 

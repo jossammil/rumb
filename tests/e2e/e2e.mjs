@@ -11,8 +11,10 @@
 import { chromium, webkit } from "playwright";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { formatMiles, measurePath } from "../../src/geo/measure.js";
 import { transverseMercator } from "../../src/geo/project.js";
 import { startServices } from "./services.mjs";
@@ -5479,6 +5481,126 @@ await check("bridge-story", async () => {
   await p.evaluate(() => window.rumb.app.autosave.undo());
   await p.waitForFunction(() => !window.rumb.state.stories.length);
   await p.context().close();
+});
+
+await check("story-export", async () => {
+  const p = await openPage();
+  // Build a 3-scene story: Title card, Statewide map (unlocked, catalog-only), Jackson map (locked, different measure).
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.fill("#story-scene-title", "Statewide");
+  await p.fill("#story-scene-text", "Overview of **Mississippi**.");
+  const other = await p.evaluate(() => [...document.querySelectorAll("#measure option")].map((o) => o.value).find((v) => v && v !== window.rumb.state.measure));
+  await p.evaluate(() => window.rumb.map.jumpTo({ center: [-90.18, 32.3], zoom: 9 }));
+  await revealFor(p, "#measure");
+  await p.selectOption("#measure", other);
+  await p.waitForFunction((m) => window.rumb.state.measure === m, other);
+  await p.click("#story-add-scene");
+  await p.fill("#story-scene-title", "Jackson");
+  await p.fill("#story-scene-text", "Zoomed in and locked.");
+  await p.check("#story-scene-locked");
+  await p.click("#story-add-title");
+  await p.fill("#story-scene-title", "Exported Story");
+  await p.locator('.story-scene[data-scene="scene3"] .story-scene-pick').press("Alt+ArrowUp");
+  await p.keyboard.press("Alt+ArrowUp");
+
+  // Export and download the single .story.html file.
+  await p.click("#story-export");
+  await p.locator("#story-export-size").waitFor({ timeout: 30000 });
+  const sizeText = await p.locator("#story-export-size").textContent();
+  expect(sizeText.includes("3 scenes"), "export size report: " + sizeText);
+
+  const [download] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-download")]);
+  expect(download.suggestedFilename().endsWith(".story.html"), "filename: " + download.suggestedFilename());
+  const tmpDir = await mkdtemp(path.join(tmpdir(), "rumb-story-"));
+  const htmlPath = path.join(tmpDir, download.suggestedFilename());
+  await download.saveAs(htmlPath);
+  await p.context().close();
+
+  // Open the downloaded .story.html directly from file:// with zero network allowed.
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const externalHits = [];
+  const pageErrors = [];
+  await ctx.route(/^https?:/, (route) => {
+    externalHits.push(route.request().url());
+    route.abort();
+  });
+  const sp = await ctx.newPage();
+  const consoleMsgs = [];
+  sp.on("pageerror", (err) => pageErrors.push(err.message));
+  sp.on("console", (msg) => {
+    if (msg.type() === "error" || msg.type() === "warning") consoleMsgs.push(msg.type() + ": " + msg.text());
+  });
+  try {
+    await sp.goto(pathToFileURL(htmlPath).href, { waitUntil: "domcontentloaded" });
+    await sp.locator(".story-player .sp-title h1", { hasText: "Exported Story" }).waitFor({ timeout: 15000 });
+    expect((await sp.locator(".sp-exit").count()) === 0, "standalone story should not show Exit button");
+
+    // Advance to Scene 2 (Statewide) in Tour mode.
+    await sp.keyboard.press("ArrowRight");
+    await sp.locator(".sp-card h2", { hasText: "Statewide" }).waitFor();
+    await sp.waitForFunction(() => !!window.__storyStage?.map?.loaded(), null, { timeout: 15000 });
+    await sp.locator(".sm-legend section").first().waitFor();
+    const rumbLink = await sp.locator(".sp-card .sp-rumb-link").getAttribute("href");
+    expect(rumbLink && rumbLink.includes("#state="), "Open this in rumb link missing: " + rumbLink);
+
+    // Switch to Scroll layout via the toggle button.
+    await sp.click(".sp-layout-btn");
+    await sp.waitForFunction(() => document.querySelector(".story-player")?.dataset.layout === "scroll");
+    const stagePos = await sp.evaluate(() => getComputedStyle(document.querySelector(".sp-stage")).position);
+    expect(stagePos === "sticky", "stage not sticky in Scroll layout: " + stagePos);
+    expect(await sp.locator(".sp-map.sp-locked").count() === 1, "map should start locked in Scroll mode");
+    await sp.locator(".sp-explore").waitFor({ state: "visible" });
+
+    // Click Explore -> unlocks map -> pan -> Back to scene appears -> click Back to scene.
+    await sp.click(".sp-explore");
+    expect((await sp.locator(".sp-map.sp-locked").count()) === 0, "Explore did not unlock map");
+    const box = await sp.locator(".sm-canvas").boundingBox();
+    const beforeCenter = await sp.evaluate(() => window.__storyStage.map.getCenter().toArray());
+    await sp.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await sp.mouse.down();
+    await sp.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 60, { steps: 6 });
+    await sp.mouse.up();
+    await sp.locator(".sp-back").waitFor({ state: "visible", timeout: 5000 });
+    await sp.click(".sp-back");
+    await sp.locator(".sp-back").waitFor({ state: "hidden", timeout: 5000 });
+    await sp.waitForFunction(
+      ([lng, lat]) => {
+        const c = window.__storyStage.map.getCenter();
+        return Math.abs(c.lng - lng) < 0.05 && Math.abs(c.lat - lat) < 0.05;
+      },
+      beforeCenter,
+      { timeout: 5000 },
+    );
+
+    // Scroll to Scene 3 (locked map): becomes active and Explore button is hidden.
+    await sp.locator('.sp-step[data-scene-index="2"]').evaluate((el) => el.scrollIntoView({ behavior: "auto", block: "center" }));
+    await sp.waitForFunction(() => window.__storyPlayer?.index === 2, null, { timeout: 5000 });
+    expect(await sp.locator(".sp-explore").isHidden(), "locked scene should hide Explore button");
+
+    // Phone viewport (390x844): stage sits on top without horizontal overflow.
+    await sp.setViewportSize({ width: 390, height: 844 });
+    const phone = await sp.evaluate(() => {
+      const stage = document.querySelector(".sp-stage").getBoundingClientRect();
+      const player = document.querySelector(".story-player");
+      return { top: stage.top, height: stage.height, overflowX: player.scrollWidth - player.clientWidth };
+    });
+    expect(phone.top === 0 && phone.height > 300 && phone.height < 500, "phone stage geometry: " + JSON.stringify(phone));
+    expect(phone.overflowX <= 1, "phone horizontal overflow: " + phone.overflowX);
+
+    expect(externalHits.length === 0, "exported story made external requests: " + externalHits.join(", "));
+    expect(pageErrors.length === 0, "exported story page errors: " + pageErrors.join("; "));
+  } catch (err) {
+    const extra =
+      (pageErrors.length ? "\npageErrors: " + pageErrors.join(" | ") : "") +
+      (consoleMsgs.length ? "\nconsole: " + consoleMsgs.join(" | ") : "") +
+      (externalHits.length ? "\nexternalHits: " + externalHits.join(" | ") : "");
+    if (extra) err.message += extra;
+    throw err;
+  } finally {
+    await ctx.close();
+    await rm(tmpDir, { recursive: true, force: true });
+  }
 });
 
 await check("same-origin", async () => {

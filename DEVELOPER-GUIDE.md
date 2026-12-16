@@ -155,7 +155,7 @@ the legend, popups and PNG export agree with what deck draws.
 | Layer exports, quick report | Main thread; GeoParquet in the DuckDB worker | `src/data/export.js`, `src/panels/exports.js`, `src/report/report.js` (loaded when used) |
 | Viewer links, embed code and web map packages | Main thread (the package viewer is a page of its own) | `src/core/viewer.js`, `src/panels/viewer.js`, `src/panels/publish.js`, `src/publish/package.js`, `src/publish/build.js` (loaded when used), `src/viewer/` (built into `vendor/viewer-<hash>/`) |
 | Print layouts: the editor, map frames off screen, PNG and PDF | Main thread (second MapLibre maps, canvases) | `src/print/layout.js`, `src/print/compose.js`, `src/print/render.js`, `src/print/pdf.js` (pdf-lib), `src/panels/print.js` (all loaded when used) |
-| Stories: scenes from the map, presenting them as a tour | Main thread (the live map moves into the player) | `src/story/core/` (model, Markdown, player), `src/story/capture.js`, `src/story/rumb-stage.js`, `src/panels/story.js` (all loaded when used) |
+| Stories: scenes from the map, Tour and Scroll layouts, standalone `.story.html` export | Main thread (the live map moves into the player; standalone bundle in `vendor/story-*`) | `src/story/core/` (model, Markdown, media, pack, player), `src/story/capture.js`, `src/story/looks.js`, `src/story/export.js`, `src/story/map-stage.js`, `src/story/rumb-stage.js`, `src/panels/story.js` (all loaded when used) |
 | Reference data | R and Python, by hand | `scripts/prepare-*.R`, `scripts/prepare-places.py`, `scripts/layers.json` |
 
 ## 3. Repository map
@@ -380,6 +380,20 @@ the data in `public/data/ms/` except `catalog.json`, including `geo/` and
    rumb's shortcuts wait. **Esc** closes the player; the state keys that
    changed (all but `stories` and `layers`) are set back, the map is redrawn,
    `docks.render()` returns the map to its pane and the hold is released.
+7. **Export…** (`src/story/export.js`) walks each map scene, captures its
+   paper-colour style (`printStyle`), legend, popups, local rasters as PNGs,
+   and an optional **Open this in rumb ↗** viewer link when every layer in
+   the scene is shareable. `dedupeLooks()` (`src/story/looks.js`) shares one
+   copy of identical GeoJSON geometry across scenes while attaching per-scene
+   style columns (`__c1`, `__c2`, …) and rewriting MapLibre expressions.
+   `packSingleFile()` and `packFolder()` (`src/story/core/pack.js`) assemble
+   either a self-contained `<title>.story.html` (opening directly from
+   `file://` with an IIFE player bundle from `vendor/story-*`, gzip+base64
+   inline assets decoded into in-memory objects via `DecompressionStream`,
+   and a strict CSP `<meta>` restricting network access to the story's
+   explicit tile origins) or a multi-file `.zip` folder. Both Tour and
+   Scroll (sidecar) layouts work on desktop and phone viewports, with
+   **Explore** / **Back to scene** map interaction controls.
 
 ### Change the theme
 
@@ -522,16 +536,23 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `panels/publish.js` | no | Project ▸ Publish: the viewer link and its options, embed code, making and saving a package (lazy) | `createPublish` |
 | `publish/package.js` | yes | A package's map.json and data files from the map's style (working marks, camera and terrain out; GeoJSON over 4 KB to files; tiles by address made absolute; rasters as image sources), the tiles for a raster's picture, the README, sizes | `packageMap`, `pictureGrid`, `packageReadme`, `packageBytes` |
 | `publish/build.js` | no | Gathers a package in the browser: the paper style, legends, popups, tiled layers' feature-state colours, raster pictures from their own tiles, the viewer's files; zips it with zip.js (lazy) | `makePackage`, `zipPackage` |
-| `viewer/viewer.js` | no | A package's viewer: reads map.json, draws it with MapLibre (PMTiles for linked tiles), title, legend, layer list, popups through `catalog/popup.js` | — |
+| `viewer/parts.js` | no | Shared popup and legend DOM builders used by web map packages and exported stories | `popupContent`, `legendSection` |
+| `viewer/viewer.js` | no | A package's viewer: reads map.json, draws it with MapLibre (PMTiles for linked tiles), title, legend, layer list, popups through `viewer/parts.js` | — |
 | `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), each frame's own layers, the locator map's bounds, the page's credits (from the layers drawn on the page) and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `creditsText`, `drawOps`, `renderPNG`, `canvasLimit` |
 | `print/pdf.js` | no | The PDF writer: pdf-lib, standard fonts, shapes as vectors, frames as PNG or JPEG pictures (lazy) | `renderPDF`, `savePDF` |
 | `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
-| `story/core/model.js` | yes | The story format (`rumb-story` v1): stories, scenes (a stage, Markdown text, presenter notes, a transition and how it moves on, a thumbnail), checking saved ones, adding, moving, copying and removing scenes | `normalizeStories`, `createStory`, `makeScene`, `addScene`, `moveScene`, `duplicateScene`, `removeScene`, `updateScene`, `sceneLabel`, `TRANSITIONS` |
+| `story/core/model.js` | yes | The story format (`rumb-story` v1): stories (including `layout`: `tour` / `scroll`), scenes (a stage with optional `locked` and `rumbUrl`, Markdown text, presenter notes, transition, advance, thumbnail), validation and immutable edits | `normalizeStories`, `createStory`, `makeScene`, `addScene`, `moveScene`, `duplicateScene`, `removeScene`, `updateScene`, `sceneLabel`, `TRANSITIONS`, `LAYOUTS` |
 | `story/core/markdown.js` | yes | The Markdown subset scene text uses, parsed to a tree and drawn with `h()`: headings, lists, quotes, rules, bold, italic, code, links (http, https and mailto only); no HTML gets through | `parseMarkdown`, `toNodes`, `safeHref`, `plainText` |
-| `story/core/player.js` | partly (its key and step helpers) | The player as a tour: the stage, title cards, the text card, the bar, keys, notes, full screen, timers, `aria-live` announcements; the caller's `stage` puts map scenes on a map | `createPlayer`, `keyAction`, `stepIndex` |
+| `story/core/media.js` | yes | Chunked base64, `CompressionStream`/`DecompressionStream` gzip helpers, and lazy inline/folder asset reader for exported stories | `bytesToBase64`, `base64ToBytes`, `gzipBytes`, `gunzipBytes`, `readInlineAssets` |
+| `story/core/pack.js` | yes | Pure single-file `.story.html` and folder (`.zip`) assembly with strict CSP `<meta>` and script-tag escaping | `buildCsp`, `safeScriptText`, `packSingleFile`, `packFolder` |
+| `story/core/player.js` | partly (its key and step helpers) | The player in Tour or Scroll (sidecar) layout and phone view: sticky stage, `IntersectionObserver` scroll sync, Explore / Back to scene controls, Open this in rumb links, keys, notes, full screen, timers, `aria-live` announcements | `createPlayer`, `keyAction`, `stepIndex` |
+| `story/looks.js` | yes | Deduplicates shared GeoJSON geometry across scenes into one source with per-scene style columns (`__c1`, `__s1`, …) and rewrites MapLibre expressions | `dedupeLooks`, `rewriteExpressions` |
+| `story/map-stage.js` | no | Standalone MapLibre stage for exported stories (blob/data worker, in-memory GeoJSON, `setStyle` diff, legend, layer toggle, popups, Explore/lock) | `createMapStage` |
+| `story/player-entry.js` | no | IIFE entry point for `vendor/story-*/player.js` + `player.css` | — |
+| `story/export.js` | no | Walks map scenes, captures print styles/legends/rasters/viewer links, deduplicates looks, compresses assets, and packs `.story.html` and `.zip` (lazy) | `exportStory`, `zipStoryFolder` |
 | `story/capture.js` | no | A map scene from rumb's state (the stack, groups, each shown layer's view keys, roads, places, graticule, the filter, the camera, a thumbnail) and putting one back, as a project restore does | `snapshotScene`, `scenePatch`, `captureScene`, `applyScene`, `moveCamera` |
-| `story/rumb-stage.js` | no | Presenting inside rumb: the live map as the player's stage, autosave and undo held, the project and camera put back on exit (lazy) | `presentStory`, `rumbStage` |
-| `panels/story.js` | no | The Story panel: stories, the scene list (thumbnails, drag and Alt+arrow reordering, per-scene menu), the scene's text and timing (lazy) | `createStoryPanel` |
+| `story/rumb-stage.js` | no | Presenting inside rumb: the live map as the player's stage, autosave and undo held, Explore/lock and Back to scene, project and camera restored on exit (lazy) | `presentStory`, `rumbStage` |
+| `panels/story.js` | no | The Story panel: stories, layout picker, scene list (thumbnails, drag and Alt+arrow reordering, per-scene menu), map lock, scene text/timing, and Export dialog (lazy) | `createStoryPanel` |
 | `ui/dom.js` | no | `$`, `h`, `s`, `fill`, `icon`, `toast`, `on` | — |
 | `ui/icons.js` | yes | Stroke icons on a 24px grid, drawn with `currentColor` | `icons` |
 | `ui/palette.js` | partly | Ranking (pure) and the palette dialog | `fuzzyScore`, `rankItems`, `createPalette` |
