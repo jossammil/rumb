@@ -7,7 +7,8 @@
 // resize?() }): story/rumb-stage.js drives rumb's live map, and
 // story/map-stage.js drives exported stories. Imports nothing outside
 // story/core except ui/dom.js.
-import { h, icon } from "../../ui/dom.js";
+import { h, icon, s } from "../../ui/dom.js";
+import { renderAnnotations } from "./annotations.js";
 import { parseMarkdown, toNodes } from "./markdown.js";
 import { sceneLabel } from "./model.js";
 
@@ -28,6 +29,9 @@ const KEYS = {
   Escape: "exit",
   s: "notes",
   f: "fullscreen",
+  l: "laser",
+  b: "blank-black",
+  w: "blank-white",
 };
 
 const SCROLL_NATIVE_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "Home", "End"]);
@@ -59,6 +63,7 @@ export function createPlayer(
   story,
   {
     stage,
+    assets = null,
     start = 0,
     layout: initialLayout = story.layout || "tour",
     allowExit = true,
@@ -77,6 +82,12 @@ export function createPlayer(
     closed = false,
     layout = initialLayout === "scroll" ? "scroll" : "tour",
     exploring = false,
+    laserOn = false,
+    curtainMode = null,
+    clockSec = 0,
+    clockRunning = false,
+    clockInterval = 0,
+    stageResizeObs = null,
     scrollRaf = 0,
     suppressScrollUntil = 0,
     // What the player covers is inert while it shows, so Tab stays in the story.
@@ -86,8 +97,14 @@ export function createPlayer(
 
   const mapHost = h("div", { class: "sp-map" });
   const titleCard = h("div", { class: "sp-title", hidden: true, onclick: () => layout === "tour" && go(index + 1) });
+  const slideCard = h("div", { class: "sp-slide", hidden: true });
   const figure = h("figure", { class: "sp-figure", hidden: true });
+  const videoEl = h("video", { class: "sp-video-el", controls: true, playsinline: true });
+  const videoWrap = h("div", { class: "sp-video", hidden: true }, videoEl);
+  const annSvg = s("svg", { class: "sp-annotations", "aria-hidden": "true" });
+  const laserDot = h("div", { class: "sp-laser", hidden: true, "aria-hidden": "true" });
   const fade = h("div", { class: "sp-fade", "aria-hidden": "true" });
+  const curtain = h("div", { class: "sp-curtain", hidden: true, onclick: () => setCurtain(null) });
 
   const exploreBtn = h("button", {
     class: "sp-action sp-explore",
@@ -128,6 +145,7 @@ export function createPlayer(
   const prevBtn = button("sp-prev", "Previous scene", "chevron-left", () => go(index - 1), "←");
   const nextBtn = button("sp-next", "Next scene", "chevron-right", () => go(index + 1), "→");
   const notesBtn = button("sp-notes-btn", "Presenter notes", "list", () => toggleNotes(), "S");
+  const laserBtn = button("sp-laser-btn", "Laser pointer", "locate", () => toggleLaser(), "L");
   const layoutBtn = allowLayoutToggle
     ? h("button", {
         class: "sp-pill sp-layout-btn",
@@ -177,6 +195,8 @@ export function createPlayer(
   });
   const scrollPane = h("div", { class: "sp-scroll", hidden: layout !== "scroll" }, ...stepEls);
 
+  const stageEl = h("div", { class: "sp-stage" }, mapHost, titleCard, slideCard, figure, videoWrap, annSvg, laserDot, fade, stageActions);
+
   const root = h(
     "div",
     {
@@ -187,7 +207,7 @@ export function createPlayer(
       tabindex: "-1",
       dataset: { layout },
     },
-    h("div", { class: "sp-stage" }, mapHost, titleCard, figure, fade, stageActions),
+    stageEl,
     scrollPane,
     h(
       "div",
@@ -206,8 +226,10 @@ export function createPlayer(
       counter,
       nextBtn,
       notesBtn,
+      laserBtn,
       button("sp-full", "Full screen", "expand", () => toggleFullscreen(), "F"),
     ),
+    curtain,
     live,
   );
 
@@ -285,6 +307,77 @@ export function createPlayer(
     win.requestAnimationFrame?.(() => !closed && stage.resize?.());
   }
 
+  const fmtClock = (sec) => String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+  const clockDisplay = h("span", { class: "sp-clock-time", text: "00:00" });
+  const clockToggleBtn = h("button", {
+    class: "sp-clock-btn",
+    type: "button",
+    text: "Start",
+    onclick: () => {
+      clockRunning = !clockRunning;
+      clockToggleBtn.textContent = clockRunning ? "Pause" : "Start";
+      if (clockRunning) {
+        clockInterval = setInterval(() => {
+          clockSec++;
+          clockDisplay.textContent = fmtClock(clockSec);
+        }, 1000);
+      } else {
+        clearInterval(clockInterval);
+        clockInterval = 0;
+      }
+    },
+  });
+  const clockResetBtn = h("button", {
+    class: "sp-clock-btn",
+    type: "button",
+    text: "Reset",
+    onclick: () => {
+      clockSec = 0;
+      clockDisplay.textContent = "00:00";
+    },
+  });
+  const clockBar = h("div", { class: "sp-clock" }, clockDisplay, clockToggleBtn, clockResetBtn);
+
+  function drawAnnotations() {
+    if (closed || index < 0) return;
+    const scene = scenes[index];
+    const anns = scene?.annotations || [];
+    if (!anns.length) {
+      annSvg.replaceChildren();
+      return;
+    }
+    const r = stageEl.getBoundingClientRect();
+    renderAnnotations(annSvg, anns, {
+      width: r.width,
+      height: r.height,
+      project: scene.stage.type === "map" ? stage.project : null,
+      s,
+    });
+  }
+
+  function onPointerMove(e) {
+    if (!laserOn) return;
+    const r = stageEl.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    const inside = x >= 0 && y >= 0 && x <= r.width && y <= r.height;
+    laserDot.hidden = !inside;
+    if (inside) laserDot.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  function toggleLaser(on = !laserOn) {
+    laserOn = !!on;
+    laserBtn.setAttribute("aria-pressed", String(laserOn));
+    root.classList.toggle("sp-laser-on", laserOn);
+    if (!laserOn) laserDot.hidden = true;
+  }
+
+  function setCurtain(mode) {
+    curtainMode = curtainMode === mode ? null : mode;
+    curtain.hidden = !curtainMode;
+    curtain.dataset.mode = curtainMode || "";
+  }
+
   function toggleNotes(on = !root.classList.contains("sp-notes-on")) {
     notes.hidden = !on || !scenes[index]?.notes;
     notesBtn.setAttribute("aria-pressed", String(on));
@@ -315,13 +408,30 @@ export function createPlayer(
     const type = scene.stage.type;
     const text = scene.narrative.trim();
     const link = rumbLinkEl(scene);
-    // Maps and pictures have their title and text in the card beside them (Tour mode).
-    card.hidden = layout === "scroll" || (type !== "map" && type !== "image") || (!scene.title && !text && !link);
+    // Maps, pictures and videos have their title and text in the card beside them (Tour mode).
+    const hasSideCard = type === "map" || type === "image" || type === "video";
+    card.hidden = layout === "scroll" || !hasSideCard || (!scene.title && !text && !link);
     card.replaceChildren(...(scene.title ? [h("h2", { text: scene.title })] : []), ...markdown(text), ...(link ? [link] : []));
     card.scrollTop = 0;
     if (type === "image") {
       figure.classList.toggle("sp-figure-wide", card.hidden);
       figure.replaceChildren(h("img", { src: scene.stage.src, alt: scene.stage.alt || scene.title || "Picture", decoding: "async" }));
+    } else if (type === "text") {
+      slideCard.dataset.align = scene.stage.align === "center" ? "center" : "left";
+      slideCard.replaceChildren(
+        h(
+          "div",
+          { class: "sp-slide-inner" },
+          scene.title ? h("h1", { text: scene.title }) : null,
+          ...markdown(text),
+        ),
+      );
+    } else if (type === "video") {
+      videoWrap.classList.toggle("sp-figure-wide", card.hidden);
+      videoEl.muted = !!scene.stage.muted;
+      videoEl.loop = !!scene.stage.loop;
+      videoEl.autoplay = !!scene.stage.autoplay;
+      videoEl.setAttribute("aria-label", scene.stage.alt || scene.title || "Video");
     } else if (type !== "map") {
       const known = scene.stage.type === "title";
       titleCard.replaceChildren(
@@ -334,7 +444,12 @@ export function createPlayer(
         ),
       );
     }
-    notes.replaceChildren(h("h2", { text: "Notes" }), ...markdown(scene.notes));
+    const nextScene = scenes[i + 1];
+    notes.replaceChildren(
+      h("div", { class: "sp-notes-head" }, h("h2", { text: "Notes" }), clockBar),
+      ...(scene.notes ? markdown(scene.notes) : [h("p", { class: "sp-notes-empty", text: "No presenter notes for this scene." })]),
+      nextScene ? h("p", { class: "sp-notes-next", text: "Next: " + sceneLabel(nextScene, i + 1) }) : null,
+    );
     notes.hidden = !root.classList.contains("sp-notes-on") || !scene.notes;
     live.textContent = announcement(scene, i, n);
   }
@@ -371,9 +486,19 @@ export function createPlayer(
         const transition = first ? { kind: "jump", ms: 0 } : scene.transition;
         const fading = transition.kind === "fade" && !reduced && transition.ms > 0;
         if (fading) await fadeTo(1, transition.ms / 2);
-        titleCard.hidden = scene.stage.type === "map" || scene.stage.type === "image";
-        figure.hidden = scene.stage.type !== "image";
-        if (scene.stage.type === "map") await stage.show(scene, transition);
+        const stype = scene.stage.type;
+        if (stype !== "video" && !videoEl.paused) videoEl.pause();
+        titleCard.hidden = stype === "map" || stype === "image" || stype === "text" || stype === "video";
+        slideCard.hidden = stype !== "text";
+        figure.hidden = stype !== "image";
+        videoWrap.hidden = stype !== "video";
+        if (stype === "video") {
+          const src = scene.stage.asset && assets ? await assets.getBlobUrl(scene.stage.asset) : scene.stage.src || "";
+          if (videoEl.getAttribute("src") !== src) videoEl.setAttribute("src", src);
+          if (scene.stage.autoplay) videoEl.play?.().catch(() => {});
+        }
+        if (stype === "map") await stage.show(scene, transition);
+        drawAnnotations();
         if (fading) await fadeTo(0, transition.ms / 2);
         if (token === seq && !closed && layout === "tour" && scene.advance.kind === "timer" && i < scenes.length - 1)
           timer = setTimeout(() => go(i + 1), scene.advance.seconds * 1000);
@@ -391,7 +516,10 @@ export function createPlayer(
     // Enter and Space press the focused button.
     if (!action || ((e.key === "Enter" || e.key === " ") && e.target.closest?.("button, a"))) return;
     if (action === "exit") {
-      if (doc.fullscreenElement) {
+      if (curtainMode) {
+        e.preventDefault();
+        setCurtain(null);
+      } else if (doc.fullscreenElement) {
         e.preventDefault();
         toggleFullscreen();
       } else if (allowExit) {
@@ -403,6 +531,9 @@ export function createPlayer(
     e.preventDefault();
     if (action === "notes") return toggleNotes();
     if (action === "fullscreen") return toggleFullscreen();
+    if (action === "laser") return toggleLaser();
+    if (action === "blank-black") return setCurtain("black");
+    if (action === "blank-white") return setCurtain("white");
     go(stepIndex(action, index, scenes.length));
   }
 
@@ -411,6 +542,12 @@ export function createPlayer(
     closed = true;
     seq++;
     clearTimeout(timer);
+    clearInterval(clockInterval);
+    clockInterval = 0;
+    if (!videoEl.paused) videoEl.pause();
+    stageResizeObs?.disconnect();
+    stageResizeObs = null;
+    root.removeEventListener("pointermove", onPointerMove);
     root.removeEventListener("scroll", onScroll);
     if (scrollRaf && win.cancelAnimationFrame) win.cancelAnimationFrame(scrollRaf);
     scrollRaf = 0;
@@ -438,9 +575,15 @@ export function createPlayer(
       for (const el of covered) el.inert = true;
       parent.append(root);
       stage.mount?.(mapHost);
+      stage.onRender?.(() => drawAnnotations());
       stage.onUserMove?.(() => {
         if (!closed && isInteractive(scenes[index])) backBtn.hidden = false;
       });
+      if (typeof win.ResizeObserver === "function") {
+        stageResizeObs = new win.ResizeObserver(() => drawAnnotations());
+        stageResizeObs.observe(stageEl);
+      }
+      root.addEventListener("pointermove", onPointerMove);
       win.addEventListener("keydown", onKey, true);
       if (layout === "scroll") root.addEventListener("scroll", onScroll, { passive: true });
       root.focus();

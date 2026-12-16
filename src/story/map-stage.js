@@ -34,10 +34,12 @@ export function createMapStage(storyDoc, assets, { reduced = false } = {}) {
     currentScene = null,
     interactive = true,
     moving = false,
-    userMoveCb = null;
+    userMoveCb = null,
+    renderCb = null;
 
   const byMapLayer = new Map();
   const sourceCache = new Map();
+  const onMapMove = () => renderCb?.();
 
   const notifyMove = () => {
     if (interactive && !moving) userMoveCb?.();
@@ -226,6 +228,7 @@ export function createMapStage(storyDoc, assets, { reduced = false } = {}) {
           map.on("styleimagemissing", () => addShapeImages(map));
           map.on("dragstart", notifyMove);
           map.on("movestart", (e) => e.originalEvent && notifyMove());
+          map.on("move", onMapMove);
           map.on("wheel", notifyMove);
           map.on("touchstart", notifyMove);
 
@@ -255,6 +258,7 @@ export function createMapStage(storyDoc, assets, { reduced = false } = {}) {
           addShapeImages(map);
           applyTileStates(scene);
           updateOverlays(scene);
+          renderCb?.();
           globalThis.__storyStage = { map, doc: storyDoc };
         } else {
           map.setStyle(style, { diff: true });
@@ -288,6 +292,14 @@ export function createMapStage(storyDoc, assets, { reduced = false } = {}) {
 
     onUserMove(cb) {
       userMoveCb = cb;
+    },
+
+    onRender(cb) {
+      renderCb = cb;
+    },
+
+    project(lngLat) {
+      return map ? map.project(lngLat) : null;
     },
 
     resize() {
