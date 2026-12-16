@@ -91,6 +91,10 @@
   height: 100%;
   object-fit: cover;
 }
+/* A picture (an R plot, say) is shown whole. */
+.story-thumb.picture img {
+  object-fit: contain;
+}
 .story-thumb.title span {
   padding: 0 4px;
   font-size: 0.62rem;

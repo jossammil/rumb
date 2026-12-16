@@ -64,6 +64,29 @@
 .sp-title-inner {
   max-width: 48rem;
 }
+/* A picture scene: the picture fills the stage beside the card. */
+.sp-figure {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 64px calc(min(26rem, 100% - 32px) + 40px) 88px 32px;
+  background: var(--sp-bg);
+}
+.sp-figure[hidden] {
+  display: none;
+}
+.sp-figure.sp-figure-wide {
+  padding-right: 32px;
+}
+.sp-figure img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.35);
+}
 .story-player h1,
 .story-player h2,
 .story-player h3,
@@ -301,6 +324,13 @@
   clip-path: inset(50%);
 }
 @media (max-width: 700px) {
+  .sp-figure,
+  .sp-figure.sp-figure-wide {
+    padding: 56px 8px 45%;
+  }
+  .sp-figure.sp-figure-wide {
+    padding-bottom: 80px;
+  }
   .sp-card {
     top: auto;
     right: 8px;

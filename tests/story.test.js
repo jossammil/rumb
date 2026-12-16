@@ -4,10 +4,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  IMAGE_MAX,
+  addImageScene,
   addScene,
   createStory,
   duplicateScene,
   freshId,
+  isImageSource,
   makeScene,
   moveScene,
   normalizeScene,
@@ -88,6 +91,34 @@ test("saved stories are checked: bad scenes dropped, fields clamped, unknown sta
   assert.equal(normalizeView({ center: [-90, 32] }), null);
   assert.equal(normalizeScene({ id: "x", stage: { type: "map", view } }).stage.snapshot, null);
   assert.equal(normalizeStories("x").length, 0);
+});
+
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+test("a picture scene keeps a safe image, its description and where it came from", () => {
+  assert.equal(isImageSource(PNG), true);
+  assert.equal(isImageSource("data:image/svg+xml;base64,PHN2Zy8+"), true);
+  for (const bad of ["https://example.com/a.png", "javascript:alert(1)", "data:text/html;base64,PGI+", "data:image/png;base64,ab cd", "data:image/png,raw", 42])
+    assert.equal(isImageSource(bad), false, String(bad));
+  assert.equal(isImageSource("data:image/png;base64," + "A".repeat(IMAGE_MAX)), false);
+  const scene = normalizeScene({ id: "scene1", title: "Rates", stage: { type: "image", src: PNG, alt: " A bar chart ", source: "DENR", extra: 1 } });
+  assert.deepEqual(scene.stage, { type: "image", src: PNG, alt: "A bar chart", source: "DENR" });
+  assert.equal(normalizeScene({ id: "scene1", stage: { type: "image", src: "https://example.com/a.png" } }), null);
+});
+
+test("a picture from DENR joins a chosen story, or a new one", () => {
+  const { stories } = createStory([], { title: "Coast" });
+  const added = addImageScene(stories, "story1", { title: "Rates by county", narrative: "From R.", src: PNG, alt: "Bars", source: "DENR" });
+  assert.equal(added.stories.length, 1);
+  assert.equal(added.story.scenes.length, 1);
+  assert.equal(added.scene.stage.type, "image");
+  assert.equal(added.scene.transition.kind, "fade");
+  assert.equal(added.stories[0], added.story);
+  const fresh = addImageScene(added.stories, "", { title: "Model", src: PNG, storyTitle: "From R" });
+  assert.deepEqual(fresh.stories.map((s) => s.title), ["Coast", "From R"]);
+  assert.equal(fresh.story.scenes[0].title, "Model");
+  assert.throws(() => addImageScene(stories, "story9", { src: PNG }), /no longer in the project/);
+  assert.throws(() => addImageScene(stories, "story1", { src: "https://x/y.png" }), /PNG, JPEG, WebP or SVG/);
 });
 
 test("stories live in the project state and never travel in a share link", () => {
