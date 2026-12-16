@@ -9,6 +9,7 @@
 // story/core except ui/dom.js.
 import { h, icon, s } from "../../ui/dom.js";
 import { renderAnnotations } from "./annotations.js";
+import { activeCue, parseVtt } from "./captions.js";
 import { parseMarkdown, toNodes } from "./markdown.js";
 import { sceneLabel } from "./model.js";
 
@@ -32,6 +33,8 @@ const KEYS = {
   l: "laser",
   b: "blank-black",
   w: "blank-white",
+  c: "captions",
+  m: "mute",
 };
 
 const SCROLL_NATIVE_KEYS = new Set(["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "Home", "End"]);
@@ -76,13 +79,19 @@ export function createPlayer(
 ) {
   const scenes = story.scenes;
   const doc = win.document;
+  const hasNarration = scenes.some((sc) => !!sc.narration) || initialLayout === "narrated";
+  const hasCaptions = scenes.some((sc) => !!sc.captions);
   let index = -1,
     seq = 0,
     timer = 0,
     closed = false,
-    layout = initialLayout === "scroll" ? "scroll" : "tour",
+    layout = initialLayout === "scroll" ? "scroll" : initialLayout === "narrated" ? "narrated" : "tour",
     exploring = false,
     laserOn = false,
+    captionsOn = true,
+    muted = false,
+    currentCues = [],
+    activeMedia = null,
     curtainMode = null,
     clockSec = 0,
     clockRunning = false,
@@ -96,15 +105,51 @@ export function createPlayer(
     queue = Promise.resolve();
 
   const mapHost = h("div", { class: "sp-map" });
-  const titleCard = h("div", { class: "sp-title", hidden: true, onclick: () => layout === "tour" && go(index + 1) });
+  const titleCard = h("div", { class: "sp-title", hidden: true, onclick: () => layout !== "scroll" && go(index + 1) });
   const slideCard = h("div", { class: "sp-slide", hidden: true });
   const figure = h("figure", { class: "sp-figure", hidden: true });
   const videoEl = h("video", { class: "sp-video-el", controls: true, playsinline: true });
   const videoWrap = h("div", { class: "sp-video", hidden: true }, videoEl);
+  const narAudio = h("audio", { class: "sp-nar-audio", preload: "auto" });
+  const narPip = h("video", { class: "sp-nar-pip", hidden: true, playsinline: true, preload: "auto" });
+  const captionBox = h("div", { class: "sp-captions", hidden: true, role: "region", "aria-label": "Captions" });
   const annSvg = s("svg", { class: "sp-annotations", "aria-hidden": "true" });
   const laserDot = h("div", { class: "sp-laser", hidden: true, "aria-hidden": "true" });
   const fade = h("div", { class: "sp-fade", "aria-hidden": "true" });
   const curtain = h("div", { class: "sp-curtain", hidden: true, onclick: () => setCurtain(null) });
+
+  // Narration transport bar (play/pause, mute, scrubber, time).
+  const narPlayBtn = h("button", {
+    class: "sp-nar-btn sp-nar-play",
+    type: "button",
+    "aria-label": "Play or pause narration",
+    text: "Play",
+    onclick: () => toggleNarrationPlay(),
+  });
+  const narMuteBtn = h("button", {
+    class: "sp-nar-btn sp-nar-mute",
+    type: "button",
+    "aria-label": "Mute narration",
+    text: "Mute",
+    onclick: () => toggleMute(),
+  });
+  const narSeek = h("input", {
+    class: "sp-nar-seek",
+    type: "range",
+    min: 0,
+    max: 100,
+    step: 0.1,
+    value: 0,
+    "aria-label": "Narration position",
+    oninput: (e) => {
+      if (activeMedia && Number.isFinite(activeMedia.duration) && activeMedia.duration > 0) {
+        activeMedia.currentTime = (Number(e.target.value) / 100) * activeMedia.duration;
+        syncCaption();
+      }
+    },
+  });
+  const narTime = h("span", { class: "sp-nar-time", text: "00:00" });
+  const narBar = h("div", { class: "sp-nar-bar", hidden: true }, narPlayBtn, narSeek, narTime, narMuteBtn);
 
   const exploreBtn = h("button", {
     class: "sp-action sp-explore",
@@ -146,12 +191,27 @@ export function createPlayer(
   const nextBtn = button("sp-next", "Next scene", "chevron-right", () => go(index + 1), "→");
   const notesBtn = button("sp-notes-btn", "Presenter notes", "list", () => toggleNotes(), "S");
   const laserBtn = button("sp-laser-btn", "Laser pointer", "locate", () => toggleLaser(), "L");
+  const ccBtn = hasCaptions
+    ? h("button", {
+        class: "sp-btn sp-cc-btn",
+        type: "button",
+        title: "Captions (C)",
+        "aria-label": "Toggle captions",
+        "aria-pressed": "true",
+        text: "CC",
+        onclick: () => toggleCaptions(),
+      })
+    : null;
+  const nextLayoutMode = () => {
+    if (!hasNarration) return layout === "tour" ? "scroll" : "tour";
+    return layout === "tour" ? "scroll" : layout === "scroll" ? "narrated" : "tour";
+  };
   const layoutBtn = allowLayoutToggle
     ? h("button", {
         class: "sp-pill sp-layout-btn",
         type: "button",
-        title: "Switch between Tour and Scroll layouts",
-        onclick: () => setLayout(layout === "tour" ? "scroll" : "tour"),
+        title: "Switch story layout",
+        onclick: () => setLayout(nextLayoutMode()),
       })
     : null;
 
@@ -195,7 +255,7 @@ export function createPlayer(
   });
   const scrollPane = h("div", { class: "sp-scroll", hidden: layout !== "scroll" }, ...stepEls);
 
-  const stageEl = h("div", { class: "sp-stage" }, mapHost, titleCard, slideCard, figure, videoWrap, annSvg, laserDot, fade, stageActions);
+  const stageEl = h("div", { class: "sp-stage" }, mapHost, titleCard, slideCard, figure, videoWrap, narAudio, narPip, annSvg, captionBox, laserDot, fade, stageActions);
 
   const root = h(
     "div",
@@ -218,6 +278,7 @@ export function createPlayer(
     ),
     card,
     notes,
+    narBar,
     h(
       "nav",
       { class: "sp-bar", "aria-label": "Story" },
@@ -227,6 +288,7 @@ export function createPlayer(
       nextBtn,
       notesBtn,
       laserBtn,
+      ccBtn,
       button("sp-full", "Full screen", "expand", () => toggleFullscreen(), "F"),
     ),
     curtain,
@@ -235,15 +297,16 @@ export function createPlayer(
 
   function syncLayoutBtn() {
     if (!layoutBtn) return;
-    layoutBtn.textContent = layout === "tour" ? "Scroll view" : "Tour view";
-    layoutBtn.setAttribute("aria-pressed", String(layout === "scroll"));
+    const next = nextLayoutMode();
+    layoutBtn.textContent = next === "scroll" ? "Scroll view" : next === "narrated" ? "Narrated view" : "Tour view";
+    layoutBtn.setAttribute("aria-pressed", String(layout !== "tour"));
   }
   syncLayoutBtn();
 
   function isInteractive(scene) {
     if (!scene || scene.stage.type !== "map") return false;
     if (scene.stage.locked) return false;
-    return layout === "tour" ? true : exploring;
+    return layout === "scroll" ? exploring : true;
   }
 
   function syncInteractive(scene) {
@@ -282,7 +345,7 @@ export function createPlayer(
   }
 
   function setLayout(next) {
-    const mode = next === "scroll" ? "scroll" : "tour";
+    const mode = next === "scroll" ? "scroll" : next === "narrated" ? "narrated" : "tour";
     if (mode === layout) return;
     layout = mode;
     root.dataset.layout = layout;
@@ -293,6 +356,9 @@ export function createPlayer(
     if (index >= 0) {
       drawChrome(scenes[index], index);
       syncInteractive(scenes[index]);
+      if (layout === "narrated" && activeMedia && activeMedia.paused) {
+        activeMedia.play?.().catch(() => {});
+      }
     }
     if (layout === "scroll") {
       if (index >= 0 && stepEls[index]) {
@@ -337,6 +403,83 @@ export function createPlayer(
     },
   });
   const clockBar = h("div", { class: "sp-clock" }, clockDisplay, clockToggleBtn, clockResetBtn);
+
+  function syncCaption() {
+    if (!captionsOn || !currentCues.length) {
+      captionBox.hidden = true;
+      return;
+    }
+    const t = activeMedia ? activeMedia.currentTime : 0;
+    const cue = activeCue(currentCues, t);
+    if (cue) {
+      captionBox.textContent = cue.text;
+      captionBox.hidden = false;
+    } else {
+      captionBox.hidden = true;
+    }
+  }
+
+  function syncNarBar() {
+    if (!activeMedia || activeMedia === videoEl) {
+      narBar.hidden = true;
+      return;
+    }
+    narBar.hidden = false;
+    narPlayBtn.textContent = activeMedia.paused ? "Play" : "Pause";
+    narMuteBtn.textContent = muted ? "Unmute" : "Mute";
+    const cur = activeMedia.currentTime || 0;
+    const dur = Number.isFinite(activeMedia.duration) && activeMedia.duration > 0 ? activeMedia.duration : scenes[index]?.narration?.duration || 0;
+    narSeek.value = dur > 0 ? String(Math.min(100, (cur / dur) * 100)) : "0";
+    narTime.textContent = dur > 0 ? `${fmtClock(Math.floor(cur))} / ${fmtClock(Math.floor(dur))}` : fmtClock(Math.floor(cur));
+  }
+
+  function toggleNarrationPlay() {
+    if (!activeMedia || activeMedia === videoEl) return;
+    if (activeMedia.paused) activeMedia.play?.().catch(() => {});
+    else activeMedia.pause();
+    syncNarBar();
+  }
+
+  function toggleMute(on = !muted) {
+    muted = !!on;
+    narAudio.muted = muted;
+    narPip.muted = muted;
+    syncNarBar();
+  }
+
+  function toggleCaptions(on = !captionsOn) {
+    captionsOn = !!on;
+    ccBtn?.setAttribute("aria-pressed", String(captionsOn));
+    syncCaption();
+  }
+
+  function stopNarration() {
+    if (!narAudio.paused) narAudio.pause();
+    if (!narPip.paused) narPip.pause();
+    narPip.hidden = true;
+    activeMedia = null;
+    narBar.hidden = true;
+    captionBox.hidden = true;
+  }
+
+  for (const media of [narAudio, narPip, videoEl]) {
+    media.addEventListener("timeupdate", () => {
+      if (media === activeMedia) {
+        syncCaption();
+        syncNarBar();
+      }
+    });
+    media.addEventListener("play", () => media === activeMedia && syncNarBar());
+    media.addEventListener("pause", () => media === activeMedia && syncNarBar());
+    media.addEventListener("loadedmetadata", () => media === activeMedia && syncNarBar());
+    media.addEventListener("ended", () => {
+      if (media !== activeMedia) return;
+      syncNarBar();
+      if (!closed && layout === "narrated" && index < scenes.length - 1) {
+        go(index + 1);
+      }
+    });
+  }
 
   function drawAnnotations() {
     if (closed || index < 0) return;
@@ -472,6 +615,8 @@ export function createPlayer(
     const token = ++seq;
     clearTimeout(timer);
     const scene = scenes[i];
+    currentCues = parseVtt(scene.captions || "");
+    stopNarration();
     drawChrome(scene, i);
     syncInteractive(scene);
     if (layout === "scroll" && !fromScroll && stepEls[i]) {
@@ -495,13 +640,32 @@ export function createPlayer(
         if (stype === "video") {
           const src = scene.stage.asset && assets ? await assets.getBlobUrl(scene.stage.asset) : scene.stage.src || "";
           if (videoEl.getAttribute("src") !== src) videoEl.setAttribute("src", src);
-          if (scene.stage.autoplay) videoEl.play?.().catch(() => {});
+          activeMedia = videoEl;
+          syncCaption();
+          if (scene.stage.autoplay || layout === "narrated") videoEl.play?.().catch(() => {});
+        }
+        if (scene.narration) {
+          const nsrc = scene.narration.asset && assets ? await assets.getBlobUrl(scene.narration.asset) : scene.narration.src || "";
+          const el = scene.narration.kind === "video" ? narPip : narAudio;
+          if (el.getAttribute("src") !== nsrc) el.setAttribute("src", nsrc);
+          el.currentTime = 0;
+          el.muted = muted;
+          narPip.hidden = scene.narration.kind !== "video";
+          activeMedia = el;
+          syncNarBar();
+          syncCaption();
+          if (layout === "narrated") el.play?.().catch(() => {});
         }
         if (stype === "map") await stage.show(scene, transition);
         drawAnnotations();
         if (fading) await fadeTo(0, transition.ms / 2);
-        if (token === seq && !closed && layout === "tour" && scene.advance.kind === "timer" && i < scenes.length - 1)
-          timer = setTimeout(() => go(i + 1), scene.advance.seconds * 1000);
+        if (token === seq && !closed && i < scenes.length - 1) {
+          if (layout === "tour" && scene.advance.kind === "timer") {
+            timer = setTimeout(() => go(i + 1), scene.advance.seconds * 1000);
+          } else if (layout === "narrated" && !scene.narration && stype !== "video") {
+            timer = setTimeout(() => go(i + 1), (scene.advance.seconds || 6) * 1000);
+          }
+        }
       })
       .catch(onError);
   }
@@ -534,6 +698,8 @@ export function createPlayer(
     if (action === "laser") return toggleLaser();
     if (action === "blank-black") return setCurtain("black");
     if (action === "blank-white") return setCurtain("white");
+    if (action === "captions") return toggleCaptions();
+    if (action === "mute") return toggleMute();
     go(stepIndex(action, index, scenes.length));
   }
 
@@ -544,6 +710,7 @@ export function createPlayer(
     clearTimeout(timer);
     clearInterval(clockInterval);
     clockInterval = 0;
+    stopNarration();
     if (!videoEl.paused) videoEl.pause();
     stageResizeObs?.disconnect();
     stageResizeObs = null;
