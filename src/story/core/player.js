@@ -459,6 +459,7 @@ export function createPlayer(
     narPip.hidden = true;
     activeMedia = null;
     narBar.hidden = true;
+    captionBox.textContent = "";
     captionBox.hidden = true;
   }
 
