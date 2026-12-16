@@ -9,9 +9,8 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./viewer.css";
 import { Protocol } from "pmtiles";
 import workerSource from "map-worker:source";
-import { featureTitle, popupRows } from "../catalog/popup.js";
 import { addShapeImages } from "../map/shapes.js";
-import { sizeLegend } from "../map/legend.js";
+import { legendSection, popupContent } from "./parts.js";
 import { h } from "../ui/dom.js";
 
 const FORMAT = "rumb-map",
@@ -128,41 +127,6 @@ async function start() {
     const layers = [...byMapLayer.keys()].filter((id) => map.getLayer(id));
     map.getCanvas().style.cursor = layers.length && map.queryRenderedFeatures(e.point, { layers }).length ? "pointer" : "";
   });
-}
-
-function popupContent(layer, props, id) {
-  const { labelField, subtitle, meta, config } = layer.popup;
-  const rows = popupRows(meta, props, { skip: [labelField], config });
-  return h(
-    "div",
-    { class: "popup" },
-    h("h3", { text: featureTitle(props, props.__rumb_id ?? id, labelField) }),
-    h("p", { class: "subtle", text: subtitle || layer.name }),
-    rows.length > 0 &&
-      h(
-        "dl",
-        null,
-        rows.map((r) => [h("dt", { text: r.label }), h("dd", null, r.href ? h("a", { href: r.href, target: "_blank", rel: "noopener", text: r.text }) : r.text)]),
-      ),
-  );
-}
-
-/** A layer's legend as rumb's legend specs describe it (panels/style.js legendSpecs). */
-function legendSection(spec) {
-  const swatch = (item) =>
-    item.src
-      ? h("img", { src: item.src, alt: "", width: 16, height: 16 })
-      : h("span", { class: "swatch " + (spec.kind || "polygon"), style: { "--c": item.color } });
-  return h(
-    "section",
-    { dataset: { legend: spec.id } },
-    h("h2", { text: spec.name }),
-    spec.title && h("p", { class: "subtle", text: spec.title }),
-    spec.ramp && h("div", { class: "ramp", style: { background: "linear-gradient(to right, " + spec.ramp.join(", ") + ")" } }),
-    spec.items?.length > 0 && h("ul", null, spec.items.map((item) => h("li", null, swatch(item), h("span", { text: item.text || "" })))),
-    spec.more > 0 && h("p", { class: "subtle", text: "and " + spec.more + " more" }),
-    spec.sizes?.items.length > 0 && sizeLegend(spec.sizes),
-  );
 }
 
 start().catch((e) => fail("This map could not open: " + e.message));

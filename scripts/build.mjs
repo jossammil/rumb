@@ -234,6 +234,36 @@ async function writeViewer() {
   for (const [name, bytes] of Object.entries(viewerFiles)) await writeFile(`dist/${viewerFolder}/${name}`, bytes);
 }
 
+// 3e. The standalone story player (src/story/player-entry.js: MapLibre,
+//     PMTiles and story/core, built as an IIFE so exported .story.html files
+//     open directly from file://) in a content-hashed vendor folder.
+const storyBuild = await build({
+  entryPoints: { player: "src/story/player-entry.js" },
+  bundle: true,
+  format: "iife",
+  outdir: "story-out",
+  write: false,
+  platform: "browser",
+  target,
+  minify: !debug && !watch,
+  legalComments: "none",
+  logLevel: "warning",
+  plugins: [mapWorker],
+});
+const storyFiles = {
+  "player.js": storyBuild.outputFiles.find((f) => f.path.endsWith("player.js")).contents,
+  "player.css": storyBuild.outputFiles.find((f) => f.path.endsWith("player.css")).contents,
+  "THIRD-PARTY.txt": viewerFiles["THIRD-PARTY.txt"].replace("The viewer of this map", "The player of this story"),
+};
+const storyHash = createHash("sha256");
+for (const [name, bytes] of Object.entries(storyFiles)) storyHash.update(name).update(bytes);
+const storyFolder = "vendor/story-" + storyHash.digest("hex").slice(0, 10);
+options.define.__STORY_FOLDER__ = JSON.stringify(storyFolder);
+async function writeStory() {
+  await mkdir("dist/" + storyFolder, { recursive: true });
+  for (const [name, bytes] of Object.entries(storyFiles)) await writeFile(`dist/${storyFolder}/${name}`, bytes);
+}
+
 async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -261,6 +291,7 @@ if (watch) {
   const ctx = await context({ ...options, plugins: [...options.plugins, recopy] });
   await writeDeck();
   await writeViewer();
+  await writeStory();
   await ctx.watch();
   await (await context(bootOptions)).watch();
   await import("./serve.mjs");
@@ -269,6 +300,7 @@ if (watch) {
   const result = await build(options);
   await writeDeck();
   await writeViewer();
+  await writeStory();
   const bootBytes = (await build(bootOptions)).metafile.outputs["dist/boot.js"].bytes;
   if (!debug && bootBytes > BOOT_LIMIT)
     throw new Error(`dist/boot.js is ${bootBytes} bytes; the boot screen must stay under ${BOOT_LIMIT}.`);

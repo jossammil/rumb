@@ -20,6 +20,8 @@ export const TRANSITIONS = {
 };
 /** When a scene moves on: on a click or key, or by itself after some seconds. */
 export const ADVANCES = { click: "On click", timer: "After a time" };
+/** How a story is laid out when presented or exported. */
+export const LAYOUTS = { tour: "Tour (step by step)", scroll: "Scroll (sidecar)" };
 /** Stage types this version draws; a scene of another type (a newer rumb's) is kept as it is. */
 export const STAGE_TYPES = ["map", "title", "image"];
 export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600, alt: 1000, source: 80 };
@@ -61,12 +63,16 @@ function plain(value) {
   }
 }
 
+const SAFE_HTTP = /^https?:\/\/[^\s<>"']+$/;
+
 function normalizeStage(raw) {
   const type = typeof raw?.type === "string" ? raw.type : "";
   if (type === "map") {
     const view = normalizeView(raw.view);
     if (!view) return null;
-    return { type, view, snapshot: plain(raw.snapshot) };
+    const out = { type, view, snapshot: plain(raw.snapshot), locked: !!raw.locked };
+    if (typeof raw.rumbUrl === "string" && SAFE_HTTP.test(raw.rumbUrl)) out.rumbUrl = raw.rumbUrl;
+    return out;
   }
   if (type === "title") return { type };
   // A picture, such as a plot sent from DENR: `source` says where it came from.
@@ -125,6 +131,7 @@ export function normalizeStory(raw) {
     title: text(raw.title, LIMITS.title).trim() || "Untitled story",
     subtitle: text(raw.subtitle, LIMITS.title).trim(),
     author: text(raw.author, LIMITS.title).trim(),
+    layout: LAYOUTS[raw.layout] ? raw.layout : "tour",
     scenes,
   };
 }
@@ -155,9 +162,9 @@ export function freshId(prefix, taken) {
 }
 
 /** A new, empty story added to the list: → { stories, story }. */
-export function createStory(stories, { title = "", subtitle = "", author = "" } = {}) {
+export function createStory(stories, { title = "", subtitle = "", author = "", layout = "tour" } = {}) {
   if (stories.length >= MAX_STORIES) throw new Error("A project keeps up to " + MAX_STORIES + " stories.");
-  const story = normalizeStory({ id: freshId("story", stories.map((s) => s.id)), title, subtitle, author, scenes: [] });
+  const story = normalizeStory({ id: freshId("story", stories.map((s) => s.id)), title, subtitle, author, layout, scenes: [] });
   return { stories: [...stories, story], story };
 }
 

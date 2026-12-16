@@ -129,12 +129,85 @@
 }
 .sp-top {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   top: 12px;
   left: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.sp-pill {
+  padding: 6px 12px;
+  color: #fff;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  background: rgb(0 0 0 / 0.58);
+  border: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.sp-pill:hover {
+  background: rgb(0 0 0 / 0.8);
+  border-color: rgb(255 255 255 / 0.55);
+}
+.sp-pill[aria-pressed="true"] {
+  background: var(--sp-accent);
+  border-color: transparent;
+}
+.sp-stage-actions {
+  position: absolute;
+  z-index: 3;
+  bottom: 18px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.sp-action {
+  pointer-events: auto;
+  padding: 7px 14px;
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: rgb(14 16 19 / 0.82);
+  border: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 999px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+}
+.sp-action:hover {
+  background: rgb(14 16 19 / 0.96);
+  border-color: rgb(255 255 255 / 0.6);
+}
+.sp-action[aria-pressed="true"] {
+  background: var(--sp-accent);
+  border-color: transparent;
+}
+.sp-action[hidden] {
+  display: none;
+}
+.sp-map.sp-locked {
+  pointer-events: none;
+}
+.sp-rumb-wrap {
+  margin: 0.9em 0 0.4em;
+  padding-top: 0.6em;
+  border-top: 1px solid rgb(0 0 0 / 0.1);
+}
+.sp-rumb-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--sp-accent);
+  text-decoration: none;
+}
+.sp-rumb-link:hover {
+  text-decoration: underline;
 }
 .sp-story {
   max-width: 40vw;
@@ -323,6 +396,104 @@
   white-space: nowrap;
   clip-path: inset(50%);
 }
+/* Scroll (sidecar) layout: sticky map on the left, narrative cards on the right. */
+.story-player[data-layout="scroll"] {
+  display: grid;
+  grid-template-columns: 1fr minmax(20rem, 26rem);
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.story-player[data-layout="scroll"] .sp-stage {
+  position: sticky;
+  inset: auto;
+  top: 0;
+  height: 100dvh;
+  min-width: 0;
+}
+.story-player[data-layout="scroll"] .sp-top {
+  position: fixed;
+}
+.story-player[data-layout="scroll"] .sp-bar,
+.story-player[data-layout="scroll"] .sp-card {
+  display: none;
+}
+.story-player[data-layout="scroll"] .sp-figure {
+  padding: 56px 24px 32px;
+}
+.sp-scroll {
+  position: relative;
+  z-index: 2;
+  padding: 16vh 20px 35vh;
+  background: #14171c;
+}
+.sp-scroll[hidden] {
+  display: none;
+}
+.sp-step {
+  min-height: 75vh;
+  display: flex;
+  align-items: center;
+  padding: 16px 0;
+}
+.sp-step-card {
+  width: 100%;
+  padding: 20px 22px 14px;
+  color: var(--sp-card-fg);
+  font-size: 1rem;
+  line-height: 1.55;
+  background: var(--sp-card);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
+  border: 2px solid transparent;
+  transition: border-color 150ms ease, opacity 150ms ease;
+  opacity: 0.72;
+}
+.sp-step.active .sp-step-card {
+  opacity: 1;
+  border-color: var(--sp-accent);
+}
+.sp-step-kicker {
+  margin-bottom: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--sp-card-muted);
+  font-variant-numeric: tabular-nums;
+}
+.sp-step-card h1,
+.sp-step-card h2 {
+  margin: 0 0 0.5em;
+  font-size: 1.35rem;
+  line-height: 1.25;
+}
+.sp-step-card p,
+.sp-step-card ul,
+.sp-step-card ol,
+.sp-step-card blockquote {
+  margin: 0 0 0.8em;
+}
+.sp-step-card ul,
+.sp-step-card ol {
+  padding-left: 1.3em;
+}
+.sp-step-card a {
+  color: var(--sp-accent);
+}
+.sp-step-byline {
+  color: var(--sp-card-muted);
+  font-size: 0.9rem;
+}
+.sp-step-notes {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(0 0 0 / 0.1);
+  font-size: 0.88rem;
+  color: var(--sp-card-muted);
+}
+.sp-step-notes summary {
+  cursor: pointer;
+  font-weight: 600;
+}
 @media (max-width: 700px) {
   .sp-figure,
   .sp-figure.sp-figure-wide {
@@ -339,8 +510,38 @@
     width: auto;
     max-height: 42%;
   }
+  .sp-stage-actions {
+    bottom: 72px;
+    right: 10px;
+  }
   .sp-story,
   .sp-dots {
     display: none;
+  }
+  /* Phone Scroll view: sticky stage on top, cards scroll below/over it. */
+  .story-player[data-layout="scroll"] {
+    display: block;
+  }
+  .story-player[data-layout="scroll"] .sp-stage {
+    position: sticky;
+    top: 0;
+    height: 48dvh;
+    z-index: 1;
+  }
+  .story-player[data-layout="scroll"] .sp-stage-actions {
+    bottom: 10px;
+    right: 10px;
+  }
+  .story-player[data-layout="scroll"] .sp-scroll {
+    z-index: 2;
+    padding: 12px 10px 42vh;
+    background: transparent;
+  }
+  .story-player[data-layout="scroll"] .sp-step {
+    min-height: 55vh;
+    align-items: flex-start;
+  }
+  .story-player[data-layout="scroll"] .sp-step-card {
+    background: rgb(255 255 255 / 0.95);
   }
 }
