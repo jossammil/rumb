@@ -21,8 +21,17 @@ export const TRANSITIONS = {
 /** When a scene moves on: on a click or key, or by itself after some seconds. */
 export const ADVANCES = { click: "On click", timer: "After a time" };
 /** Stage types this version draws; a scene of another type (a newer rumb's) is kept as it is. */
-export const STAGE_TYPES = ["map", "title"];
-export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600 };
+export const STAGE_TYPES = ["map", "title", "image"];
+export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600, alt: 1000, source: 80 };
+/**
+ * An image stage holds its picture: a PNG, JPEG, WebP or SVG data URL up to
+ * this size. It is drawn by an <img>, so an SVG's scripts never run.
+ */
+export const IMAGE_MAX = 8 * 1024 * 1024;
+const IMAGE_SRC = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/** True when `src` is a picture an image stage can hold. */
+export const isImageSource = (src) => typeof src === "string" && src.length <= IMAGE_MAX && IMAGE_SRC.test(src);
 /** A thumbnail is a small JPEG or PNG data URL; anything larger is dropped. */
 const THUMB_MAX = 96 * 1024;
 
@@ -60,6 +69,11 @@ function normalizeStage(raw) {
     return { type, view, snapshot: plain(raw.snapshot) };
   }
   if (type === "title") return { type };
+  // A picture, such as a plot sent from DENR: `source` says where it came from.
+  if (type === "image") {
+    if (!isImageSource(raw.src)) return null;
+    return { type, src: raw.src, alt: text(raw.alt, LIMITS.alt).trim(), source: text(raw.source, LIMITS.source).trim() };
+  }
   // A stage a newer version made: kept, but only as plain data.
   return type ? { ...plain(raw), type } : null;
 }
@@ -184,6 +198,22 @@ export function duplicateScene(story, id) {
   if (!scene) return story;
   const copy = makeScene(story, { ...scene, title: scene.title ? scene.title + " (copy)" : "" });
   return addScene(story, copy, id);
+}
+
+/**
+ * Adds a picture as the last scene of story `storyId`, or of a new story
+ * titled `storyTitle` when `storyId` is empty: → { stories, story, scene }.
+ * `fields`: title, narrative, notes, src, alt, source.
+ */
+export function addImageScene(stories, storyId, { title = "", narrative = "", notes = "", src, alt = "", source = "", storyTitle = "" } = {}) {
+  if (!isImageSource(src)) throw new Error("Send a PNG, JPEG, WebP or SVG picture up to " + IMAGE_MAX / 1024 / 1024 + " MB.");
+  let list = stories,
+    story = storyId ? stories.find((s) => s.id === storyId) : null;
+  if (storyId && !story) throw new Error("That story is no longer in the project. Choose another.");
+  if (!story) ({ stories: list, story } = createStory(stories, { title: storyTitle }));
+  const scene = makeScene(story, { title, narrative, notes, stage: { type: "image", src, alt, source }, transition: { kind: "fade" } });
+  const next = addScene(story, scene);
+  return { stories: list.map((s) => (s.id === next.id ? next : s)), story: next, scene };
 }
 
 /** The list with one story's fields changed. */

@@ -4,6 +4,7 @@
 // have no DOM dependency so node --test covers the contract and codec.
 import { featureId } from "./features.js";
 import { fromWKB } from "../data/writers.js";
+import { IMAGE_MAX, addImageScene } from "../story/core/model.js";
 
 export const BRIDGE_VERSION = 1;
 export const BRIDGE_CHANNEL_PREFIX = "rumb-denr-v1-";
@@ -18,6 +19,9 @@ export const BRIDGE_CAPABILITIES = Object.freeze({
   maxFeatures: BRIDGE_MAX_FEATURES,
   maxJsonBytes: BRIDGE_MAX_JSON_BYTES,
   maxParquetBytes: BRIDGE_MAX_PARQUET_BYTES,
+  // DENR can add plots to a story ("stories", "story.add"); older peers ignore this.
+  story: true,
+  maxImageBytes: IMAGE_MAX,
 });
 
 const GEOM_TYPES = new Set(["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"]);
@@ -441,6 +445,32 @@ export function createBridge(app) {
       await app.setMeasure(p.numeric ? p.field : "");
       const message = (previous ? "Updated " : "Added ") + displayName + " · " + features.length.toLocaleString() + " features";
       return { id: layer.id, name: displayName, count: features.length, updated: !!previous, message };
+    },
+    /** The project's stories, so DENR can choose where a picture goes. */
+    stories() {
+      return {
+        list: (app.state.stories || []).map((s) => ({ id: s.id, title: s.title, scenes: s.scenes.length })),
+        capabilities: BRIDGE_CAPABILITIES,
+      };
+    },
+    /**
+     * Adds a picture from DENR (a plot) as the last scene of story `p.story`,
+     * or of a new story titled `p.storyTitle`. One undo step.
+     */
+    addStoryScene(p = {}) {
+      const { stories, story, scene } = addImageScene(app.state.stories || [], p.story || "", {
+        title: p.title,
+        narrative: p.narrative,
+        src: p.src,
+        alt: p.alt,
+        source: p.source || "DENR",
+        storyTitle: p.storyTitle || "From DENR",
+      });
+      app.autosave?.checkpoint();
+      app.store.set({ stories });
+      const at = story.scenes.length;
+      const message = "Added " + (scene.title ? "“" + scene.title + "”" : "a picture") + " to “" + story.title + "” as scene " + at + ".";
+      return { story: story.id, scene: scene.id, index: at - 1, message };
     },
     subscribe(fn) {
       listeners.add(fn);

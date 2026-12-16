@@ -44,6 +44,12 @@ export function connectBridge(app, room = crypto.randomUUID(), onState = () => {
     "map",
     async (action, payload) => {
       if (action === "targets") return app.bridge.targets();
+      if (action === "stories") return app.bridge.stories();
+      if (action === "story.add") {
+        const res = app.bridge.addStoryScene(payload);
+        app.notify(res.message);
+        return res.message;
+      }
       if (action === "layer") {
         const res = await app.bridge.putLayer(payload);
         app.notify(res.message);

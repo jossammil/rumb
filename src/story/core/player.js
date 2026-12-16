@@ -1,6 +1,6 @@
 // The story player, as a tour: one scene at a time on a stage, its text in a
 // card beside it, and a bar to move through the story by keys, clicks or a
-// scene's timer. Title cards are drawn here; map scenes are put on the stage
+// scene's timer. Title cards and pictures are drawn here; map scenes are put on the stage
 // by the caller's `stage` ({ mount(host), show(scene, transition),
 // interrupt(), unmount() }): story/rumb-stage.js drives rumb's live map, and
 // an exported story will bring its own. So that one player serves both, it
@@ -63,6 +63,7 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
 
   const mapHost = h("div", { class: "sp-map" });
   const titleCard = h("div", { class: "sp-title", hidden: true, onclick: () => go(index + 1) });
+  const figure = h("figure", { class: "sp-figure", hidden: true });
   const fade = h("div", { class: "sp-fade", "aria-hidden": "true" });
   const card = h("article", { class: "sp-card", hidden: true });
   const notes = h("aside", { class: "sp-notes", hidden: true, "aria-label": "Presenter notes" });
@@ -83,7 +84,7 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
   const root = h(
     "div",
     { class: "story-player", role: "dialog", "aria-modal": "true", "aria-label": story.title, tabindex: "-1" },
-    h("div", { class: "sp-stage" }, mapHost, titleCard, fade),
+    h("div", { class: "sp-stage" }, mapHost, titleCard, figure, fade),
     h(
       "div",
       { class: "sp-top" },
@@ -127,12 +128,16 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
       if (j === i) b.setAttribute("aria-current", "step");
       else b.removeAttribute("aria-current");
     });
-    const isMap = scene.stage.type === "map";
+    const type = scene.stage.type;
     const text = scene.narrative.trim();
-    card.hidden = !isMap || (!scene.title && !text);
+    // Maps and pictures have their title and text in the card beside them.
+    card.hidden = (type !== "map" && type !== "image") || (!scene.title && !text);
     card.replaceChildren(...(scene.title ? [h("h2", { text: scene.title })] : []), ...markdown(text));
     card.scrollTop = 0;
-    if (!isMap) {
+    if (type === "image") {
+      figure.classList.toggle("sp-figure-wide", card.hidden);
+      figure.replaceChildren(h("img", { src: scene.stage.src, alt: scene.stage.alt || scene.title || "Picture", decoding: "async" }));
+    } else if (type !== "map") {
       const known = scene.stage.type === "title";
       titleCard.replaceChildren(
         h(
@@ -173,7 +178,8 @@ export function createPlayer(story, { stage, start = 0, onExit, onError = consol
         const transition = first ? { kind: "jump", ms: 0 } : scene.transition;
         const fading = transition.kind === "fade" && !reduced && transition.ms > 0;
         if (fading) await fadeTo(1, transition.ms / 2);
-        titleCard.hidden = scene.stage.type === "map";
+        titleCard.hidden = scene.stage.type === "map" || scene.stage.type === "image";
+        figure.hidden = scene.stage.type !== "image";
         if (scene.stage.type === "map") await stage.show(scene, transition);
         if (fading) await fadeTo(0, transition.ms / 2);
         if (token === seq && !closed && scene.advance.kind === "timer" && i < scenes.length - 1)

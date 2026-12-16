@@ -23,6 +23,11 @@ import { applyScene, captureScene, knownLayer, missingLayers } from "../story/ca
 import { $, fill, h, icon, options, report, toast } from "../ui/dom.js";
 import { openMenu } from "../ui/menu.js";
 
+/** What the inspector calls a scene that is not a map, after its number. */
+const kindNote = (stage) =>
+  stage.type === "title" ? " · title card" : stage.type === "image" ? " · picture" + (stage.source ? " from " + stage.source : "") : "";
+const TEXT_LABEL = { title: "Subtitle and text", image: "Text beside the picture", map: "Text beside the map" };
+
 export function createStoryPanel(app) {
   const mount = $("story-panel");
   let storyId = null,
@@ -191,6 +196,8 @@ export function createStoryPanel(app) {
 
   function thumbOf(scene, missing) {
     if (scene.stage.type === "title") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Title" }));
+    if (scene.stage.type === "image")
+      return h("span", { class: "story-thumb picture", "aria-hidden": "true" }, h("img", { src: scene.stage.src, alt: "", width: 96, height: 60, loading: "lazy" }));
     return h(
       "span",
       { class: "story-thumb", "aria-hidden": "true" },
@@ -304,6 +311,8 @@ export function createStoryPanel(app) {
     const input = rows
       ? h("textarea", { id, rows, maxlength: max, value, spellcheck: "true" })
       : h("input", { id, type: "text", maxlength: max, value, spellcheck: "true" });
+    // h() sets a string as an attribute, which a textarea does not show: set the text itself.
+    input.value = value || "";
     input.addEventListener("input", () => onValue(input.value));
     // A finished edit is an undo step of its own.
     input.addEventListener("change", () => app.autosave?.checkpoint());
@@ -347,13 +356,19 @@ export function createStoryPanel(app) {
     return h(
       "section",
       { class: "story-inspector", id: "story-inspector", "aria-label": "Scene " + (i + 1) },
-      h("h3", { class: "story-inspector-head", text: "Scene " + (i + 1) + (sc.stage.type === "title" ? " · title card" : "") }),
+      h("h3", { class: "story-inspector-head", text: "Scene " + (i + 1) + kindNote(sc.stage) }),
       field("story-scene-title", "Title", sc.title, typed("title"), { max: LIMITS.title }),
-      field("story-scene-text", sc.stage.type === "title" ? "Subtitle and text" : "Text beside the map", sc.narrative, typed("narrative"), {
+      field("story-scene-text", TEXT_LABEL[sc.stage.type] || TEXT_LABEL.map, sc.narrative, typed("narrative"), {
         rows: 6,
         max: LIMITS.text,
         hint: "Markdown: **bold**, *italic*, - lists, [links](https://…), # headings.",
       }),
+      sc.stage.type === "image" &&
+        field("story-scene-alt", "Picture description", sc.stage.alt, (value) => set({ stage: { ...sc.stage, alt: value } }, { typing: true }), {
+          rows: 2,
+          max: LIMITS.alt,
+          hint: "Screen readers read this in place of the picture.",
+        }),
       field("story-scene-notes", "Presenter notes", sc.notes, typed("notes"), { rows: 3, max: LIMITS.notes, hint: "Only you see these while presenting." }),
       h(
         "div",
