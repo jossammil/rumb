@@ -5641,6 +5641,53 @@ await check("story-annotations", async () => {
   await p.context().close();
 });
 
+await check("story-recording", async () => {
+  const p = await openPage();
+  // Create a 2-scene story with narrated layout, a tiny silent WAV narration on scene 1, and WebVTT captions.
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.fill("#story-scene-title", "Narrated scene");
+  await p.locator("#story-narration summary").click();
+  await p.fill("#story-scene-captions", "WEBVTT\n\n00:00.000 --> 00:05.000\nWelcome to Mississippi.");
+  await p.evaluate(() => {
+    const wav = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=";
+    const st = window.rumb.state.stories[0];
+    const scenes = st.scenes.map((s, i) => (i === 0 ? { ...s, narration: { kind: "audio", src: wav, duration: 1 } } : s));
+    window.rumb.app.store.set({ stories: [{ ...st, layout: "narrated", scenes }] });
+  });
+  await p.click("#story-add-title");
+  await p.fill("#story-scene-title", "The End");
+
+  // Present in narrated layout: verify transport bar, WebVTT caption, CC toggle, and auto-advance on ended.
+  await p.click("#story-present");
+  await p.waitForFunction(() => document.querySelector(".story-player")?.dataset.layout === "narrated");
+  await p.locator(".sp-nar-bar").waitFor({ state: "visible" });
+  await p.locator(".sp-captions", { hasText: "Welcome to Mississippi." }).waitFor({ state: "visible" });
+  await p.keyboard.press("c");
+  await p.locator(".sp-captions").waitFor({ state: "hidden" });
+  await p.keyboard.press("c");
+  await p.locator(".sp-captions", { hasText: "Welcome to Mississippi." }).waitFor({ state: "visible" });
+
+  // Trigger audio 'ended' event to confirm narrated autoplay advances to scene 2.
+  await p.evaluate(() => document.querySelector(".sp-nar-audio")?.dispatchEvent(new Event("ended")));
+  await p.locator(".story-player .sp-title h1", { hasText: "The End" }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+
+  // Export and verify narration asset + WebVTT captions are packed in .story.html.
+  await p.click("#story-export");
+  await p.locator("#story-export-download").waitFor({ timeout: 30000 });
+  const [download] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-download")]);
+  const tmpDir = await mkdtemp(path.join(tmpdir(), "rumb-nar-"));
+  const htmlPath = path.join(tmpDir, download.suggestedFilename());
+  await download.saveAs(htmlPath);
+  const html = await readFile(htmlPath, "utf8");
+  expect(html.includes('data-id="nar-scene1"'), "exported story missing narration asset");
+  expect(html.includes("Welcome to Mississippi."), "exported story missing WebVTT captions");
+  await rm(tmpDir, { recursive: true, force: true });
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });
