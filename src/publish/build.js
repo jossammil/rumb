@@ -11,7 +11,7 @@ const VIEWER_FILES = ["index.html", "viewer.js", "viewer.css", "THIRD-PARTY.txt"
 const viewerUrl = (name) => new URL(__VIEWER_FOLDER__ + "/" + name, document.baseURI).href;
 
 /** What a layer's popup needs in the package: its title field, subtitle, fields and their formats. */
-function popupOf(app, l, entry) {
+export function popupOf(app, l, entry) {
   if (l.raster || l.web?.raster) return null;
   const meta = l.meta || (l.id === app.ws.ref.id || l.referenceFields ? app.ws.ref : null);
   // Only the fields the features have, so map.json does not carry a whole catalog.
@@ -26,7 +26,7 @@ function popupOf(app, l, entry) {
 }
 
 /** One picture of a raster layer's extent from its own tiles, as PNG: { blob, coordinates }. */
-async function rasterPicture(app, source) {
+export async function rasterPicture(app, source) {
   const grid = pictureGrid(source.bounds, { maxZoom: source.maxzoom ?? 22 });
   const canvas = document.createElement("canvas");
   canvas.width = grid.width;
