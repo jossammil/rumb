@@ -370,7 +370,13 @@ the data in `public/data/ms/` except `catalog.json`, including `geo/` and
    cuts or fades (reduced motion makes every move a cut). Scene changes run
    one after another; a newer one skips those it overtook and stops the
    camera mid-flight.
-5. Keys are read on `window` in the capture phase and stopped there, so
+5. A scene can also be a picture (`stage: { type: "image", src, alt,
+   source }`): a PNG, JPEG, WebP or SVG data URL up to 8 MB, drawn by an
+   `<img>` so an SVG's scripts never run. DENR sends plots this way (see
+   *Pairing with DENR*); the player shows the picture with the scene's card
+   beside it, and the Story panel adds a description field for screen
+   readers.
+6. Keys are read on `window` in the capture phase and stopped there, so
    rumb's shortcuts wait. **Esc** closes the player; the state keys that
    changed (all but `stories` and `layers`) are set back, the map is redrawn,
    `docks.render()` returns the map to its pane and the hold is released.
@@ -616,7 +622,11 @@ server. `core/bridge.js` defines the versioned contract
 (`window.rumb.bridge`, `BRIDGE_VERSION`, capabilities and size limits) and
 moves layers either as Parquet with WKB geometry or, as a fallback, GeoJSON.
 DENR can ask for a layer or send back a table, which rumb joins on a guessed
-key.
+key. With the `story` capability, DENR can also ask for the project's stories
+(`stories`) and add a plot as a picture scene at the end of one, or of a new
+story (`story.add`, `bridge.addStoryScene()`); `BRIDGE_VERSION` stays 1, and
+a DENR that doesn't see `story` doesn't offer it. The bridge launcher in the
+separate `rumb-denr-bridge` repository uses the same contract.
 
 **The layer library** (`layers/library.json`) is written by
 `scripts/prepare-layers.R` from the manifest `scripts/layers.json`. Each layer
@@ -1111,7 +1121,9 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       (`offline-county-start`);
     - **DENR bridge:** `window.rumb.bridge`'s version and targets, a layer
       exported, and a joined table and a Parquet+WKB layer received over the
-      BroadcastChannel (`bridge`);
+      BroadcastChannel (`bridge`); a plot received as a picture scene in a
+      new story, shown in the Story panel and the player, a web address
+      refused, and one undo step to take it away (`bridge-story`);
     - **tools:** measuring, my location and go-to; the radius, buffer and
       area filters against GEOS; pooled selections and point counts;
     - **toolbox:** search, Enter and the menus opening forms

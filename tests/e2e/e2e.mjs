@@ -5407,6 +5407,80 @@ await check("story-scenes", async () => {
   await p.context().close();
 });
 
+await check("bridge-story", async () => {
+  // DENR (played here by a second BroadcastChannel) lists the stories and adds a plot as a picture scene.
+  const room = "33333333-4444-5555-6666-777777777777";
+  const p = await openPage();
+  await p.goto(base + "?bridge=" + room);
+  await ready(p);
+  // Undo starts just after the first map; a picture sent before then is part of the starting state.
+  await p.evaluate(() => window.rumb.app.autosaveReady);
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const result = await p.evaluate(
+    async ([r, src]) => {
+      const ch = new BroadcastChannel("rumb-denr-v1-" + r);
+      const id = crypto.randomUUID();
+      let peer = null;
+      const reqs = new Map();
+      const linked = new Promise((resolve) => {
+        ch.onmessage = ({ data: m }) => {
+          if (!m || m.side !== "map") return;
+          if (m.type === "hello" || m.type === "ack") {
+            peer = m.id;
+            if (m.type === "hello") ch.postMessage({ type: "ack", side: "denr", id, to: peer, capabilities: { version: 1, parquet: true } });
+            resolve(m.capabilities);
+          } else if (m.type === "reply" && reqs.has(m.req)) {
+            const w = reqs.get(m.req);
+            reqs.delete(m.req);
+            m.error ? w.reject(new Error(m.error)) : w.resolve(m.value);
+          }
+        };
+      });
+      ch.postMessage({ type: "hello", side: "denr", id, capabilities: { version: 1, parquet: true } });
+      const caps = await linked;
+      const call = (action, value) =>
+        new Promise((resolve, reject) => {
+          const req = crypto.randomUUID();
+          reqs.set(req, { resolve, reject });
+          ch.postMessage({ type: "request", side: "denr", id, to: peer, req, action, value });
+        });
+      const before = await call("stories");
+      const message = await call("story.add", { story: "", storyTitle: "From R", title: "Rates by county", narrative: "Made in **R**.", src, alt: "A bar chart", source: "DENR" });
+      const bad = await call("story.add", { story: "", title: "x", src: "https://example.com/a.png" }).catch((e) => e.message);
+      const after = await call("stories");
+      ch.close();
+      return { story: caps?.story, before: before.list.length, message, bad, after: after.list };
+    },
+    [room, png],
+  );
+  expect(result.story === true, "rumb did not offer stories over the bridge");
+  expect(result.before === 0, "a fresh project has stories");
+  expect(/Added “Rates by county” to “From R” as scene 1/.test(result.message), "reply: " + result.message);
+  expect(/PNG, JPEG, WebP or SVG/.test(result.bad), "a web address was accepted as a picture: " + result.bad);
+  expect(result.after.length === 1 && result.after[0].scenes === 1, "stories after: " + JSON.stringify(result.after));
+  const stage = await p.evaluate(() => window.rumb.state.stories[0].scenes[0].stage);
+  expect(stage.type === "image" && stage.source === "DENR" && stage.alt === "A bar chart", "stage: " + JSON.stringify({ ...stage, src: undefined }));
+  // The Story panel lists it with its picture, and the player shows it beside its text.
+  await p.evaluate(() => window.rumb.runCommand("story"));
+  await p.locator(".story-thumb.picture img").first().waitFor();
+  expect((await p.locator(".story-inspector-head").textContent()).includes("picture from DENR"), "inspector does not say where the picture came from");
+  // The scene's saved text shows in its boxes (textareas included) when the panel draws it.
+  expect((await p.inputValue("#story-scene-alt")) === "A bar chart", "picture description not shown");
+  expect((await p.inputValue("#story-scene-text")) === "Made in **R**.", "scene text not shown");
+  await p.click("#story-present");
+  await p.locator('.story-player .sp-figure img[alt="A bar chart"]').waitFor();
+  await p.locator(".sp-card h2", { hasText: "Rates by county" }).waitFor();
+  expect(await p.locator(".sp-title").isHidden(), "the title card covers the picture");
+  await shot("bridge-story", p);
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+  // One undo step takes the picture (and its new story) away again.
+  await p.evaluate(() => window.rumb.app.autosave.undo());
+  await p.waitForFunction(() => !window.rumb.state.stories.length);
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });
