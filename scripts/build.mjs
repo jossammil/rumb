@@ -106,6 +106,13 @@ await cp(webrSource, `dist/vendor/${webrFolder}`, {
   },
 });
 await cp("node_modules/webr/LICENSE.md", `dist/vendor/${webrFolder}/LICENSE.md`).catch(() => {});
+// Optional vendored Whisper (whisper-tiny.en + ONNX Runtime Web), staged by `npm run vendor:whisper`.
+const whisperName = "whisper-tiny-en-v1";
+const whisperCache = `.cache/vendor/${whisperName}`;
+const hasWhisper = existsSync(path.join(whisperCache, "manifest.json"));
+if (hasWhisper) {
+  await cp(whisperCache, `dist/vendor/${whisperName}`, { recursive: true });
+}
 
 const target = ["safari16", "chrome110", "firefox115"];
 // MapLibre's tile worker is built to the same targets as one file and imported
@@ -154,6 +161,7 @@ const options = {
     __LISA_WASM__: JSON.stringify(`vendor/${lisaFolder}/geoda-lisa.wasm`),
     __SQLJS_WASM__: JSON.stringify(`vendor/${sqljsFolder}/sql-wasm.wasm`),
     __WEBR_FOLDER__: JSON.stringify(`vendor/${webrFolder}`),
+    __WHISPER_FOLDER__: JSON.stringify(hasWhisper ? `vendor/${whisperName}` : ""),
   },
   // Fonts referenced from the CSS are copied under assets/ with a content hash.
   loader: { ".woff2": "file", ".R": "text" },
@@ -280,6 +288,20 @@ async function writeStory() {
   for (const [name, bytes] of Object.entries(storyFiles)) await writeFile(`dist/${storyFolder}/${name}`, bytes);
 }
 
+// 3f. Dedicated offline Whisper transcription worker (self-contained ESM,
+//     loaded only when the user clicks "Transcribe offline (Whisper)").
+const whisperWorkerOptions = {
+  entryPoints: { "whisper-worker": "src/story/whisper-worker.js" },
+  bundle: true,
+  format: "esm",
+  outdir: "dist",
+  platform: "browser",
+  target,
+  minify: !debug && !watch,
+  legalComments: "none",
+  logLevel: "warning",
+};
+
 async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -308,6 +330,7 @@ if (watch) {
   await writeDeck();
   await writeViewer();
   await writeStory();
+  await build(whisperWorkerOptions);
   await ctx.watch();
   await (await context(bootOptions)).watch();
   await import("./serve.mjs");
@@ -317,6 +340,7 @@ if (watch) {
   await writeDeck();
   await writeViewer();
   await writeStory();
+  await build(whisperWorkerOptions);
   const bootBytes = (await build(bootOptions)).metafile.outputs["dist/boot.js"].bytes;
   if (!debug && bootBytes > BOOT_LIMIT)
     throw new Error(`dist/boot.js is ${bootBytes} bytes; the boot screen must stay under ${BOOT_LIMIT}.`);
@@ -422,7 +446,7 @@ if (watch) {
   const rel = (f) => path.relative("dist", f).split(path.sep).join("/");
   const files = (await walk("dist")).map(rel).sort();
   const skip = (f) =>
-    f === "sw.js" || /\.(LEGAL\.txt|map)$/.test(f) || f === "bundle-report.txt" || f === "THIRD-PARTY.txt";
+    f === "sw.js" || f === "whisper-worker.js" || /\.(LEGAL\.txt|map)$/.test(f) || f === "bundle-report.txt" || f === "THIRD-PARTY.txt";
   const shellFiles = files.filter((f) => !f.startsWith("vendor/") && !f.startsWith("data/") && !skip(f));
   const dataFiles = files.filter((f) => f.startsWith("data/") && !f.endsWith("/reference.json"));
   const vendorFiles = files.filter(

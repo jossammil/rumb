@@ -999,11 +999,45 @@ export function createStoryPanel(app) {
             h("button", { class: "plain-btn", id: "story-upload-audio", type: "button", text: "Upload audio…", onclick: () => uploadAudio() }),
           ),
       preview,
-      sc.narration &&
+      (sc.narration?.src || (sc.stage.type === "video" && sc.stage.src)) &&
         h(
           "div",
           { class: "story-row" },
-          h("button", { class: "plain-btn", id: "story-nar-remove", type: "button", text: "Remove narration", onclick: () => set({ narration: null }) }),
+          h("button", {
+            class: "small-btn",
+            id: "story-whisper-transcribe",
+            type: "button",
+            text: "Transcribe offline (Whisper)",
+            onclick: async (e) => {
+              const btn = e.currentTarget;
+              const src = sc.narration?.src || sc.stage.src;
+              btn.disabled = true;
+              const orig = btn.textContent;
+              try {
+                const { transcribeOffline } = await import("../story/transcribe.js");
+                const res = await transcribeOffline(src, {
+                  onProgress: (msg, pct) => {
+                    btn.textContent = pct != null ? `${msg} (${pct}%)` : msg;
+                  },
+                });
+                if (!res.vtt) {
+                  toast("No speech detected in this clip.");
+                } else {
+                  cueEditorOpen = true;
+                  set({ captions: res.vtt });
+                  toast(`Transcribed ${res.cues.length} caption cues offline.`);
+                }
+              } catch (err) {
+                report(err);
+                app.notify(err?.message || "Offline transcription failed.", true);
+              } finally {
+                btn.disabled = false;
+                btn.textContent = orig;
+              }
+            },
+          }),
+          sc.narration &&
+            h("button", { class: "plain-btn", id: "story-nar-remove", type: "button", text: "Remove narration", onclick: () => set({ narration: null }) }),
         ),
       captionBox,
       cueEditor,

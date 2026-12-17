@@ -38,6 +38,7 @@ import {
 } from "../src/story/core/annotations.js";
 import {
   activeCue,
+  chunksToCues,
   deleteCue,
   formatSrt,
   formatTimestamp,
@@ -667,4 +668,21 @@ test("handout-layout plans 1-up slides and 2-up compact pages", () => {
   assert.equal(twoUp.pages[0].slots.length, 2);
   assert.equal(twoUp.pages[1].slots.length, 1);
   assert.equal(twoUp.pages[0].slots[0].notes, "");
+});
+
+test("chunksToCues normalizes Whisper chunks and fallback text into WebVTT cues", () => {
+  const cues = chunksToCues([
+    { timestamp: [0, 2.4], text: " Welcome to the delta map. " },
+    { timestamp: [2.4, null], text: "Here we compare uninsured rates across counties." },
+    { timestamp: [8.0, 7.5], text: "Clamped end time" },
+  ]);
+  assert.equal(cues.length, 3);
+  assert.equal(cues[0].text, "Welcome to the delta map.");
+  assert.equal(cues[0].end, 2.4);
+  assert.ok(cues[1].end > cues[1].start);
+  assert.ok(cues[2].end > cues[2].start);
+  const fb = chunksToCues([], "Fallback sentence without timestamps.");
+  assert.equal(fb.length, 1);
+  assert.equal(fb[0].start, 0);
+  assert.ok(fb[0].end >= 2);
 });

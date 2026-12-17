@@ -5852,6 +5852,52 @@ await check("story-present-export", async () => {
   await p.context().close();
 });
 
+await check("story-whisper", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator("#story-panel").waitFor({ state: "visible" });
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 1);
+  // Attach a 1-second 16 kHz mono WAV narration clip via the real "Upload audio…" button.
+  await p.locator("#story-narration summary").click();
+  const sampleRate = 16000;
+  const wav = Buffer.alloc(44 + sampleRate * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + sampleRate * 2, 4);
+  wav.write("WAVE", 8);
+  wav.write("fmt ", 12);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(sampleRate * 2, 40);
+  const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.click("#story-upload-audio")]);
+  await fc.setFiles({ name: "clip.wav", mimeType: "audio/wav", buffer: wav });
+  await p.locator("#story-whisper-transcribe").waitFor({ state: "visible" });
+  // Trigger offline Whisper transcription and wait for worker inference to complete cleanly.
+  await p.click("#story-whisper-transcribe");
+  await p.waitForFunction(
+    () => {
+      const b = document.querySelector("#story-whisper-transcribe");
+      return b && b.disabled;
+    },
+    null,
+    { timeout: 10000 },
+  ).catch(() => {});
+  await p.waitForFunction(
+    () => {
+      const b = document.querySelector("#story-whisper-transcribe");
+      return b && !b.disabled && b.textContent === "Transcribe offline (Whisper)";
+    },
+    null,
+    { timeout: 60000 },
+  );
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });
