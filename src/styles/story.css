@@ -270,3 +270,23 @@
   text-transform: none;
   letter-spacing: normal;
 }
+.story-narration {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.story-narration[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.story-nar-preview {
+  width: 100%;
+  max-height: 150px;
+  border-radius: var(--radius);
+}
+.story-rec-status {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--sem-warn, #d9483b);
+  font-variant-numeric: tabular-nums;
+}

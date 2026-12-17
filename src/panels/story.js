@@ -8,10 +8,12 @@
 import {
   addScene,
   ADVANCES,
+  AUDIO_MAX,
   createStory,
   duplicateScene,
   freshId,
   IMAGE_MAX,
+  isAudioSource,
   isImageSource,
   isVideoSource,
   LAYOUTS,
@@ -26,6 +28,7 @@ import {
   VIDEO_MAX,
 } from "../story/core/model.js";
 import { ANNOTATION_COLORS, ANNOTATION_KINDS, ANNOTATION_STYLES, MAX_ANNOTATIONS } from "../story/core/annotations.js";
+import { CAPTIONS_MAX } from "../story/core/captions.js";
 import { applyScene, captureScene, knownLayer, missingLayers } from "../story/capture.js";
 import { number, plural } from "../catalog/format.js";
 import { $, fill, h, icon, options, report, saveBlob, toast } from "../ui/dom.js";
@@ -54,6 +57,7 @@ export function createStoryPanel(app) {
   const mount = $("story-panel");
   let storyId = null,
     sceneId = null,
+    activeRec = null,
     // Our own edits re-render on purpose (or not at all, while typing); undo and opening a project re-render here.
     own = false;
 
@@ -483,6 +487,7 @@ export function createStoryPanel(app) {
           h("label", { class: "check" }, h("input", { type: "checkbox", checked: !!sc.stage.autoplay, onchange: (e) => set({ stage: { ...sc.stage, autoplay: e.target.checked } }) }), " Autoplay"),
         ),
       annotationsSection(sc, set),
+      narrationSection(sc, set),
       field("story-scene-notes", "Presenter notes", sc.notes, typed("notes"), { rows: 3, max: LIMITS.notes, hint: "Only you see these while presenting." }),
       h(
         "div",
@@ -638,6 +643,129 @@ export function createStoryPanel(app) {
             );
           }),
         ),
+    );
+  }
+
+  function narrationSection(sc, set) {
+    const rec = activeRec && activeRec.sceneId === sc.id ? activeRec : null;
+    const startRec = async (mode) => {
+      if (activeRec) {
+        activeRec.handle.cancel();
+        clearInterval(activeRec.timer);
+        activeRec = null;
+      }
+      try {
+        const { startRecording } = await import("../story/record.js");
+        const handle = await startRecording({ mode });
+        const started = Date.now();
+        activeRec = { sceneId: sc.id, mode, handle, sec: 0, timer: 0 };
+        render();
+        activeRec.timer = setInterval(() => {
+          if (!activeRec) return;
+          activeRec.sec = Math.floor((Date.now() - started) / 1000);
+          const el = mount.querySelector("#story-rec-status");
+          if (el) el.textContent = `Recording ${mode}… ${String(Math.floor(activeRec.sec / 60)).padStart(2, "0")}:${String(activeRec.sec % 60).padStart(2, "0")}`;
+        }, 500);
+      } catch (err) {
+        report(err);
+      }
+    };
+    const stopRec = async () => {
+      if (!activeRec) return;
+      const current = activeRec;
+      clearInterval(current.timer);
+      activeRec = null;
+      try {
+        const res = await current.handle.stop();
+        if (res?.dataUrl) {
+          set({ narration: { kind: res.kind, src: res.dataUrl, duration: res.duration } });
+          app.notify("Saved " + current.mode + " narration (" + Math.round(res.duration) + " s).");
+        }
+      } catch (err) {
+        report(err);
+      } finally {
+        render();
+      }
+    };
+    const cancelRec = () => {
+      if (!activeRec) return;
+      clearInterval(activeRec.timer);
+      activeRec.handle.cancel();
+      activeRec = null;
+      render();
+    };
+    const uploadAudio = () => {
+      const input = h("input", { type: "file", accept: "audio/mp4,audio/mpeg,audio/webm,audio/ogg,audio/wav,.m4a,.mp3,.wav,.ogg,.webm" });
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        if (file.size > AUDIO_MAX * 0.75) return app.notify("Audio file is too large (max ~18 MB).", true);
+        const reader = new FileReader();
+        reader.onload = () => {
+          const src = String(reader.result || "");
+          if (!isAudioSource(src)) return app.notify("Choose an MP4, M4A, MP3, WebM, Ogg or WAV audio file.", true);
+          set({ narration: { kind: "audio", src } });
+        };
+        reader.readAsDataURL(file);
+      };
+      input.click();
+    };
+    const uploadVtt = () => {
+      const input = h("input", { type: "file", accept: ".vtt,text/vtt,text/plain" });
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const text = await file.text();
+        set({ captions: text.slice(0, CAPTIONS_MAX) });
+      };
+      input.click();
+    };
+
+    const preview =
+      sc.narration?.src &&
+      (sc.narration.kind === "video"
+        ? h("video", { class: "story-nar-preview", controls: true, playsinline: true, src: sc.narration.src })
+        : h("audio", { class: "story-nar-preview", controls: true, src: sc.narration.src }));
+
+    const captionBox = field("story-scene-captions", "Captions (WebVTT)", sc.captions || "", (value) => set({ captions: value }, { typing: true }), {
+      rows: 4,
+      max: CAPTIONS_MAX,
+      hint: "Example: 00:00.000 --> 00:04.000 followed by caption text on the next line.",
+    });
+
+    return h(
+      "details",
+      { class: "story-narration", id: "story-narration", open: !!(sc.narration || sc.captions || rec) },
+      h("summary", { text: sc.narration ? "Narration & captions (recorded)" : "Narration & captions" }),
+      rec
+        ? h(
+            "div",
+            { class: "story-row story-rec-active" },
+            h("span", { id: "story-rec-status", class: "story-rec-status", text: `Recording ${rec.mode}… 00:00` }),
+            h("button", { class: "primary", id: "story-rec-stop", type: "button", text: "Stop & save", onclick: () => stopRec() }),
+            h("button", { class: "plain-btn", type: "button", text: "Cancel", onclick: () => cancelRec() }),
+          )
+        : h(
+            "div",
+            { class: "story-row" },
+            h("button", { class: "small-btn", id: "story-rec-voice", type: "button", text: "Record voice", onclick: () => startRec("voice") }),
+            h("button", { class: "small-btn", id: "story-rec-webcam", type: "button", text: "Webcam", onclick: () => startRec("webcam") }),
+            h("button", { class: "small-btn", id: "story-rec-screen", type: "button", text: "Screen", onclick: () => startRec("screen") }),
+            h("button", { class: "plain-btn", id: "story-upload-audio", type: "button", text: "Upload audio…", onclick: () => uploadAudio() }),
+          ),
+      preview,
+      sc.narration &&
+        h(
+          "div",
+          { class: "story-row" },
+          h("button", { class: "plain-btn", id: "story-nar-remove", type: "button", text: "Remove narration", onclick: () => set({ narration: null }) }),
+        ),
+      captionBox,
+      h(
+        "div",
+        { class: "story-row" },
+        h("button", { class: "plain-btn", id: "story-upload-vtt", type: "button", text: "Upload .vtt…", onclick: () => uploadVtt() }),
+      ),
     );
   }
 

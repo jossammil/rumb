@@ -5641,6 +5641,76 @@ await check("story-annotations", async () => {
   await p.context().close();
 });
 
+await check("story-recording", async () => {
+  const p = await openPage();
+  // Create a 2-scene story with narrated layout, a tiny silent WAV narration on scene 1, and WebVTT captions.
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.fill("#story-scene-title", "Narrated scene");
+  await p.locator("#story-narration summary").click();
+  await p.fill("#story-scene-captions", "WEBVTT\n\n00:00.000 --> 00:05.000\nWelcome to Mississippi.");
+  await p.evaluate(() => {
+    // Build a 10-second silent 8 kHz 8-bit PCM WAV so autoplay never ends before caption assertions run.
+    const rate = 8000,
+      samples = rate * 10;
+    const buf = new ArrayBuffer(44 + samples);
+    const v = new DataView(buf);
+    const str = (off, s) => [...s].forEach((ch, i) => v.setUint8(off + i, ch.charCodeAt(0)));
+    str(0, "RIFF");
+    v.setUint32(4, 36 + samples, true);
+    str(8, "WAVE");
+    str(12, "fmt ");
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true);
+    v.setUint32(28, rate, true);
+    v.setUint16(32, 1, true);
+    v.setUint16(34, 8, true);
+    str(36, "data");
+    v.setUint32(40, samples, true);
+    new Uint8Array(buf, 44).fill(128);
+    let bin = "";
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const wav = "data:audio/wav;base64," + btoa(bin);
+    const st = window.rumb.state.stories[0];
+    const scenes = st.scenes.map((s, i) => (i === 0 ? { ...s, narration: { kind: "audio", src: wav, duration: 10 } } : s));
+    window.rumb.app.store.set({ stories: [{ ...st, layout: "narrated", scenes }] });
+  });
+  await p.click("#story-add-title");
+  await p.fill("#story-scene-title", "The End");
+
+  // Present in narrated layout: verify transport bar, WebVTT caption, CC toggle, and auto-advance on ended.
+  await p.click("#story-present");
+  await p.waitForFunction(() => document.querySelector(".story-player")?.dataset.layout === "narrated");
+  await p.locator(".sp-nar-bar").waitFor({ state: "visible" });
+  await p.locator(".sp-captions", { hasText: "Welcome to Mississippi." }).waitFor({ state: "visible" });
+  await p.keyboard.press("c");
+  await p.locator(".sp-captions").waitFor({ state: "hidden" });
+  await p.keyboard.press("c");
+  await p.locator(".sp-captions", { hasText: "Welcome to Mississippi." }).waitFor({ state: "visible" });
+
+  // Trigger audio 'ended' event to confirm narrated autoplay advances to scene 2.
+  await p.evaluate(() => document.querySelector(".sp-nar-audio")?.dispatchEvent(new Event("ended")));
+  await p.locator(".story-player .sp-title h1", { hasText: "The End" }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+
+  // Export and verify narration asset + WebVTT captions are packed in .story.html.
+  await p.click("#story-export");
+  await p.locator("#story-export-download").waitFor({ timeout: 30000 });
+  const [download] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-download")]);
+  const tmpDir = await mkdtemp(path.join(tmpdir(), "rumb-nar-"));
+  const htmlPath = path.join(tmpDir, download.suggestedFilename());
+  await download.saveAs(htmlPath);
+  const html = await readFile(htmlPath, "utf8");
+  expect(html.includes('data-id="nar-scene1"'), "exported story missing narration asset");
+  expect(html.includes("Welcome to Mississippi."), "exported story missing WebVTT captions");
+  await rm(tmpDir, { recursive: true, force: true });
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });

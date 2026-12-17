@@ -223,17 +223,33 @@ export async function exportStory(app, story, { progress = () => {} } = {}) {
 
   // Extract uploaded video data URLs into binary assets so folder (.zip) stores them in media/.
   const videoAssets = new Map();
+  const narrationAssets = new Map();
   for (const s of story.scenes) {
-    if (s.stage.type !== "video" || !s.stage.src) continue;
-    const m = /^data:(video\/(mp4|webm|quicktime));base64,([A-Za-z0-9+/=]+)$/.exec(s.stage.src);
-    if (!m) continue;
-    const assetId = "vid-" + fileName(s.id);
-    const mime = m[1];
-    const ext = m[2] === "webm" ? ".webm" : m[2] === "quicktime" ? ".mov" : ".mp4";
-    const text = m[3];
-    const bytes = base64ToBytes(text);
-    assets.push({ id: assetId, encoding: "base64", mime, ext, bytes, text });
-    videoAssets.set(s.id, assetId);
+    if (s.stage.type === "video" && s.stage.src) {
+      const m = /^data:(video\/(mp4|webm|quicktime))(?:;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/.exec(s.stage.src);
+      if (m) {
+        const assetId = "vid-" + fileName(s.id);
+        const mime = m[1];
+        const ext = m[2] === "webm" ? ".webm" : m[2] === "quicktime" ? ".mov" : ".mp4";
+        const text = m[3];
+        const bytes = base64ToBytes(text);
+        assets.push({ id: assetId, encoding: "base64", mime, ext, bytes, text });
+        videoAssets.set(s.id, assetId);
+      }
+    }
+    if (s.narration?.src) {
+      const m = /^data:((?:audio|video)\/([a-z0-9.+-]+))(?:;[^,]*)?;base64,([A-Za-z0-9+/=]+)$/i.exec(s.narration.src);
+      if (m) {
+        const assetId = "nar-" + fileName(s.id);
+        const mime = m[1];
+        const sub = m[2].toLowerCase();
+        const ext = sub.includes("webm") ? ".webm" : sub.includes("ogg") ? ".ogg" : sub.includes("wav") ? ".wav" : sub.includes("mpeg") ? ".mp3" : sub.includes("m4a") ? ".m4a" : ".mp4";
+        const text = m[3];
+        const bytes = base64ToBytes(text);
+        assets.push({ id: assetId, encoding: "base64", mime, ext, bytes, text });
+        narrationAssets.set(s.id, assetId);
+      }
+    }
   }
 
   // Collect external origins for the strict CSP header.
@@ -266,19 +282,20 @@ export async function exportStory(app, story, { progress = () => {} } = {}) {
     styleBase: styleBase || { version: 8 },
     sources: deduped.sharedSources,
     scenes: story.scenes.map((s) => {
+      const { thumb: _t, ...rest } = s;
+      const withNar = narrationAssets.has(s.id)
+        ? { ...rest, narration: { kind: s.narration.kind, asset: narrationAssets.get(s.id), ...(s.narration.duration != null ? { duration: s.narration.duration } : {}) } }
+        : rest;
       if (s.stage.type === "video" && videoAssets.has(s.id)) {
-        const { thumb: _t, ...rest } = s;
         const { src: _src, ...stageRest } = s.stage;
-        return { ...rest, stage: { ...stageRest, asset: videoAssets.get(s.id) } };
+        return { ...withNar, stage: { ...stageRest, asset: videoAssets.get(s.id) } };
       }
       if (s.stage.type !== "map") {
-        const { thumb: _t, ...rest } = s;
-        return rest;
+        return withNar;
       }
       const cap = bySceneId.get(s.id);
-      const { thumb: _t, ...rest } = s;
       return {
-        ...rest,
+        ...withNar,
         stage: {
           type: "map",
           view: cap.view,

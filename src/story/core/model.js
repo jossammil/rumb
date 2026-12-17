@@ -8,6 +8,7 @@
 // it. Pure: tests/story.test.js.
 
 import { normalizeAnnotations } from "./annotations.js";
+import { normalizeVtt } from "./captions.js";
 
 export const STORY_FORMAT = "rumb-story";
 export const STORY_VERSION = 1;
@@ -23,7 +24,11 @@ export const TRANSITIONS = {
 /** When a scene moves on: on a click or key, or by itself after some seconds. */
 export const ADVANCES = { click: "On click", timer: "After a time" };
 /** How a story is laid out when presented or exported. */
-export const LAYOUTS = { tour: "Tour (step by step)", scroll: "Scroll (sidecar)" };
+export const LAYOUTS = {
+  tour: "Tour (step by step)",
+  scroll: "Scroll (sidecar)",
+  narrated: "Narrated (autoplay)",
+};
 /** Stage types this version draws; a scene of another type (a newer rumb's) is kept as it is. */
 export const STAGE_TYPES = ["map", "title", "text", "image", "video"];
 export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600, alt: 1000, source: 80 };
@@ -39,8 +44,13 @@ export const isImageSource = (src) => typeof src === "string" && src.length <= I
 
 /** A video stage holds a short MP4 or WebM clip (up to 40 MB as a base64 data URL). */
 export const VIDEO_MAX = 40 * 1024 * 1024;
-const VIDEO_SRC = /^data:video\/(mp4|webm|quicktime);base64,[A-Za-z0-9+/]+={0,2}$/;
+const VIDEO_SRC = /^data:video\/(mp4|webm|quicktime)(?:;[^,]*)?;base64,[A-Za-z0-9+/]+={0,2}$/;
 export const isVideoSource = (src) => typeof src === "string" && src.length <= VIDEO_MAX && VIDEO_SRC.test(src);
+
+/** A narration audio track holds a voiceover clip (MP4, WebM, Ogg, WAV, MP3 up to 25 MB). */
+export const AUDIO_MAX = 25 * 1024 * 1024;
+const AUDIO_SRC = /^data:audio\/(mp4|x-m4a|m4a|mpeg|webm|ogg|wav)(?:;[^,]*)?;base64,[A-Za-z0-9+/]+={0,2}$/;
+export const isAudioSource = (src) => typeof src === "string" && src.length <= AUDIO_MAX && AUDIO_SRC.test(src);
 /** A thumbnail is a small JPEG or PNG data URL; anything larger is dropped. */
 const THUMB_MAX = 96 * 1024;
 
@@ -116,11 +126,25 @@ function normalizeAdvance(raw) {
 
 const thumbOf = (v) => (typeof v === "string" && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= THUMB_MAX ? v : null);
 
+function normalizeNarration(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const kind = raw.kind === "video" ? "video" : raw.kind === "audio" ? "audio" : null;
+  if (!kind) return null;
+  const asset = typeof raw.asset === "string" && /^[\w-]{1,60}$/.test(raw.asset) ? raw.asset : null;
+  const validSrc = kind === "audio" ? isAudioSource(raw.src) : isVideoSource(raw.src);
+  if (!asset && !validSrc) return null;
+  const out = { kind, ...(asset ? { asset } : { src: raw.src }) };
+  if (finite(raw.duration) && raw.duration >= 0) out.duration = +Math.min(3600, raw.duration).toFixed(2);
+  return out;
+}
+
 /** A scene with every field valid, or null when its stage cannot be read. */
 export function normalizeScene(raw) {
   const stage = normalizeStage(raw?.stage);
   const id = typeof raw?.id === "string" && /^[\w-]{1,40}$/.test(raw.id) ? raw.id : null;
   if (!stage || !id) return null;
+  const narration = normalizeNarration(raw.narration);
+  const captions = normalizeVtt(raw.captions);
   return {
     id,
     title: text(raw.title, LIMITS.title).trim(),
@@ -128,6 +152,8 @@ export function normalizeScene(raw) {
     narrative: text(raw.narrative, LIMITS.text),
     notes: text(raw.notes, LIMITS.notes),
     annotations: normalizeAnnotations(raw.annotations),
+    ...(narration ? { narration } : {}),
+    ...(captions ? { captions } : {}),
     transition: normalizeTransition(raw.transition),
     advance: normalizeAdvance(raw.advance),
     thumb: thumbOf(raw.thumb),

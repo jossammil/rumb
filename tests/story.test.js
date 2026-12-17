@@ -35,6 +35,7 @@ import {
   sketchLinePath,
   sketchRectPath,
 } from "../src/story/core/annotations.js";
+import { activeCue, formatTimestamp, formatVtt, normalizeVtt, parseTimestamp, parseVtt } from "../src/story/core/captions.js";
 import { base64ToBytes, bytesToBase64, gunzipBytes, gzipBytes } from "../src/story/core/media.js";
 import { buildCsp, packFolder, packSingleFile, safeScriptText } from "../src/story/core/pack.js";
 import { dedupeLooks, rewriteExpressions } from "../src/story/looks.js";
@@ -457,4 +458,41 @@ test("model supports text slides, video stages, scene annotations, and live-pres
   assert.equal(keyAction("l"), "laser");
   assert.equal(keyAction("b"), "blank-black");
   assert.equal(keyAction("w"), "blank-white");
+  assert.equal(keyAction("c"), "captions");
+  assert.equal(keyAction("m"), "mute");
+});
+
+test("captions.js parses, formats and looks up WebVTT cues safely", () => {
+  assert.equal(parseTimestamp("00:01.500"), 1.5);
+  assert.equal(parseTimestamp("01:02:03.250"), 3723.25);
+  assert.equal(formatTimestamp(3723.25), "01:02:03.250");
+  assert.equal(formatTimestamp(1.5), "00:01.500");
+
+  const vtt = "WEBVTT\n\n00:00.000 --> 00:03.000\n<b>Hello</b> world\n\n00:03.500 --> 00:06.000\nSecond line\n";
+  const cues = parseVtt(vtt);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].text, "Hello world");
+  assert.equal(activeCue(cues, 1.0).text, "Hello world");
+  assert.equal(activeCue(cues, 3.2), null);
+  assert.equal(activeCue(cues, 4.0).text, "Second line");
+
+  const round = parseVtt(formatVtt(cues));
+  assert.deepEqual(round, cues);
+  assert.equal(normalizeVtt("  WEBVTT\r\n\r\n00:00.000 --> 00:01.000\nHi  "), "WEBVTT\n\n00:00.000 --> 00:01.000\nHi");
+});
+
+test("model supports narrated layout, scene narration audio/video and WebVTT captions", () => {
+  assert.ok(LAYOUTS.narrated);
+  assert.equal(normalizeStory({ id: "s1", layout: "narrated", scenes: [] }).layout, "narrated");
+  const sc = normalizeScene({
+    id: "scene1",
+    stage: { type: "title" },
+    narration: { kind: "audio", src: "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=", duration: 2.5 },
+    captions: "WEBVTT\n\n00:00.000 --> 00:02.000\nIntro",
+  });
+  assert.equal(sc.narration.kind, "audio");
+  assert.equal(sc.narration.duration, 2.5);
+  assert.ok(sc.captions.includes("Intro"));
+  assert.equal(normalizeScene({ id: "scene2", stage: { type: "title" }, narration: { kind: "audio", src: "https://evil.example/a.mp3" } }).narration, undefined);
+  assert.equal(normalizeScene({ id: "scene3", stage: { type: "title" }, narration: { kind: "video", asset: "nar-scene1" } }).narration.asset, "nar-scene1");
 });
