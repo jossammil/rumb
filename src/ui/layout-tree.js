@@ -25,6 +25,7 @@ export const PANELS = {
   sql: { label: "SQL", icon: "code", home: "bottom" },
   log: { label: "Log", icon: "list", home: "bottom" },
   // Optional panels show only when asked for, never in a saved layout on their own.
+  r: { label: "R", icon: "code", home: "bottom", optional: true },
   print: { label: "Print layout", icon: "page", home: "center", optional: true },
   story: { label: "Story", icon: "story", home: "left", optional: true },
 };

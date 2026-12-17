@@ -999,11 +999,45 @@ export function createStoryPanel(app) {
             h("button", { class: "plain-btn", id: "story-upload-audio", type: "button", text: "Upload audio…", onclick: () => uploadAudio() }),
           ),
       preview,
-      sc.narration &&
+      (sc.narration?.src || (sc.stage.type === "video" && sc.stage.src)) &&
         h(
           "div",
           { class: "story-row" },
-          h("button", { class: "plain-btn", id: "story-nar-remove", type: "button", text: "Remove narration", onclick: () => set({ narration: null }) }),
+          h("button", {
+            class: "small-btn",
+            id: "story-whisper-transcribe",
+            type: "button",
+            text: "Transcribe offline (Whisper)",
+            onclick: async (e) => {
+              const btn = e.currentTarget;
+              const src = sc.narration?.src || sc.stage.src;
+              btn.disabled = true;
+              const orig = btn.textContent;
+              try {
+                const { transcribeOffline } = await import("../story/transcribe.js");
+                const res = await transcribeOffline(src, {
+                  onProgress: (msg, pct) => {
+                    btn.textContent = pct != null ? `${msg} (${pct}%)` : msg;
+                  },
+                });
+                if (!res.vtt) {
+                  toast("No speech detected in this clip.");
+                } else {
+                  cueEditorOpen = true;
+                  set({ captions: res.vtt });
+                  toast(`Transcribed ${res.cues.length} caption cues offline.`);
+                }
+              } catch (err) {
+                report(err);
+                app.notify(err?.message || "Offline transcription failed.", true);
+              } finally {
+                btn.disabled = false;
+                btn.textContent = orig;
+              }
+            },
+          }),
+          sc.narration &&
+            h("button", { class: "plain-btn", id: "story-nar-remove", type: "button", text: "Remove narration", onclick: () => set({ narration: null }) }),
         ),
       captionBox,
       cueEditor,
@@ -1084,7 +1118,7 @@ export function createStoryPanel(app) {
         status,
       );
       try {
-        const { exportStory, zipStoryFolder } = await import("../story/export.js");
+        const { exportStory, protectStoryHtml, zipStoryFolder } = await import("../story/export.js");
         const exported = await exportStory(app, st, { progress: (msg) => (status.textContent = msg) });
         const mb = exported.bytes / 1e6;
         const sizeText =
@@ -1093,6 +1127,30 @@ export function createStoryPanel(app) {
           plural(exported.sceneCount, "scene") +
           (exported.layers.length ? " · Layers: " + exported.layers.join(", ") : "") +
           ".";
+        const passInput = h("input", {
+          type: "password",
+          id: "story-export-pass",
+          placeholder: "Optional passphrase (AES-GCM encrypted)",
+          autocomplete: "new-password",
+        });
+        const passStatus = h("p", { class: "subtle", id: "story-export-pass-status", hidden: true });
+        const handoutMode = h(
+          "select",
+          { id: "story-handout-mode" },
+          h("option", { value: "slides", text: "1 per page (Slides + Notes)" }),
+          h("option", { value: "two-up", text: "2 per page (Compact handout)" }),
+        );
+        const handoutNotes = h("input", { type: "checkbox", id: "story-handout-notes", checked: true });
+        const handoutStatus = h("p", { class: "subtle", id: "story-handout-status", hidden: true });
+        const getHtml = async () => {
+          const pass = passInput.value;
+          if (!pass) return exported.html;
+          passStatus.hidden = false;
+          passStatus.textContent = "Encrypting story with AES-GCM…";
+          const html = await protectStoryHtml(exported, pass);
+          passStatus.textContent = "Encrypted with passphrase.";
+          return html;
+        };
         fill(
           body,
           h("h2", { text: "Export “" + st.title + "”" }),
@@ -1120,6 +1178,14 @@ export function createStoryPanel(app) {
               text: "Needs a connection to draw: " + exported.online.join(", ") + (exported.tileOrigins.length ? " (" + exported.tileOrigins.join(", ") + ")" : "") + ".",
             }),
           h(
+            "details",
+            { class: "story-export-extra", id: "story-export-protect" },
+            h("summary", { text: "Protect .story.html with passphrase" }),
+            h("label", { class: "story-field", for: "story-export-pass" }, h("span", { text: "Passphrase" }), passInput),
+            h("p", { class: "subtle", text: "Encrypts all scenes, map data, notes, and media in the file using PBKDF2-SHA256 + AES-GCM." }),
+            passStatus,
+          ),
+          h(
             "div",
             { class: "story-export-actions" },
             h("button", {
@@ -1127,17 +1193,37 @@ export function createStoryPanel(app) {
               id: "story-export-download",
               type: "button",
               text: "Download " + exported.name + ".story.html",
-              onclick: () => saveBlob(new Blob([exported.html], { type: "text/html;charset=utf-8" }), exported.name + ".story.html"),
+              onclick: async (e) => {
+                e.target.disabled = true;
+                try {
+                  const html = await getHtml();
+                  saveBlob(new Blob([html], { type: "text/html;charset=utf-8" }), exported.name + ".story.html");
+                } catch (err) {
+                  report(err);
+                  app.notify("Could not export story: " + err.message, true);
+                } finally {
+                  e.target.disabled = false;
+                }
+              },
             }),
             h("button", {
               class: "small-btn",
               id: "story-export-preview",
               type: "button",
               text: "Preview in new tab",
-              onclick: () => {
-                const url = URL.createObjectURL(new Blob([exported.html], { type: "text/html;charset=utf-8" }));
-                window.open(url, "_blank", "noopener");
-                setTimeout(() => URL.revokeObjectURL(url), 60000);
+              onclick: async (e) => {
+                e.target.disabled = true;
+                try {
+                  const html = await getHtml();
+                  const url = URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" }));
+                  window.open(url, "_blank", "noopener");
+                  setTimeout(() => URL.revokeObjectURL(url), 60000);
+                } catch (err) {
+                  report(err);
+                  app.notify("Could not preview story: " + err.message, true);
+                } finally {
+                  e.target.disabled = false;
+                }
               },
             }),
             h("button", {
@@ -1158,6 +1244,39 @@ export function createStoryPanel(app) {
               },
             }),
             h("button", { class: "plain-btn", type: "button", text: "Export again", onclick: () => run() }),
+          ),
+          h(
+            "details",
+            { class: "story-export-extra", id: "story-export-handout" },
+            h("summary", { text: "PDF story handout" }),
+            h("label", { class: "story-field", for: "story-handout-mode" }, h("span", { text: "Page layout" }), handoutMode),
+            h("label", { class: "story-check" }, handoutNotes, h("span", { text: "Include presenter notes" })),
+            handoutStatus,
+            h("button", {
+              class: "small-btn",
+              id: "story-export-pdf",
+              type: "button",
+              text: "Download PDF handout",
+              onclick: async (e) => {
+                e.target.disabled = true;
+                handoutStatus.hidden = false;
+                handoutStatus.textContent = "Preparing PDF handout…";
+                try {
+                  const { saveStoryHandoutPDF } = await import("../print/story-pdf.js");
+                  const res = await saveStoryHandoutPDF(app, st, {
+                    mode: handoutMode.value,
+                    includeNotes: handoutNotes.checked,
+                    onProgress: (msg) => (handoutStatus.textContent = msg),
+                  });
+                  handoutStatus.textContent = `Saved ${res.pageCount}-page PDF handout.` + (res.warnings.length ? " " + res.warnings[0].text : "");
+                } catch (err) {
+                  report(err);
+                  handoutStatus.textContent = "PDF handout failed: " + (err?.message || String(err));
+                } finally {
+                  e.target.disabled = false;
+                }
+              },
+            }),
           ),
         );
       } catch (err) {

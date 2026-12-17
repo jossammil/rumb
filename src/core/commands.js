@@ -117,6 +117,7 @@ export const COMMANDS = [
   { id: "run-analysis", label: "Run the chosen spatial analysis", group: "Analysis" },
   { id: "hot-spots", label: "Find hot and cold spots (Getis–Ord Gi*)", group: "Analysis" },
   { id: "export-stats", label: "Export analysis statistics as CSV", group: "Analysis" },
+  { id: "r-console", label: "Show the R console (webR + sf)", short: "R console", group: "Analysis" },
   { id: "connect-denr", label: "Connect to DENR (R workspace)…", short: "Connect to DENR…", group: "Analysis" },
   { id: "import", label: "Import data files", group: "File" },
   { id: "new-project", label: "New project", group: "File" },
@@ -143,6 +144,7 @@ export const COMMANDS = [
   { id: "story-add-scene", label: "Add the map as a story scene", short: "Add scene to story", group: "File" },
   { id: "story-present", label: "Present the story as a tour of its scenes", short: "Present story", group: "File" },
   { id: "story-export", label: "Export story as a standalone file…", short: "Export story…", group: "File" },
+  { id: "story-handout-pdf", label: "Export story as a PDF handout…", short: "Story PDF handout…", group: "File" },
   { id: "report", label: "Quick report: a printable page of the map and its analysis…", short: "Quick report…", group: "File" },
   { id: "offline", label: "Download for offline use", group: "File" },
   { id: "reset", label: "Reset rumb (clear saved browser data)…", short: "Reset rumb…", group: "File" },
@@ -162,7 +164,7 @@ export const MENUS = [
   {
     id: "project",
     label: "Project",
-    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "story", "story-add-scene", "story-present", "story-export", "report", "share", "publish", "-", "regions", "offline", "-", "reset"],
+    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "story", "story-add-scene", "story-present", "story-export", "story-handout-pdf", "report", "share", "publish", "-", "regions", "offline", "-", "reset"],
   },
   {
     id: "edit",
@@ -276,7 +278,7 @@ export const MENUS = [
   {
     id: "analysis",
     label: "Analysis",
-    items: ["toolbox", "tool-history", "-", "analyze", "run-analysis", "hot-spots", "export-stats", "-", "smooth-rate", "density", "access", "flows", "-", "view-compare", "-", "connect-denr"],
+    items: ["toolbox", "tool-history", "-", "analyze", "run-analysis", "hot-spots", "export-stats", "-", "smooth-rate", "density", "access", "flows", "-", "view-compare", "-", "r-console", "connect-denr"],
   },
   { id: "web", label: "Web", items: ["browser", "add-service"] },
   { id: "help", label: "Help", items: ["palette", "help"] },

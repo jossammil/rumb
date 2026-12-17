@@ -29,6 +29,8 @@ const { folder: duckdbFolder } = await import("./vendor-db.mjs");
 const lisaFolder = `geoda-lisa-${lisaPkg.version}`;
 const sqljsPkg = JSON.parse(await readFile("node_modules/sql.js/package.json", "utf8"));
 const sqljsFolder = `sqljs-${sqljsPkg.version}`;
+const webrPkg = JSON.parse(await readFile("node_modules/webr/package.json", "utf8"));
+const webrFolder = `webr-${webrPkg.version}`;
 
 // 2. Static files as they are, then the versioned runtimes. The folder names
 //    carry the version, so a cached copy of another build is never reused.
@@ -91,6 +93,26 @@ await cp(
 // SQLite for GeoPackage exports, loaded only when one is written.
 await mkdir(`dist/vendor/${sqljsFolder}`, { recursive: true });
 await cp("node_modules/sql.js/dist/sql-wasm.wasm", `dist/vendor/${sqljsFolder}/sql-wasm.wasm`);
+// webR runtime for the in-app R console, loaded only when R is started.
+const webrSource = "node_modules/webr/dist";
+await cp(webrSource, `dist/vendor/${webrFolder}`, {
+  recursive: true,
+  filter: (src) => {
+    const rel = path.relative(webrSource, src);
+    if (!rel) return true;
+    const top = rel.split(path.sep)[0];
+    if (["webR", "repl", "tests"].includes(top)) return false;
+    return !/\.(map|d\.ts|cjs|mjs)$/.test(rel) && rel !== "webr.js";
+  },
+});
+await cp("node_modules/webr/LICENSE.md", `dist/vendor/${webrFolder}/LICENSE.md`).catch(() => {});
+// Optional vendored Whisper (whisper-tiny.en + ONNX Runtime Web), staged by `npm run vendor:whisper`.
+const whisperName = "whisper-tiny-en-v1";
+const whisperCache = `.cache/vendor/${whisperName}`;
+const hasWhisper = existsSync(path.join(whisperCache, "manifest.json"));
+if (hasWhisper) {
+  await cp(whisperCache, `dist/vendor/${whisperName}`, { recursive: true });
+}
 
 const target = ["safari16", "chrome110", "firefox115"];
 // MapLibre's tile worker is built to the same targets as one file and imported
@@ -138,9 +160,11 @@ const options = {
     __DUCKDB_FOLDER__: JSON.stringify(`vendor/${duckdbFolder}`),
     __LISA_WASM__: JSON.stringify(`vendor/${lisaFolder}/geoda-lisa.wasm`),
     __SQLJS_WASM__: JSON.stringify(`vendor/${sqljsFolder}/sql-wasm.wasm`),
+    __WEBR_FOLDER__: JSON.stringify(`vendor/${webrFolder}`),
+    __WHISPER_FOLDER__: JSON.stringify(hasWhisper ? `vendor/${whisperName}` : ""),
   },
   // Fonts referenced from the CSS are copied under assets/ with a content hash.
-  loader: { ".woff2": "file" },
+  loader: { ".woff2": "file", ".R": "text" },
   assetNames: "assets/[name]-[hash]",
   legalComments: "linked",
   metafile: true,
@@ -264,6 +288,20 @@ async function writeStory() {
   for (const [name, bytes] of Object.entries(storyFiles)) await writeFile(`dist/${storyFolder}/${name}`, bytes);
 }
 
+// 3f. Dedicated offline Whisper transcription worker (self-contained ESM,
+//     loaded only when the user clicks "Transcribe offline (Whisper)").
+const whisperWorkerOptions = {
+  entryPoints: { "whisper-worker": "src/story/whisper-worker.js" },
+  bundle: true,
+  format: "esm",
+  outdir: "dist",
+  platform: "browser",
+  target,
+  minify: !debug && !watch,
+  legalComments: "none",
+  logLevel: "warning",
+};
+
 async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -292,6 +330,7 @@ if (watch) {
   await writeDeck();
   await writeViewer();
   await writeStory();
+  await build(whisperWorkerOptions);
   await ctx.watch();
   await (await context(bootOptions)).watch();
   await import("./serve.mjs");
@@ -301,6 +340,7 @@ if (watch) {
   await writeDeck();
   await writeViewer();
   await writeStory();
+  await build(whisperWorkerOptions);
   const bootBytes = (await build(bootOptions)).metafile.outputs["dist/boot.js"].bytes;
   if (!debug && bootBytes > BOOT_LIMIT)
     throw new Error(`dist/boot.js is ${bootBytes} bytes; the boot screen must stay under ${BOOT_LIMIT}.`);
@@ -343,6 +383,7 @@ if (watch) {
     ["jsts", "polygon contiguity"],
     ["@zip.js/zip.js", ".rumb project files, zipped imports and Shapefile exports"],
     ["sql.js", "SQLite for GeoPackage exports (vendor/sqljs-*, loaded on first use)"],
+    ["webr", "in-app R console runtime (vendor/webr-*, loaded on first use)"],
     ["flatgeobuf", "FlatGeobuf exports (with its own flatbuffers 25.9.23)"],
     ["slice-source", "flatgeobuf's byte streams"],
     ["@repeaterjs/repeater", "flatgeobuf's async iterators"],
@@ -405,10 +446,12 @@ if (watch) {
   const rel = (f) => path.relative("dist", f).split(path.sep).join("/");
   const files = (await walk("dist")).map(rel).sort();
   const skip = (f) =>
-    f === "sw.js" || /\.(LEGAL\.txt|map)$/.test(f) || f === "bundle-report.txt" || f === "THIRD-PARTY.txt";
+    f === "sw.js" || f === "whisper-worker.js" || /\.(LEGAL\.txt|map)$/.test(f) || f === "bundle-report.txt" || f === "THIRD-PARTY.txt";
   const shellFiles = files.filter((f) => !f.startsWith("vendor/") && !f.startsWith("data/") && !skip(f));
   const dataFiles = files.filter((f) => f.startsWith("data/") && !f.endsWith("/reference.json"));
-  const vendorFiles = files.filter((f) => f.startsWith("vendor/") && !/LICENSE$/.test(f));
+  const vendorFiles = files.filter(
+    (f) => f.startsWith("vendor/") && !/LICENSE(\.md)?$/.test(f) && !f.startsWith("vendor/webr-") && !f.startsWith("vendor/whisper-"),
+  );
   const digest = async (files) => {
     const hash = createHash("sha256");
     for (const file of files) hash.update(file).update(await readFile(path.join("dist", file)));

@@ -138,3 +138,61 @@ export function readInlineAssets(doc) {
     revokeAll,
   };
 }
+
+/**
+ * In-memory asset store with the same API as `readInlineAssets(doc)`, used
+ * after decrypting a password-protected `.story.html` payload.
+ * - list: [{ id, encoding, mime, text }]
+ */
+export function createMemoryAssets(list = []) {
+  const entries = new Map();
+  for (const a of list || []) {
+    if (a?.id) entries.set(a.id, { encoding: a.encoding || "base64", mime: a.mime || "application/octet-stream", text: a.text || "" });
+  }
+  const bytesCache = new Map();
+  const jsonCache = new Map();
+  const urlCache = new Map();
+
+  async function getBytes(id) {
+    if (bytesCache.has(id)) return bytesCache.get(id);
+    const entry = entries.get(id);
+    if (!entry) throw new Error("Missing story asset: " + id);
+    const promise = (async () => {
+      if (entry.encoding === "gzip+base64") return gunzipBytes(base64ToBytes(entry.text));
+      if (entry.encoding === "base64") return base64ToBytes(entry.text);
+      return new TextEncoder().encode(entry.text);
+    })();
+    bytesCache.set(id, promise);
+    return promise;
+  }
+
+  async function getText(id) {
+    return new TextDecoder().decode(await getBytes(id));
+  }
+
+  async function getJson(id) {
+    if (jsonCache.has(id)) return jsonCache.get(id);
+    const promise = getText(id).then((t) => JSON.parse(t));
+    jsonCache.set(id, promise);
+    return promise;
+  }
+
+  async function getBlobUrl(id) {
+    if (urlCache.has(id)) return urlCache.get(id);
+    const entry = entries.get(id);
+    if (!entry) throw new Error("Missing story asset: " + id);
+    const bytes = await getBytes(id);
+    const url = URL.createObjectURL(new Blob([bytes], { type: entry.mime }));
+    urlCache.set(id, url);
+    return url;
+  }
+
+  function revokeAll() {
+    for (const url of urlCache.values()) {
+      if (typeof url === "string" && url.startsWith("blob:")) URL.revokeObjectURL(url);
+    }
+    urlCache.clear();
+  }
+
+  return { has: (id) => entries.has(id), getBytes, getText, getJson, getBlobUrl, revokeAll };
+}

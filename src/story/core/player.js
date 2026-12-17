@@ -12,6 +12,7 @@ import { renderAnnotations } from "./annotations.js";
 import { activeCue, formatTimestamp, parseSubtitles } from "./captions.js";
 import { parseMarkdown, toNodes } from "./markdown.js";
 import { sceneLabel } from "./model.js";
+import { buildPresenterHtml, makePresenterState, PRESENTER_CHANNEL_PREFIX } from "./presenter-sync.js";
 import { filterTableRows, sortTableRows } from "./table.js";
 
 const KEYS = {
@@ -98,6 +99,9 @@ export function createPlayer(
     clockSec = 0,
     clockRunning = false,
     clockInterval = 0,
+    presenterWin = null,
+    presenterChannel = null,
+    presenterChannelName = "",
     stageResizeObs = null,
     scrollRaf = 0,
     suppressScrollUntil = 0,
@@ -196,6 +200,14 @@ export function createPlayer(
   const prevBtn = button("sp-prev", "Previous scene", "chevron-left", () => go(index - 1), "←");
   const nextBtn = button("sp-next", "Next scene", "chevron-right", () => go(index + 1), "→");
   const notesBtn = button("sp-notes-btn", "Presenter notes", "list", () => toggleNotes(), "S");
+  const presenterBtn = h("button", {
+    class: "sp-btn sp-presenter-btn",
+    type: "button",
+    title: "Open second-screen presenter window",
+    "aria-label": "Open second-screen presenter window",
+    text: "2nd",
+    onclick: () => openPresenterWindow(),
+  });
   const laserBtn = button("sp-laser-btn", "Laser pointer", "locate", () => toggleLaser(), "L");
   const ccBtn = hasCaptions
     ? h("button", {
@@ -305,6 +317,7 @@ export function createPlayer(
       counter,
       nextBtn,
       notesBtn,
+      presenterBtn,
       laserBtn,
       ccBtn,
       transcriptBtn,
@@ -394,34 +407,102 @@ export function createPlayer(
 
   const fmtClock = (sec) => String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
   const clockDisplay = h("span", { class: "sp-clock-time", text: "00:00" });
+  function toggleClock() {
+    clockRunning = !clockRunning;
+    clockToggleBtn.textContent = clockRunning ? "Pause" : "Start";
+    if (clockRunning) {
+      clockInterval = setInterval(() => {
+        clockSec++;
+        clockDisplay.textContent = fmtClock(clockSec);
+        pushPresenterState();
+      }, 1000);
+    } else {
+      clearInterval(clockInterval);
+      clockInterval = 0;
+    }
+    pushPresenterState();
+  }
+  function resetClock() {
+    clockSec = 0;
+    clockDisplay.textContent = "00:00";
+    pushPresenterState();
+  }
   const clockToggleBtn = h("button", {
     class: "sp-clock-btn",
     type: "button",
     text: "Start",
-    onclick: () => {
-      clockRunning = !clockRunning;
-      clockToggleBtn.textContent = clockRunning ? "Pause" : "Start";
-      if (clockRunning) {
-        clockInterval = setInterval(() => {
-          clockSec++;
-          clockDisplay.textContent = fmtClock(clockSec);
-        }, 1000);
-      } else {
-        clearInterval(clockInterval);
-        clockInterval = 0;
-      }
-    },
+    onclick: () => toggleClock(),
   });
   const clockResetBtn = h("button", {
     class: "sp-clock-btn",
     type: "button",
     text: "Reset",
-    onclick: () => {
-      clockSec = 0;
-      clockDisplay.textContent = "00:00";
-    },
+    onclick: () => resetClock(),
   });
   const clockBar = h("div", { class: "sp-clock" }, clockDisplay, clockToggleBtn, clockResetBtn);
+
+  function pushPresenterState() {
+    if (closed || (!presenterChannel && (!presenterWin || presenterWin.closed))) return;
+    const st = makePresenterState(story, Math.max(0, index), {
+      clockSec,
+      clockRunning,
+      curtainMode,
+      laserOn,
+      captionsOn,
+    });
+    try {
+      presenterChannel?.postMessage(st);
+    } catch {}
+    try {
+      if (presenterWin && !presenterWin.closed) presenterWin.postMessage(st, "*");
+    } catch {}
+  }
+
+  function handlePresenterCmd(msg) {
+    if (closed || !msg || msg.type !== "presenter-cmd") return;
+    if (presenterChannelName && msg.channel && msg.channel !== presenterChannelName) return;
+    const c = msg.cmd;
+    if (c === "hello") return pushPresenterState();
+    if (c === "next" || c === "prev" || c === "first" || c === "last") return go(stepIndex(c, index, scenes.length));
+    if (c === "blank-black") return setCurtain("black");
+    if (c === "blank-white") return setCurtain("white");
+    if (c === "laser") return toggleLaser();
+    if (c === "captions") return toggleCaptions();
+    if (c === "clock-toggle") return toggleClock();
+    if (c === "clock-reset") return resetClock();
+  }
+
+  function onPresenterMessage(e) {
+    if (e.data?.type === "presenter-cmd") handlePresenterCmd(e.data);
+  }
+
+  function openPresenterWindow() {
+    if (presenterWin && !presenterWin.closed) {
+      presenterWin.focus();
+      pushPresenterState();
+      return presenterWin;
+    }
+    if (!presenterChannelName) {
+      const uid = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2, 8);
+      presenterChannelName = PRESENTER_CHANNEL_PREFIX + uid;
+    }
+    if (!presenterChannel && typeof win.BroadcastChannel === "function") {
+      try {
+        presenterChannel = new win.BroadcastChannel(presenterChannelName);
+        presenterChannel.onmessage = (e) => handlePresenterCmd(e.data);
+      } catch {}
+    }
+    const popup = win.open("", "rumb-presenter-" + presenterChannelName, "width=960,height=680");
+    if (!popup) return null;
+    presenterWin = popup;
+    try {
+      popup.document.open();
+      popup.document.write(buildPresenterHtml({ channelName: presenterChannelName, title: story.title || "Story" }));
+      popup.document.close();
+    } catch {}
+    setTimeout(() => pushPresenterState(), 50);
+    return popup;
+  }
 
   function syncCaption() {
     const t = activeMedia ? activeMedia.currentTime : 0;
@@ -762,6 +843,7 @@ export function createPlayer(
     );
     notes.hidden = !root.classList.contains("sp-notes-on") || !scene.notes;
     live.textContent = announcement(scene, i, n);
+    pushPresenterState();
   }
 
   async function fadeTo(opacity, ms) {
@@ -891,6 +973,15 @@ export function createPlayer(
     if (scrollRaf && win.cancelAnimationFrame) win.cancelAnimationFrame(scrollRaf);
     scrollRaf = 0;
     win.removeEventListener("keydown", onKey, true);
+    win.removeEventListener("message", onPresenterMessage);
+    try {
+      presenterChannel?.close();
+    } catch {}
+    presenterChannel = null;
+    try {
+      if (presenterWin && !presenterWin.closed) presenterWin.close();
+    } catch {}
+    presenterWin = null;
     if (doc.fullscreenElement === root) doc.exitFullscreen?.().catch(() => {});
     stage.interrupt?.();
     const finish = async () => {
@@ -924,6 +1015,7 @@ export function createPlayer(
       }
       root.addEventListener("pointermove", onPointerMove);
       win.addEventListener("keydown", onKey, true);
+      win.addEventListener("message", onPresenterMessage);
       if (layout === "scroll") root.addEventListener("scroll", onScroll, { passive: true });
       root.focus();
       go(start);
@@ -935,6 +1027,7 @@ export function createPlayer(
     get layout() {
       return layout;
     },
+    openPresenterWindow,
     close,
     get index() {
       return index;

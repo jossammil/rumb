@@ -20,6 +20,8 @@ const SHELL = `rumb-shell-${VERSION}`;
 const dataCache = (path) => DATA_CACHES[path.split("/")[1]] || DATA_CACHES.shared;
 // Vendor folders carry their version, so one cache can keep them across app versions.
 const VENDOR = "rumb-vendor-v1";
+const WEBR_PKGS = "rumb-webr-packages-v1";
+const WEBR_REPO = "https://repo.r-wasm.org/";
 const scope = new URL(self.registration.scope);
 const at = (path) => new Request(new URL(path, scope), { cache: "reload" });
 
@@ -53,7 +55,7 @@ async function cacheFirst(cacheName, request) {
   const hit = await cache.match(request, { ignoreSearch: true });
   if (hit) return hit;
   const response = await fetch(request);
-  if (response.ok && response.status === 200 && response.type === "basic")
+  if (response.ok && response.status === 200 && (response.type === "basic" || response.type === "cors"))
     await cache.put(request, response.clone());
   return response;
 }
@@ -102,6 +104,10 @@ async function cachedHead(request) {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
+  if (request.method === "GET" && url.href.startsWith(WEBR_REPO)) {
+    event.respondWith(cacheFirst(WEBR_PKGS, request));
+    return;
+  }
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
   const path = url.pathname.slice(scope.pathname.length);
   if (path === "sw.js") return;

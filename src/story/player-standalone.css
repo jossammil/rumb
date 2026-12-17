@@ -144,6 +144,60 @@ body {
   max-width: 32rem;
   color: #f0a49c;
 }
+.sm-lock {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 24px;
+}
+.sm-lock-card {
+  width: min(380px, 100%);
+  padding: 24px;
+  border-radius: 12px;
+  background: #181c22;
+  border: 1px solid #2d3440;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sm-lock-card h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+.sm-lock-card p {
+  margin: 0;
+  color: #b4bcc8;
+  font-size: 0.9rem;
+}
+.sm-pass-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #3c4657;
+  background: #0e1013;
+  color: #f3f2ee;
+  font-size: 0.95rem;
+}
+.sm-lock-btn {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 0;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+.sm-lock-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.sm-lock-err {
+  color: #f87171 !important;
+  font-size: 0.85rem !important;
+}
 @media (max-width: 700px) {
   .sm-legend {
     max-height: 32%;

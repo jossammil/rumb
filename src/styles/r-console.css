@@ -1,0 +1,175 @@
+/* In-app R console dock panel (webR + sf). */
+.r-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 6px;
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.rc-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rc-spacer {
+  flex: 1;
+}
+
+.rc-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel-2, rgba(128, 128, 128, 0.14));
+  color: var(--muted, #666);
+}
+
+.rc-status[data-state="ready"] {
+  background: rgba(22, 163, 74, 0.16);
+  color: #15803d;
+}
+
+.rc-status[data-state="loading"],
+.rc-status[data-state="installing"],
+.rc-status[data-state="running"] {
+  background: rgba(37, 99, 235, 0.16);
+  color: #2563eb;
+}
+
+.rc-status[data-state="error"] {
+  background: rgba(220, 38, 38, 0.16);
+  color: #dc2626;
+}
+
+.rc-layer-pick {
+  max-width: 210px;
+  font-size: 0.8rem;
+}
+
+.rc-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rc-chip {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+  background: transparent;
+  color: var(--ink, inherit);
+  cursor: pointer;
+}
+
+.rc-chip:hover {
+  border-color: var(--accent, #2563eb);
+}
+
+.rc-output {
+  flex: 1;
+  min-height: 80px;
+  overflow: auto;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  border-radius: 6px;
+  padding: 8px;
+  background: var(--bg, transparent);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.rc-welcome {
+  font-family: var(--font, system-ui, sans-serif);
+  font-size: 0.84rem;
+}
+
+.rc-welcome p {
+  margin: 0 0 6px;
+}
+
+.rc-entry {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line, rgba(128, 128, 128, 0.14));
+}
+
+.rc-entry:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.rc-cmd,
+.rc-out,
+.rc-err {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+}
+
+.rc-cmd {
+  color: var(--accent, #2563eb);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.rc-err {
+  color: #dc2626;
+}
+
+.rc-plot {
+  margin: 8px 0 0;
+}
+
+.rc-plot-img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 4px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.22));
+  background: #ffffff;
+}
+
+.rc-plot-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.rc-prompt {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.rc-caret {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-weight: 700;
+  color: var(--accent, #2563eb);
+  padding-top: 6px;
+}
+
+.rc-input {
+  flex: 1;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.82rem;
+  line-height: 1.35;
+  padding: 6px 8px;
+  border: 1px solid var(--line, rgba(128, 128, 128, 0.28));
+  border-radius: 6px;
+  background: var(--bg, transparent);
+  color: var(--ink, inherit);
+  resize: vertical;
+  min-height: 44px;
+}
+
+.rc-run {
+  align-self: stretch;
+}

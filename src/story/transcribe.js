@@ -3,7 +3,7 @@
 //    (when available in the browser), producing timestamped WebVTT cues.
 // 2. Audio decoding to 16 kHz mono Float32 PCM (`audioToMono16k`) for optional
 //    vendored on-device Whisper transcription when `vendor/whisper/` is staged.
-import { formatVtt } from "./core/captions.js";
+import { chunksToCues, formatVtt } from "./core/captions.js";
 
 /** True when the browser exposes the Web Speech API for live dictation captions. */
 export function supportsLiveSpeech() {
@@ -102,4 +102,67 @@ export async function audioToMono16k(source) {
   } finally {
     await ctx.close().catch(() => {});
   }
+}
+
+let whisperWorker = null;
+let whisperReq = 0;
+
+/** Returns the staged Whisper vendor folder path, or "" if not staged in this build. */
+export function whisperFolder() {
+  return typeof __WHISPER_FOLDER__ === "string" ? __WHISPER_FOLDER__ : "";
+}
+
+/** Checks whether the vendored Whisper manifest is reachable from this build. */
+export async function isWhisperAvailable() {
+  const folder = whisperFolder();
+  if (!folder) return false;
+  try {
+    const res = await fetch(new URL(folder + "/manifest.json", document.baseURI), { method: "HEAD" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Transcribes an audio or video data URL / Blob completely offline using the
+ * vendored Whisper worker (`dist/whisper-worker.js`).
+ * → { vtt: string, cues: Array<{ start, end, text }>, text: string }
+ */
+export async function transcribeOffline(source, { onProgress = () => {} } = {}) {
+  const folder = whisperFolder();
+  if (!folder) throw new Error("Offline Whisper is not staged in this build. Run `npm run vendor:whisper` and rebuild.");
+  onProgress("Decoding audio to 16 kHz…", 5);
+  const pcm = await audioToMono16k(source);
+  if (!whisperWorker) {
+    whisperWorker = new Worker(new URL("whisper-worker.js", document.baseURI), { type: "module" });
+  }
+  const id = ++whisperReq;
+  return new Promise((resolve, reject) => {
+    const onMessage = (e) => {
+      const m = e.data;
+      if (!m || m.id !== id) return;
+      if (m.type === "progress") {
+        onProgress(m.status || "Transcribing…", m.pct);
+      } else if (m.type === "done") {
+        cleanup();
+        const cues = chunksToCues(m.chunks, m.text);
+        resolve({ vtt: formatVtt(cues), cues, text: m.text || "" });
+      } else if (m.type === "error") {
+        cleanup();
+        reject(new Error(m.error || "Offline transcription failed."));
+      }
+    };
+    const onError = (err) => {
+      cleanup();
+      reject(new Error(err?.message || "Whisper worker error."));
+    };
+    function cleanup() {
+      whisperWorker.removeEventListener("message", onMessage);
+      whisperWorker.removeEventListener("error", onError);
+    }
+    whisperWorker.addEventListener("message", onMessage);
+    whisperWorker.addEventListener("error", onError);
+    whisperWorker.postMessage({ type: "transcribe", id, pcm, whisperFolder: folder }, [pcm.buffer]);
+  });
 }

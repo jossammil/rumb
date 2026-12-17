@@ -5773,6 +5773,133 @@ await check("story-sources-captions", async () => {
   await p.context().close();
 });
 
+await check("r-console", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("r-console"));
+  await p.locator("#rc-input").waitFor({ state: "visible" });
+  expect((await p.locator("#rc-status").getAttribute("data-state")) === "idle", "R should start idle until requested");
+  // Insert layer snippet and run a quick base R expression (100% offline/self-hosted).
+  await p.fill("#rc-input", "cat('RUMB_SUM=', 21 + 21, '\\n', sep = '')");
+  await p.click("#rc-run");
+  await p.waitForFunction(() => document.querySelector("#rc-output")?.textContent?.includes("RUMB_SUM=42"), null, { timeout: 60000 });
+  expect((await p.locator("#rc-status").getAttribute("data-state")) === "ready", "R should be ready after running");
+  // Draw a base R plot and send it straight to the Story panel.
+  await p.fill("#rc-input", "plot(1:5, main = 'Test plot')");
+  await p.click("#rc-run");
+  await p.locator(".rc-plot-img").first().waitFor({ state: "visible", timeout: 30000 });
+  await p.locator(".rc-plot-actions button", { hasText: "Send to Story" }).first().click();
+  await p.waitForFunction(() => window.rumb.state.stories.length === 1 && window.rumb.state.stories[0].scenes.length === 1);
+  await p.context().close();
+});
+
+await check("story-present-export", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator("#story-panel").waitFor({ state: "visible" });
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 1);
+  // Add a second text slide with speaker notes.
+  await p.evaluate(() => {
+    const sid = window.rumb.state.stories[0].id;
+    window.rumb.bridge.addStoryScene({ story: sid, type: "html", title: "Second slide", html: "<p>Summary</p>", source: "DENR" });
+  });
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 2);
+
+  // 1. Dual-screen presenter popup: open player, open 2nd screen, verify sync + remote Next.
+  await p.click("#story-present");
+  await p.locator(".story-player").waitFor();
+  const [popup] = await Promise.all([
+    p.context().waitForEvent("page"),
+    p.click(".sp-presenter-btn"),
+  ]);
+  await popup.locator("#p-scene").waitFor();
+  await popup.waitForFunction(() => document.querySelector("#p-count")?.textContent?.includes("1 / 2"));
+  await popup.click("#p-next");
+  await popup.waitForFunction(() => document.querySelector("#p-count")?.textContent?.includes("2 / 2"));
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+
+  // 2. Password-protected .story.html export + file:// unlock round-trip, and PDF handout.
+  await p.click("#story-export");
+  await p.locator("#story-export-download").waitFor({ state: "visible", timeout: 30000 });
+  await p.locator("#story-export-protect summary").click();
+  await p.fill("#story-export-pass", "delta-secret-2026");
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-download")]);
+  const encPath = (await dl.path()) + ".story.html";
+  await dl.saveAs(encPath);
+  const encHtml = await readFile(encPath, "utf8");
+  expect(encHtml.includes('id="story-encrypted"'), "encrypted story missing #story-encrypted");
+  expect(!encHtml.includes("Second slide"), "encrypted story leaked plaintext scene title");
+
+  // Open the encrypted .story.html directly from file:// and unlock it!
+  const fp = await p.context().newPage();
+  await fp.goto("file://" + encPath);
+  await fp.locator("#sm-pass").waitFor({ state: "visible" });
+  await fp.fill("#sm-pass", "wrong-pass");
+  await fp.click("#sm-unlock");
+  await fp.locator(".sm-lock-err").waitFor({ state: "visible" });
+  await fp.fill("#sm-pass", "delta-secret-2026");
+  await fp.click("#sm-unlock");
+  await fp.locator(".story-player").waitFor({ state: "visible", timeout: 15000 });
+  await fp.close();
+
+  // 3. PDF story handout generation.
+  await p.locator("#story-export-handout summary").click();
+  const [pdfDl] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-pdf")]);
+  const pdfBytes = await readFile(await pdfDl.path());
+  expect(pdfBytes.subarray(0, 5).toString("latin1") === "%PDF-", "PDF handout missing %PDF- header");
+  expect(pdfBytes.length > 2000, "PDF handout unexpectedly small: " + pdfBytes.length);
+
+  await p.context().close();
+});
+
+await check("story-whisper", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator("#story-panel").waitFor({ state: "visible" });
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 1);
+  // Attach a 1-second 16 kHz mono WAV narration clip via the real "Upload audio…" button.
+  await p.locator("#story-narration summary").click();
+  const sampleRate = 16000;
+  const wav = Buffer.alloc(44 + sampleRate * 2);
+  wav.write("RIFF", 0);
+  wav.writeUInt32LE(36 + sampleRate * 2, 4);
+  wav.write("WAVE", 8);
+  wav.write("fmt ", 12);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(sampleRate * 2, 40);
+  const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.click("#story-upload-audio")]);
+  await fc.setFiles({ name: "clip.wav", mimeType: "audio/wav", buffer: wav });
+  await p.locator("#story-whisper-transcribe").waitFor({ state: "visible" });
+  if (existsSync("dist/vendor/whisper-tiny-en-v1/manifest.json")) {
+    // Trigger offline Whisper transcription and wait for worker inference to complete cleanly.
+    await p.click("#story-whisper-transcribe");
+    await p.waitForFunction(
+      () => {
+        const b = document.querySelector("#story-whisper-transcribe");
+        return b && b.disabled;
+      },
+      null,
+      { timeout: 10000 },
+    ).catch(() => {});
+    await p.waitForFunction(
+      () => {
+        const b = document.querySelector("#story-whisper-transcribe");
+        return b && !b.disabled && b.textContent === "Transcribe offline (Whisper)";
+      },
+      null,
+      { timeout: 60000 },
+    );
+  }
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });

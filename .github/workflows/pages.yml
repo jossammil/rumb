@@ -176,6 +176,11 @@ jobs:
           merge-multiple: true
       - run: npm ci
       - run: npm test
+      - uses: actions/cache@v6.1.0
+        with:
+          path: .cache/vendor/whisper-tiny-en-v1
+          key: whisper-tiny-en-v1-${{ hashFiles('scripts/vendor-whisper.mjs', 'package-lock.json') }}
+      - run: npm run vendor:whisper
       # Every tract at the lowest and highest zoom, no tile over 1 MB, tiles under 150 MB.
       - run: node scripts/check-tiles.mjs public/data/de .cache/data/us
       - run: npm run build

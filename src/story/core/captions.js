@@ -176,3 +176,31 @@ export function normalizeVtt(raw) {
   if (typeof raw !== "string") return "";
   return raw.replace(/\r\n?/g, "\n").slice(0, CAPTIONS_MAX).trim();
 }
+
+/**
+ * Converts on-device Whisper timestamped chunks (`[{ timestamp: [start, end], text }]`)
+ * into sorted, valid WebVTT cue objects (`[{ start, end, text }]`).
+ */
+export function chunksToCues(chunks, fallbackText = "") {
+  const out = [];
+  if (Array.isArray(chunks) && chunks.length) {
+    for (let i = 0; i < chunks.length; i++) {
+      const ch = chunks[i];
+      const text = String(ch?.text || "").trim();
+      if (!text) continue;
+      const ts = Array.isArray(ch?.timestamp) ? ch.timestamp : [null, null];
+      const prevEnd = out.length ? out[out.length - 1].end : 0;
+      const start = Number.isFinite(ts[0]) ? Math.max(prevEnd, ts[0]) : prevEnd;
+      const nextStart = Number.isFinite(chunks[i + 1]?.timestamp?.[0]) ? chunks[i + 1].timestamp[0] : null;
+      const estDur = Math.max(1.2, Math.min(10, text.split(/\s+/).length / 2.5));
+      let end = Number.isFinite(ts[1]) ? ts[1] : nextStart && nextStart > start ? nextStart : start + estDur;
+      if (end <= start) end = start + 0.5;
+      out.push({ start: +start.toFixed(3), end: +end.toFixed(3), text });
+    }
+  } else if (typeof fallbackText === "string" && fallbackText.trim()) {
+    const text = fallbackText.trim();
+    const estDur = Math.max(2, Math.min(30, text.split(/\s+/).length / 2.5));
+    out.push({ start: 0, end: +estDur.toFixed(3), text });
+  }
+  return out;
+}
