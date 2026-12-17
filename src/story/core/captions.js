@@ -71,6 +71,97 @@ export function formatVtt(cues) {
   return parts.length > 1 ? parts.join("\n\n") + "\n" : "";
 }
 
+/** Formats seconds as an SRT timestamp ("HH:MM:SS,mmm"). */
+export function formatSrtTimestamp(seconds) {
+  const totalMs = Math.max(0, Math.round((Number(seconds) || 0) * 1000));
+  const ms = totalMs % 1000;
+  const totalSec = Math.floor(totalMs / 1000);
+  const sec = totalSec % 60;
+  const totalMin = Math.floor(totalSec / 60);
+  const min = totalMin % 60;
+  const hr = Math.floor(totalMin / 60);
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const pad3 = (n) => String(n).padStart(3, "0");
+  return `${pad2(hr)}:${pad2(min)}:${pad2(sec)},${pad3(ms)}`;
+}
+
+/** Formats cues into an SRT string. */
+export function formatSrt(cues) {
+  if (!Array.isArray(cues) || !cues.length) return "";
+  const parts = [];
+  let idx = 1;
+  for (const c of cues) {
+    if (!Number.isFinite(c?.start) || !Number.isFinite(c?.end) || c.end <= c.start || !c.text?.trim()) continue;
+    parts.push(`${idx++}\n${formatSrtTimestamp(c.start)} --> ${formatSrtTimestamp(c.end)}\n${c.text.trim()}`);
+  }
+  return parts.length ? parts.join("\n\n") + "\n" : "";
+}
+
+/**
+ * Parses either WebVTT or SubRip (SRT) subtitle text into sorted cues.
+ * `parseVtt` already handles optional sequence numbers and comma/dot milliseconds.
+ */
+export function parseSubtitles(raw) {
+  return parseVtt(String(raw || "").replace(/^\uFEFF/, ""));
+}
+
+/** Returns a new sorted cue list with one cue edited at `index`. */
+export function updateCue(cues, index, patch) {
+  if (!Array.isArray(cues) || index < 0 || index >= cues.length) return cues || [];
+  const cur = cues[index];
+  const start = Number.isFinite(patch?.start) ? Math.max(0, patch.start) : cur.start;
+  const end = Number.isFinite(patch?.end) ? Math.max(start + 0.1, patch.end) : Math.max(start + 0.1, cur.end);
+  const text = typeof patch?.text === "string" ? patch.text : cur.text;
+  const next = cues.map((c, i) => (i === index ? { start: +start.toFixed(3), end: +end.toFixed(3), text } : c));
+  return next.sort((a, b) => a.start - b.start);
+}
+
+/** Deletes the cue at `index`. */
+export function deleteCue(cues, index) {
+  if (!Array.isArray(cues)) return [];
+  return cues.filter((_, i) => i !== index);
+}
+
+/** Splits the cue at `index` in half by time and words. */
+export function splitCue(cues, index) {
+  if (!Array.isArray(cues) || index < 0 || index >= cues.length) return cues || [];
+  const cur = cues[index];
+  if (cur.end - cur.start < 0.4) return cues;
+  const mid = +((cur.start + cur.end) / 2).toFixed(3);
+  const words = cur.text.trim().split(/\s+/);
+  const cut = Math.max(1, Math.ceil(words.length / 2));
+  const firstText = words.slice(0, cut).join(" ");
+  const secondText = words.slice(cut).join(" ") || firstText;
+  const out = [...cues];
+  out.splice(index, 1, { start: cur.start, end: mid, text: firstText }, { start: mid, end: cur.end, text: secondText });
+  return out;
+}
+
+/** Merges the cue at `index` with the next cue. */
+export function mergeCueWithNext(cues, index) {
+  if (!Array.isArray(cues) || index < 0 || index >= cues.length - 1) return cues || [];
+  const a = cues[index];
+  const b = cues[index + 1];
+  const merged = {
+    start: a.start,
+    end: Math.max(a.end, b.end),
+    text: [a.text.trim(), b.text.trim()].filter(Boolean).join(" "),
+  };
+  const out = [...cues];
+  out.splice(index, 2, merged);
+  return out;
+}
+
+/** Shifts all cues by `deltaSec` seconds (clamped at 0). */
+export function shiftCues(cues, deltaSec) {
+  if (!Array.isArray(cues) || !Number.isFinite(deltaSec) || !deltaSec) return cues || [];
+  return cues.map((c) => {
+    const start = Math.max(0, +(c.start + deltaSec).toFixed(3));
+    const end = Math.max(start + 0.1, +(c.end + deltaSec).toFixed(3));
+    return { ...c, start, end };
+  });
+}
+
 /** Returns the caption cue active at `timeSec`, or null. */
 export function activeCue(cues, timeSec) {
   if (!Array.isArray(cues) || !cues.length || !Number.isFinite(timeSec)) return null;
