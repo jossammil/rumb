@@ -64,15 +64,23 @@ export function buildCsp(tileOrigins = [], { folder = false } = {}) {
  * Assembles a single self-contained `.story.html` string that opens directly
  * from `file://` in any modern browser.
  * - assets: [{ id, encoding, mime, text }]
+ * - encrypted: optional AES-GCM envelope from `encryptPayload({ story, assets }, pass)`;
+ *   when present, omits plaintext `#story-data` and `.story-asset` tags completely.
  */
-export function packSingleFile({ title = "Story", playerJs, playerCss, story, assets = [], tileOrigins = [], thirdParty = "" }) {
+export function packSingleFile({ title = "Story", playerJs, playerCss, story, assets = [], encrypted = null, tileOrigins = [], thirdParty = "" }) {
   const csp = buildCsp(tileOrigins, { folder: false });
-  const assetTags = assets
-    .map(
-      (a) =>
-        `<script class="story-asset" type="application/octet-stream" data-id="${escapeHtml(a.id)}" data-encoding="${escapeHtml(a.encoding || "base64")}" data-mime="${escapeHtml(a.mime || "application/octet-stream")}">${safeScriptText(a.text)}</script>`,
-    )
-    .join("\n");
+  const dataBlock = encrypted
+    ? `<script id="story-encrypted" type="application/json">${safeScriptText(JSON.stringify(encrypted))}</script>\n`
+    : `<script id="story-data" type="application/json">${safeScriptText(JSON.stringify(story))}</script>\n` +
+      (assets.length
+        ? assets
+            .map(
+              (a) =>
+                `<script class="story-asset" type="application/octet-stream" data-id="${escapeHtml(a.id)}" data-encoding="${escapeHtml(a.encoding || "base64")}" data-mime="${escapeHtml(a.mime || "application/octet-stream")}">${safeScriptText(a.text)}</script>`,
+            )
+            .join("\n") + "\n"
+        : "");
+  const pageTitle = encrypted ? "Protected story" : title;
   const notices = thirdParty ? `\n<!--\n${safeCommentText(thirdParty)}\n-->` : "";
   return (
     `<!doctype html>\n` +
@@ -81,12 +89,11 @@ export function packSingleFile({ title = "Story", playerJs, playerCss, story, as
     `<meta charset="utf-8">\n` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">\n` +
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">\n` +
-    `<title>${escapeHtml(title)}</title>\n` +
+    `<title>${escapeHtml(pageTitle)}</title>\n` +
     `<style>\n${safeStyleText(playerCss)}\n</style>\n` +
     `</head>\n` +
     `<body>\n` +
-    `<script id="story-data" type="application/json">${safeScriptText(JSON.stringify(story))}</script>\n` +
-    (assetTags ? assetTags + "\n" : "") +
+    dataBlock +
     `<script>\n${safeScriptText(playerJs)}\n</script>${notices}\n` +
     `</body>\n` +
     `</html>\n`

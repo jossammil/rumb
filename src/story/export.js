@@ -5,6 +5,7 @@
 // (looks.js), compresses assets (media.js), and packs with the standalone
 // player bundle (vendor/story-*, pack.js).
 import { STORY_FORMAT, STORY_VERSION } from "./core/model.js";
+import { encryptPayload } from "./core/crypto.js";
 import { base64ToBytes, bytesToBase64, gzipBytes } from "./core/media.js";
 import { packFolder, packSingleFile, STORY_FOLDER_BYTES, STORY_NOTE_BYTES } from "./core/pack.js";
 import { applyScene, currentView } from "./capture.js";
@@ -355,7 +356,32 @@ export async function exportStory(app, story, { progress = () => {} } = {}) {
     left: [...leftSet],
     online: [...onlineSet],
     tileOrigins,
+    _pack: { title: story.title, playerJs, playerCss, story: exportedStory, assets, tileOrigins, thirdParty },
   };
+}
+
+/**
+ * Encrypts an already-exported story with `passphrase` (PBKDF2-SHA256 + AES-GCM)
+ * and packs a password-protected `.story.html` string with zero plaintext story data.
+ */
+export async function protectStoryHtml(exported, passphrase, options = {}) {
+  const pack = exported?._pack;
+  if (!pack) throw new Error("Export the story first before protecting it.");
+  const serialAssets = (pack.assets || []).map((a) => ({
+    id: a.id,
+    encoding: a.encoding || "base64",
+    mime: a.mime || "application/octet-stream",
+    text: a.text || "",
+  }));
+  const encrypted = await encryptPayload({ story: pack.story, assets: serialAssets }, passphrase, options);
+  return packSingleFile({
+    title: pack.title,
+    playerJs: pack.playerJs,
+    playerCss: pack.playerCss,
+    encrypted,
+    tileOrigins: pack.tileOrigins,
+    thirdParty: pack.thirdParty,
+  });
 }
 
 /** Zips `exported.folder.entries` into one folder named after the story. */

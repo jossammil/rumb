@@ -1763,6 +1763,10 @@ function wire(app) {
       app.docks.show("story");
       app.story.load().then((p) => p.openExportDialog(), report);
     },
+    "story-handout-pdf": () => {
+      app.docks.show("story");
+      app.story.load().then((p) => p.openExportDialog(), report);
+    },
     "tool-pan": () => setMode("pan"),
     "tool-identify": () => setMode("identify"),
     "tool-select": () => setMode("select"),

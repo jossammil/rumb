@@ -5792,6 +5792,66 @@ await check("r-console", async () => {
   await p.context().close();
 });
 
+await check("story-present-export", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator("#story-panel").waitFor({ state: "visible" });
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 1);
+  // Add a second text slide with speaker notes.
+  await p.evaluate(() => {
+    const sid = window.rumb.state.stories[0].id;
+    window.rumb.bridge.addStoryScene({ story: sid, type: "html", title: "Second slide", html: "<p>Summary</p>", source: "DENR" });
+  });
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 2);
+
+  // 1. Dual-screen presenter popup: open player, open 2nd screen, verify sync + remote Next.
+  await p.click("#story-present");
+  await p.locator(".story-player").waitFor();
+  const [popup] = await Promise.all([
+    p.context().waitForEvent("page"),
+    p.click(".sp-presenter-btn"),
+  ]);
+  await popup.locator("#p-scene").waitFor();
+  await popup.waitForFunction(() => document.querySelector("#p-count")?.textContent?.includes("1 / 2"));
+  await popup.click("#p-next");
+  await popup.waitForFunction(() => document.querySelector("#p-count")?.textContent?.includes("2 / 2"));
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+
+  // 2. Password-protected .story.html export + file:// unlock round-trip, and PDF handout.
+  await p.click("#story-export");
+  await p.locator("#story-export-download").waitFor({ state: "visible", timeout: 30000 });
+  await p.locator("#story-export-protect summary").click();
+  await p.fill("#story-export-pass", "delta-secret-2026");
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-download")]);
+  const encPath = (await dl.path()) + ".story.html";
+  await dl.saveAs(encPath);
+  const encHtml = await readFile(encPath, "utf8");
+  expect(encHtml.includes('id="story-encrypted"'), "encrypted story missing #story-encrypted");
+  expect(!encHtml.includes("Second slide"), "encrypted story leaked plaintext scene title");
+
+  // Open the encrypted .story.html directly from file:// and unlock it!
+  const fp = await p.context().newPage();
+  await fp.goto("file://" + encPath);
+  await fp.locator("#sm-pass").waitFor({ state: "visible" });
+  await fp.fill("#sm-pass", "wrong-pass");
+  await fp.click("#sm-unlock");
+  await fp.locator(".sm-lock-err").waitFor({ state: "visible" });
+  await fp.fill("#sm-pass", "delta-secret-2026");
+  await fp.click("#sm-unlock");
+  await fp.locator(".story-player").waitFor({ state: "visible", timeout: 15000 });
+  await fp.close();
+
+  // 3. PDF story handout generation.
+  await p.locator("#story-export-handout summary").click();
+  const [pdfDl] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-pdf")]);
+  const pdfBytes = await readFile(await pdfDl.path());
+  expect(pdfBytes.subarray(0, 5).toString("latin1") === "%PDF-", "PDF handout missing %PDF- header");
+  expect(pdfBytes.length > 2000, "PDF handout unexpectedly small: " + pdfBytes.length);
+
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });

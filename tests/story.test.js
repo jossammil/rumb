@@ -54,6 +54,9 @@ import {
 import { excalidrawToSvg, extractExcalidrawFrames, svgToDataUrl } from "../src/story/core/sketch.js";
 import { filterTableRows, normalizeTable, parseDelimited, sortTableRows, tableFromObjects } from "../src/story/core/table.js";
 import { base64ToBytes, bytesToBase64, gunzipBytes, gzipBytes } from "../src/story/core/media.js";
+import { decryptPayload, encryptPayload } from "../src/story/core/crypto.js";
+import { planHandoutPages } from "../src/story/core/handout-layout.js";
+import { buildPresenterHtml, formatElapsed, makePresenterState } from "../src/story/core/presenter-sync.js";
 import { buildCsp, packFolder, packSingleFile, safeScriptText } from "../src/story/core/pack.js";
 import { dedupeLooks, rewriteExpressions } from "../src/story/looks.js";
 import { parseInline, parseMarkdown, plainText, safeHref, toNodes } from "../src/story/core/markdown.js";
@@ -613,4 +616,55 @@ test("model supports table, sketch, and html stages and addSourceScene", () => {
   const r3 = addSourceScene(r2.stories, story.id, { title: "R output", stage: { type: "html", html: "<p>Summary</p>", source: "DENR" } });
   assert.equal(r3.scene.stage.type, "html");
   assert.equal(normalizeScene({ id: "bad", stage: { type: "html", html: "   " } }), null);
+});
+
+test("presenter-sync builds state snapshots and self-contained popup HTML", () => {
+  const { story } = createStory([], { title: "Delta briefing" });
+  const s1 = makeScene(story, { title: "Overview", notes: "Speak slowly", narrative: "**Bold** intro", stage: { type: "title" } });
+  const s2 = makeScene(story, { title: "Next slide", narrative: "Second scene", stage: { type: "text" } });
+  const full = addScene(addScene(story, s1), s2);
+  const st = makePresenterState(full, 0, { clockSec: 125, clockRunning: true, laserOn: true });
+  assert.equal(st.index, 0);
+  assert.equal(st.total, 2);
+  assert.equal(st.current.notes, "Speak slowly");
+  assert.equal(st.next.label, "Next slide");
+  assert.equal(st.laserOn, true);
+  assert.equal(formatElapsed(125), "02:05");
+  assert.equal(formatElapsed(3665), "1:01:05");
+  const html = buildPresenterHtml({ channelName: "rumb-story-presenter-abc", title: "Delta" });
+  assert.ok(html.includes("BroadcastChannel"));
+  assert.ok(html.includes("rumb-story-presenter-abc"));
+});
+
+test("crypto round-trips encrypted story payloads and packSingleFile omits plaintext", async () => {
+  const payload = { story: { title: "Secret Atlas", scenes: [{ id: "s1" }] }, assets: [{ id: "a1", text: "abc" }] };
+  const env = await encryptPayload(payload, "correct-horse-battery", { iterations: 2000 });
+  assert.equal(env.v, 1);
+  assert.equal(env.alg, "AES-GCM");
+  const out = await decryptPayload(env, "correct-horse-battery");
+  assert.deepEqual(out, payload);
+  await assert.rejects(() => decryptPayload(env, "wrong-pass"), /Incorrect passphrase/);
+  const html = packSingleFile({ title: "Secret Atlas", playerJs: "/*js*/", playerCss: "", encrypted: env });
+  assert.ok(html.includes('id="story-encrypted"'));
+  assert.ok(!html.includes('id="story-data"'));
+  assert.ok(!html.includes("Secret Atlas"));
+});
+
+test("handout-layout plans 1-up slides and 2-up compact pages", () => {
+  let { story } = createStory([], { title: "Handout Deck", author: "A. Author" });
+  story = addScene(story, makeScene(story, { title: "One", notes: "Note 1", stage: { type: "title" } }));
+  story = addScene(story, makeScene(story, { title: "Two", notes: "Note 2", stage: { type: "text" } }));
+  story = addScene(story, makeScene(story, { title: "Three", stage: { type: "text" } }));
+
+  const slides = planHandoutPages(story, { mode: "slides", includeNotes: true });
+  assert.equal(slides.pages.length, 3);
+  assert.ok(slides.widthMm > slides.heightMm);
+  assert.equal(slides.pages[0].slots[0].notes, "Note 1");
+
+  const twoUp = planHandoutPages(story, { mode: "two-up", includeNotes: false });
+  assert.equal(twoUp.pages.length, 2);
+  assert.ok(twoUp.heightMm > twoUp.widthMm);
+  assert.equal(twoUp.pages[0].slots.length, 2);
+  assert.equal(twoUp.pages[1].slots.length, 1);
+  assert.equal(twoUp.pages[0].slots[0].notes, "");
 });

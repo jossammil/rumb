@@ -144,6 +144,7 @@ export const COMMANDS = [
   { id: "story-add-scene", label: "Add the map as a story scene", short: "Add scene to story", group: "File" },
   { id: "story-present", label: "Present the story as a tour of its scenes", short: "Present story", group: "File" },
   { id: "story-export", label: "Export story as a standalone file…", short: "Export story…", group: "File" },
+  { id: "story-handout-pdf", label: "Export story as a PDF handout…", short: "Story PDF handout…", group: "File" },
   { id: "report", label: "Quick report: a printable page of the map and its analysis…", short: "Quick report…", group: "File" },
   { id: "offline", label: "Download for offline use", group: "File" },
   { id: "reset", label: "Reset rumb (clear saved browser data)…", short: "Reset rumb…", group: "File" },
