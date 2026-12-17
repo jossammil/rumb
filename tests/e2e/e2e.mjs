@@ -5773,6 +5773,25 @@ await check("story-sources-captions", async () => {
   await p.context().close();
 });
 
+await check("r-console", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("r-console"));
+  await p.locator("#rc-input").waitFor({ state: "visible" });
+  expect((await p.locator("#rc-status").getAttribute("data-state")) === "idle", "R should start idle until requested");
+  // Insert layer snippet and run a quick base R expression (100% offline/self-hosted).
+  await p.fill("#rc-input", "cat('RUMB_SUM=', 21 + 21, '\\n', sep = '')");
+  await p.click("#rc-run");
+  await p.waitForFunction(() => document.querySelector("#rc-output")?.textContent?.includes("RUMB_SUM=42"), null, { timeout: 60000 });
+  expect((await p.locator("#rc-status").getAttribute("data-state")) === "ready", "R should be ready after running");
+  // Draw a base R plot and send it straight to the Story panel.
+  await p.fill("#rc-input", "plot(1:5, main = 'Test plot')");
+  await p.click("#rc-run");
+  await p.locator(".rc-plot-img").first().waitFor({ state: "visible", timeout: 30000 });
+  await p.locator(".rc-plot-actions button", { hasText: "Send to Story" }).first().click();
+  await p.waitForFunction(() => window.rumb.state.stories.length === 1 && window.rumb.state.stories[0].scenes.length === 1);
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });

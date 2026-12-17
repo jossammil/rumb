@@ -12,6 +12,7 @@ import "./styles/print.css";
 import "./styles/layout-editor.css";
 import "./styles/viewer.css";
 import "./styles/story.css";
+import "./styles/r-console.css";
 import "./story/core/player.css";
 import { fieldInfo, fieldLabel, loadCatalog } from "./catalog/catalog.js";
 import { number, plural } from "./catalog/format.js";
@@ -99,6 +100,7 @@ const PANEL_BODIES = {
   compare: "cmp-panel",
   table: "table-panel",
   sql: "sql-content",
+  r: "r-panel",
   log: "log-panel",
   print: "print-panel",
   story: "story-panel",
@@ -866,6 +868,7 @@ async function start() {
     if (added.includes("toolbox")) app.toolbox.load().catch(report);
     if (added.includes("print")) app.loadPrint().then((p) => p.render(), report);
     if (added.includes("story")) app.story.load().then((p) => p.render(), report);
+    if (added.includes("r")) app.rConsole.load().then((p) => p.render(), report);
     if (visible.has("log")) app.statusbar.seen();
   }
 
@@ -1372,6 +1375,10 @@ async function start() {
   app.loadPrint = () => (printPanel ||= import("./panels/print.js").then((m) => m.createPrint(app)));
   // The Story panel (stories of scenes from the map) loads the first time it shows.
   let storyPanel = null;
+  let rConsolePanel = null;
+  app.rConsole = {
+    load: () => (rConsolePanel ||= import("./panels/r-console.js").then((m) => m.createRConsolePanel(app))),
+  };
   app.story = {
     load: () => (storyPanel ||= import("./panels/story.js").then((m) => m.createStoryPanel(app))),
     /** The player while a story is presented. */
@@ -1826,6 +1833,7 @@ function wire(app) {
       if (app.state.view !== "map") app.setView("map");
       import("./panels/access.js").then((m) => m.openAccess(app), report);
     },
+    "r-console": () => app.docks.show("r"),
     "connect-denr": () => import("./panels/bridge.js").then((m) => m.openBridge(app), report),
     "smooth-rate": () => {
       if (app.state.view !== "map") app.setView("map");
