@@ -94,22 +94,27 @@ await cp(
 await mkdir(`dist/vendor/${sqljsFolder}`, { recursive: true });
 await cp("node_modules/sql.js/dist/sql-wasm.wasm", `dist/vendor/${sqljsFolder}/sql-wasm.wasm`);
 // webR runtime for the in-app R console, loaded only when R is started.
-const webrSource = "node_modules/webr/dist";
-await cp(webrSource, `dist/vendor/${webrFolder}`, {
-  recursive: true,
-  filter: (src) => {
-    const rel = path.relative(webrSource, src);
-    if (!rel) return true;
-    const top = rel.split(path.sep)[0];
-    if (["webR", "repl", "tests"].includes(top)) return false;
-    return !/\.(map|d\.ts|cjs|mjs)$/.test(rel) && rel !== "webr.js";
-  },
-});
-await cp("node_modules/webr/LICENSE.md", `dist/vendor/${webrFolder}/LICENSE.md`).catch(() => {});
+// Skipped when RUMB_SLIM_VENDOR=1 (51-state GitHub Pages deploy, which must stay under 900 MB);
+// in that build, src/r/session.js loads webR on demand from webr.r-wasm.org.
+const slimVendor = process.env.RUMB_SLIM_VENDOR === "1";
+if (!slimVendor) {
+  const webrSource = "node_modules/webr/dist";
+  await cp(webrSource, `dist/vendor/${webrFolder}`, {
+    recursive: true,
+    filter: (src) => {
+      const rel = path.relative(webrSource, src);
+      if (!rel) return true;
+      const top = rel.split(path.sep)[0];
+      if (["webR", "repl", "tests"].includes(top)) return false;
+      return !/\.(map|d\.ts|cjs|mjs)$/.test(rel) && rel !== "webr.js";
+    },
+  });
+  await cp("node_modules/webr/LICENSE.md", `dist/vendor/${webrFolder}/LICENSE.md`).catch(() => {});
+}
 // Optional vendored Whisper (whisper-tiny.en + ONNX Runtime Web), staged by `npm run vendor:whisper`.
 const whisperName = "whisper-tiny-en-v1";
 const whisperCache = `.cache/vendor/${whisperName}`;
-const hasWhisper = existsSync(path.join(whisperCache, "manifest.json"));
+const hasWhisper = !slimVendor && existsSync(path.join(whisperCache, "manifest.json"));
 if (hasWhisper) {
   await cp(whisperCache, `dist/vendor/${whisperName}`, { recursive: true });
 }
@@ -160,7 +165,8 @@ const options = {
     __DUCKDB_FOLDER__: JSON.stringify(`vendor/${duckdbFolder}`),
     __LISA_WASM__: JSON.stringify(`vendor/${lisaFolder}/geoda-lisa.wasm`),
     __SQLJS_WASM__: JSON.stringify(`vendor/${sqljsFolder}/sql-wasm.wasm`),
-    __WEBR_FOLDER__: JSON.stringify(`vendor/${webrFolder}`),
+    __WEBR_FOLDER__: JSON.stringify(slimVendor ? "" : `vendor/${webrFolder}`),
+    __WEBR_VERSION__: JSON.stringify(webrPkg.version),
     __WHISPER_FOLDER__: JSON.stringify(hasWhisper ? `vendor/${whisperName}` : ""),
   },
   // Fonts referenced from the CSS are copied under assets/ with a content hash.

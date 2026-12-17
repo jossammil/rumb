@@ -86,7 +86,9 @@ export class RumbRSession {
       try {
         const { WebR, ChannelType } = await import("webr");
         if (epoch !== this.epoch) throw new Error("R startup was reset.");
-        const baseUrl = new URL(__WEBR_FOLDER__ + "/", document.baseURI).href;
+        const localFolder = typeof __WEBR_FOLDER__ === "string" ? __WEBR_FOLDER__ : "";
+        const ver = typeof __WEBR_VERSION__ === "string" && __WEBR_VERSION__ ? __WEBR_VERSION__ : "0.6.1";
+        const baseUrl = localFolder ? new URL(localFolder + "/", document.baseURI).href : `https://webr.r-wasm.org/v${ver}/`;
         const canSab = typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated === true;
         const webR = new WebR({
           baseUrl,

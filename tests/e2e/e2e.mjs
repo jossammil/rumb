@@ -5782,7 +5782,7 @@ await check("r-console", async () => {
   await p.fill("#rc-input", "cat('RUMB_SUM=', 21 + 21, '\\n', sep = '')");
   await p.click("#rc-run");
   await p.waitForFunction(() => document.querySelector("#rc-output")?.textContent?.includes("RUMB_SUM=42"), null, { timeout: 60000 });
-  expect((await p.locator("#rc-status").getAttribute("data-state")) === "ready", "R should be ready after running");
+  await p.locator('#rc-status[data-state="ready"]').waitFor({ timeout: 10000 });
   // Draw a base R plot and send it straight to the Story panel.
   await p.fill("#rc-input", "plot(1:5, main = 'Test plot')");
   await p.click("#rc-run");
