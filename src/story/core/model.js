@@ -9,6 +9,7 @@
 
 import { normalizeAnnotations } from "./annotations.js";
 import { normalizeVtt } from "./captions.js";
+import { normalizeTable } from "./table.js";
 
 export const STORY_FORMAT = "rumb-story";
 export const STORY_VERSION = 1;
@@ -30,8 +31,10 @@ export const LAYOUTS = {
   narrated: "Narrated (autoplay)",
 };
 /** Stage types this version draws; a scene of another type (a newer rumb's) is kept as it is. */
-export const STAGE_TYPES = ["map", "title", "text", "image", "video"];
+export const STAGE_TYPES = ["map", "title", "text", "image", "video", "table", "sketch", "html"];
 export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600, alt: 1000, source: 80 };
+/** An HTML stage (e.g. R output) renders inside a strictly sandboxed iframe (up to 2 MB). */
+export const HTML_MAX = 2 * 1024 * 1024;
 /**
  * An image stage holds its picture: a PNG, JPEG, WebP or SVG data URL up to
  * this size. It is drawn by an <img>, so an SVG's scripts never run.
@@ -109,6 +112,19 @@ function normalizeStage(raw) {
       loop: !!raw.loop,
       autoplay: !!raw.autoplay,
     };
+  }
+  if (type === "table") {
+    const tbl = normalizeTable(raw);
+    if (!tbl) return null;
+    return { type, ...tbl };
+  }
+  if (type === "sketch") {
+    if (!isImageSource(raw.src)) return null;
+    return { type, src: raw.src, alt: text(raw.alt, LIMITS.alt).trim(), source: text(raw.source, LIMITS.source).trim() || "Scratchy" };
+  }
+  if (type === "html") {
+    if (typeof raw.html !== "string" || !raw.html.trim() || raw.html.length > HTML_MAX) return null;
+    return { type, html: raw.html, alt: text(raw.alt, LIMITS.alt).trim(), source: text(raw.source, LIMITS.source).trim() };
   }
   // A stage a newer version made: kept, but only as plain data.
   return type ? { ...plain(raw), type } : null;
@@ -270,10 +286,40 @@ export function addImageScene(stories, storyId, { title = "", narrative = "", no
   return { stories: list.map((s) => (s.id === next.id ? next : s)), story: next, scene };
 }
 
+/**
+ * Adds a source scene (image, table, sketch, or html) as the last scene of
+ * `storyId`, or of a new story titled `storyTitle` when `storyId` is empty:
+ * → { stories, story, scene }.
+ */
+export function addSourceScene(stories, storyId, { title = "", narrative = "", notes = "", stage, storyTitle = "" } = {}) {
+  const checked = normalizeStage(stage);
+  if (!checked) throw new Error("Unsupported or invalid scene stage.");
+  let list = stories,
+    story = storyId ? stories.find((s) => s.id === storyId) : null;
+  if (storyId && !story) throw new Error("That story is no longer in the project. Choose another.");
+  if (!story) ({ stories: list, story } = createStory(stories, { title: storyTitle }));
+  const scene = makeScene(story, { title, narrative, notes, stage: checked, transition: { kind: "fade" } });
+  const next = addScene(story, scene);
+  return { stories: list.map((s) => (s.id === next.id ? next : s)), story: next, scene };
+}
+
 /** The list with one story's fields changed. */
 export const updateStory = (stories, id, patch) =>
   stories.map((s) => (s.id === id ? normalizeStory({ ...s, ...patch, id }) || s : s));
 
 /** The scene's name in lists: its title, else "Scene n". */
 export const sceneLabel = (scene, index) =>
-  scene.title || (scene.stage.type === "title" ? "Title" : scene.stage.type === "text" ? "Slide" : scene.stage.type === "video" ? "Video" : "Scene " + (index + 1));
+  scene.title ||
+  (scene.stage.type === "title"
+    ? "Title"
+    : scene.stage.type === "text"
+      ? "Slide"
+      : scene.stage.type === "video"
+        ? "Video"
+        : scene.stage.type === "table"
+          ? "Table"
+          : scene.stage.type === "sketch"
+            ? "Sketch"
+            : scene.stage.type === "html"
+              ? "Output"
+              : "Scene " + (index + 1));

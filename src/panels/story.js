@@ -12,6 +12,7 @@ import {
   createStory,
   duplicateScene,
   freshId,
+  HTML_MAX,
   IMAGE_MAX,
   isAudioSource,
   isImageSource,
@@ -28,7 +29,19 @@ import {
   VIDEO_MAX,
 } from "../story/core/model.js";
 import { ANNOTATION_COLORS, ANNOTATION_KINDS, ANNOTATION_STYLES, MAX_ANNOTATIONS } from "../story/core/annotations.js";
-import { CAPTIONS_MAX } from "../story/core/captions.js";
+import {
+  CAPTIONS_MAX,
+  deleteCue,
+  formatTimestamp,
+  formatVtt,
+  mergeCueWithNext,
+  parseSubtitles,
+  parseTimestamp,
+  splitCue,
+  updateCue,
+} from "../story/core/captions.js";
+import { extractExcalidrawFrames, svgToDataUrl } from "../story/core/sketch.js";
+import { parseDelimited, tableFromObjects } from "../story/core/table.js";
 import { applyScene, captureScene, knownLayer, missingLayers } from "../story/capture.js";
 import { number, plural } from "../catalog/format.js";
 import { $, fill, h, icon, options, report, saveBlob, toast } from "../ui/dom.js";
@@ -42,13 +55,22 @@ const kindNote = (stage) =>
       ? " · slide"
       : stage.type === "video"
         ? " · video"
-        : stage.type === "image"
-          ? " · picture" + (stage.source ? " from " + stage.source : "")
-          : "";
+        : stage.type === "table"
+          ? " · table" + (stage.source ? " from " + stage.source : "")
+          : stage.type === "sketch"
+            ? " · sketch" + (stage.source ? " from " + stage.source : "")
+            : stage.type === "html"
+              ? " · HTML output" + (stage.source ? " from " + stage.source : "")
+              : stage.type === "image"
+                ? " · picture" + (stage.source ? " from " + stage.source : "")
+                : "";
 const TEXT_LABEL = {
   title: "Subtitle and text",
   text: "Slide text",
   image: "Text beside the picture",
+  sketch: "Text beside the sketch",
+  table: "Text beside the table",
+  html: "Text beside the output",
   video: "Text beside the video",
   map: "Text beside the map",
 };
@@ -58,6 +80,7 @@ export function createStoryPanel(app) {
   let storyId = null,
     sceneId = null,
     activeRec = null,
+    cueEditorOpen = false,
     // Our own edits re-render on purpose (or not at all, while typing); undo and opening a project re-render here.
     own = false;
 
@@ -145,6 +168,116 @@ export function createStoryPanel(app) {
         render();
       };
       reader.readAsDataURL(file);
+    };
+    input.click();
+  }
+
+  function pickTable() {
+    const input = h("input", { type: "file", accept: ".csv,.tsv,text/csv,text/tab-separated-values,text/plain" });
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const parsed = parseDelimited(text);
+      if (!parsed.columns.length) return app.notify("Could not read any columns from that table.", true);
+      const st = story() || freshStory();
+      const name = file.name.replace(/\.[^.]+$/, "");
+      const scene = makeScene(st, {
+        title: name,
+        narrative: "",
+        stage: { type: "table", columns: parsed.columns, rows: parsed.rows, caption: name, source: "CSV" },
+        transition: { kind: "fade" },
+      });
+      commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+      sceneId = scene.id;
+      render();
+      app.notify(`Added table “${name}” (${parsed.rows.length} rows).`);
+    };
+    input.click();
+  }
+
+  function addTableFromLayer() {
+    const layer = app.layer();
+    const features = layer?.collection?.features;
+    if (!features?.length) return app.notify("No loaded vector layer features to snapshot into a table.", true);
+    const objs = features.slice(0, 500).map((f) => f.properties || {});
+    const parsed = tableFromObjects(objs);
+    if (!parsed.columns.length) return app.notify("The active layer has no attribute columns.", true);
+    const st = story() || freshStory();
+    const name = layer.name || "Layer table";
+    const scene = makeScene(st, {
+      title: name,
+      narrative: "",
+      stage: { type: "table", columns: parsed.columns, rows: parsed.rows, caption: name, source: "Layer" },
+      transition: { kind: "fade" },
+    });
+    commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+    sceneId = scene.id;
+    render();
+    app.notify(`Added table from “${name}” (${parsed.rows.length} rows).`);
+  }
+
+  function pickSketch() {
+    const input = h("input", { type: "file", accept: ".excalidraw,.json,.svg,image/svg+xml,application/json" });
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const rawText = await file.text();
+      const baseName = file.name.replace(/\.[^.]+$/, "");
+      let scenesToAdd = [];
+      if (/\.svg$/i.test(file.name) || /^\s*<svg[\s>]/i.test(rawText)) {
+        const src = svgToDataUrl(rawText);
+        if (src && isImageSource(src)) scenesToAdd = [{ title: baseName, src, source: "SVG" }];
+      } else {
+        try {
+          const parsed = JSON.parse(rawText);
+          scenesToAdd = extractExcalidrawFrames(parsed, baseName).map((f) => ({ ...f, source: "Scratchy" }));
+        } catch {
+          return app.notify("Choose a valid .excalidraw, Scratchy JSON, or .svg file.", true);
+        }
+      }
+      if (!scenesToAdd.length) return app.notify("That sketch file did not contain any drawable elements.", true);
+      let st = story() || freshStory();
+      let after = st.scenes.length ? sceneOf(st)?.id : null;
+      let lastId = null;
+      for (const item of scenesToAdd) {
+        const sc = makeScene(st, {
+          title: item.title,
+          narrative: "",
+          stage: { type: "sketch", src: item.src, alt: item.title, source: item.source },
+          transition: { kind: "fade" },
+        });
+        st = addScene(st, sc, after);
+        after = sc.id;
+        lastId = sc.id;
+      }
+      commit(st, { rerender: false });
+      sceneId = lastId;
+      render();
+      app.notify(scenesToAdd.length > 1 ? `Imported ${scenesToAdd.length} sketch frames as scenes.` : `Added sketch “${scenesToAdd[0].title}”.`);
+    };
+    input.click();
+  }
+
+  function pickHtml() {
+    const input = h("input", { type: "file", accept: ".html,.htm,text/html" });
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const html = await file.text();
+      if (!html.trim() || html.length > HTML_MAX) return app.notify("Choose an HTML file up to 2 MB.", true);
+      const st = story() || freshStory();
+      const name = file.name.replace(/\.[^.]+$/, "");
+      const scene = makeScene(st, {
+        title: name,
+        narrative: "",
+        stage: { type: "html", html, alt: name, source: "HTML" },
+        transition: { kind: "fade" },
+      });
+      commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+      sceneId = scene.id;
+      render();
+      app.notify(`Added HTML output “${name}”.`);
     };
     input.click();
   }
@@ -269,8 +402,10 @@ export function createStoryPanel(app) {
   function thumbOf(scene, missing) {
     if (scene.stage.type === "title") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Title" }));
     if (scene.stage.type === "text") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Slide" }));
+    if (scene.stage.type === "table") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.stage.columns?.length ? `${scene.stage.rows.length}×${scene.stage.columns.length}` : "Table" }));
+    if (scene.stage.type === "html") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: "HTML" }));
     if (scene.stage.type === "video") return h("span", { class: "story-thumb", "aria-hidden": "true" }, icon("play", 20));
-    if (scene.stage.type === "image")
+    if (scene.stage.type === "image" || scene.stage.type === "sketch")
       return h("span", { class: "story-thumb picture", "aria-hidden": "true" }, h("img", { src: scene.stage.src, alt: "", width: 96, height: 60, loading: "lazy" }));
     return h(
       "span",
@@ -379,6 +514,10 @@ export function createStoryPanel(app) {
           { label: "Text slide (Markdown)", action: () => addTextSlide() },
           { label: "Image file (PNG, JPEG, WebP, SVG)…", action: () => pickMedia("image") },
           { label: "Video clip (MP4, WebM)…", action: () => pickMedia("video") },
+          { label: "Table (CSV / TSV / Plank)…", action: () => pickTable() },
+          { label: "Table from current map layer", action: () => addTableFromLayer() },
+          { label: "Sketch (Scratchy / Excalidraw / SVG)…", action: () => pickSketch() },
+          { label: "HTML / R output (.html)…", action: () => pickHtml() },
         ],
         { label: "Add scene" },
       );
@@ -454,12 +593,25 @@ export function createStoryPanel(app) {
         max: LIMITS.text,
         hint: "Markdown: **bold**, *italic*, - lists, [links](https://…), # headings.",
       }),
-      (sc.stage.type === "image" || sc.stage.type === "video") &&
-        field("story-scene-alt", sc.stage.type === "video" ? "Video description" : "Picture description", sc.stage.alt, (value) => set({ stage: { ...sc.stage, alt: value } }, { typing: true }), {
-          rows: 2,
-          max: LIMITS.alt,
-          hint: "Screen readers read this in place of the media.",
-        }),
+      (sc.stage.type === "image" || sc.stage.type === "video" || sc.stage.type === "sketch" || sc.stage.type === "html") &&
+        field(
+          "story-scene-alt",
+          sc.stage.type === "video" ? "Video description" : sc.stage.type === "sketch" ? "Sketch description" : sc.stage.type === "html" ? "Output description" : "Picture description",
+          sc.stage.alt,
+          (value) => set({ stage: { ...sc.stage, alt: value } }, { typing: true }),
+          {
+            rows: 2,
+            max: LIMITS.alt,
+            hint: "Screen readers read this in place of the media.",
+          },
+        ),
+      sc.stage.type === "table" &&
+        h(
+          "div",
+          { class: "story-field" },
+          h("span", { class: "subtle", text: `Table: ${sc.stage.rows.length} rows × ${sc.stage.columns.length} columns` }),
+          field("story-table-caption", "Table caption", sc.stage.caption || "", (value) => set({ stage: { ...sc.stage, caption: value } }, { typing: true }), { max: 240 }),
+        ),
       sc.stage.type === "text" &&
         h(
           "div",
@@ -655,10 +807,11 @@ export function createStoryPanel(app) {
         activeRec = null;
       }
       try {
-        const { startRecording } = await import("../story/record.js");
+        const [{ startRecording }, { startLiveCaptions }] = await Promise.all([import("../story/record.js"), import("../story/transcribe.js")]);
         const handle = await startRecording({ mode });
+        const liveCap = mode === "voice" || mode === "webcam" ? startLiveCaptions() : null;
         const started = Date.now();
-        activeRec = { sceneId: sc.id, mode, handle, sec: 0, timer: 0 };
+        activeRec = { sceneId: sc.id, mode, handle, liveCap, sec: 0, timer: 0 };
         render();
         activeRec.timer = setInterval(() => {
           if (!activeRec) return;
@@ -675,11 +828,16 @@ export function createStoryPanel(app) {
       const current = activeRec;
       clearInterval(current.timer);
       activeRec = null;
+      const autoVtt = current.liveCap ? current.liveCap.stop() : "";
       try {
         const res = await current.handle.stop();
         if (res?.dataUrl) {
-          set({ narration: { kind: res.kind, src: res.dataUrl, duration: res.duration } });
-          app.notify("Saved " + current.mode + " narration (" + Math.round(res.duration) + " s).");
+          const patch = { narration: { kind: res.kind, src: res.dataUrl, duration: res.duration } };
+          if (autoVtt && !sc.captions) patch.captions = autoVtt;
+          set(patch);
+          app.notify(
+            "Saved " + current.mode + " narration (" + Math.round(res.duration) + " s)" + (autoVtt && !sc.captions ? " with auto-captions." : "."),
+          );
         }
       } catch (err) {
         report(err);
@@ -690,6 +848,7 @@ export function createStoryPanel(app) {
     const cancelRec = () => {
       if (!activeRec) return;
       clearInterval(activeRec.timer);
+      activeRec.liveCap?.stop();
       activeRec.handle.cancel();
       activeRec = null;
       render();
@@ -711,15 +870,99 @@ export function createStoryPanel(app) {
       input.click();
     };
     const uploadVtt = () => {
-      const input = h("input", { type: "file", accept: ".vtt,text/vtt,text/plain" });
+      const input = h("input", { type: "file", accept: ".vtt,.srt,text/vtt,text/plain" });
       input.onchange = async () => {
         const file = input.files?.[0];
         if (!file) return;
         const text = await file.text();
-        set({ captions: text.slice(0, CAPTIONS_MAX) });
+        const parsed = parseSubtitles(text);
+        const normalized = parsed.length ? formatVtt(parsed) : text;
+        set({ captions: normalized.slice(0, CAPTIONS_MAX) });
       };
       input.click();
     };
+    const downloadVtt = () => {
+      if (!sc.captions) return;
+      const vtt = sc.captions.trim().startsWith("WEBVTT") ? sc.captions : formatVtt(parseSubtitles(sc.captions));
+      saveBlob(new Blob([vtt], { type: "text/vtt;charset=utf-8" }), (sc.title || sc.id) + ".vtt");
+    };
+
+    const cues = parseSubtitles(sc.captions || "");
+    const commitCues = (nextCues) => set({ captions: formatVtt(nextCues) });
+    const cueEditor =
+      cueEditorOpen &&
+      h(
+        "div",
+        { class: "story-cue-editor", id: "story-cue-editor" },
+        cues.length
+          ? h(
+              "ol",
+              { class: "story-cue-list" },
+              cues.map((cue, idx) => {
+                const startIn = h("input", {
+                  type: "text",
+                  class: "story-cue-time",
+                  value: formatTimestamp(cue.start),
+                  "aria-label": `Cue ${idx + 1} start`,
+                  onchange: (e) => {
+                    const t = parseTimestamp(e.target.value);
+                    if (Number.isFinite(t)) commitCues(updateCue(cues, idx, { start: t }));
+                  },
+                });
+                const endIn = h("input", {
+                  type: "text",
+                  class: "story-cue-time",
+                  value: formatTimestamp(cue.end),
+                  "aria-label": `Cue ${idx + 1} end`,
+                  onchange: (e) => {
+                    const t = parseTimestamp(e.target.value);
+                    if (Number.isFinite(t)) commitCues(updateCue(cues, idx, { end: t }));
+                  },
+                });
+                const txtIn = h("input", {
+                  type: "text",
+                  class: "story-cue-text",
+                  value: cue.text,
+                  "aria-label": `Cue ${idx + 1} text`,
+                  onchange: (e) => commitCues(updateCue(cues, idx, { text: e.target.value })),
+                });
+                startIn.value = formatTimestamp(cue.start);
+                endIn.value = formatTimestamp(cue.end);
+                txtIn.value = cue.text;
+                return h(
+                  "li",
+                  { class: "story-cue-item" },
+                  h(
+                    "div",
+                    { class: "story-row" },
+                    startIn,
+                    h("span", { class: "subtle", text: "→" }),
+                    endIn,
+                    h("button", { class: "plain-btn", type: "button", text: "Split", onclick: () => commitCues(splitCue(cues, idx)) }),
+                    idx < cues.length - 1 &&
+                      h("button", { class: "plain-btn", type: "button", text: "Merge", onclick: () => commitCues(mergeCueWithNext(cues, idx)) }),
+                    h("button", { class: "iconbtn", type: "button", title: "Delete cue", "aria-label": "Delete cue", onclick: () => commitCues(deleteCue(cues, idx)) }, icon("trash", 14)),
+                  ),
+                  txtIn,
+                );
+              }),
+            )
+          : h("p", { class: "subtle story-note", text: "No caption cues yet. Click + Add cue or upload a .vtt / .srt file." }),
+        h(
+          "div",
+          { class: "story-row" },
+          h("button", {
+            class: "small-btn",
+            id: "story-cue-add",
+            type: "button",
+            text: "+ Add cue",
+            onclick: () => {
+              const lastEnd = cues.length ? cues[cues.length - 1].end : 0;
+              commitCues([...cues, { start: lastEnd, end: lastEnd + 3, text: "Caption text" }]);
+            },
+          }),
+        ),
+      );
 
     const preview =
       sc.narration?.src &&
@@ -727,15 +970,17 @@ export function createStoryPanel(app) {
         ? h("video", { class: "story-nar-preview", controls: true, playsinline: true, src: sc.narration.src })
         : h("audio", { class: "story-nar-preview", controls: true, src: sc.narration.src }));
 
-    const captionBox = field("story-scene-captions", "Captions (WebVTT)", sc.captions || "", (value) => set({ captions: value }, { typing: true }), {
-      rows: 4,
-      max: CAPTIONS_MAX,
-      hint: "Example: 00:00.000 --> 00:04.000 followed by caption text on the next line.",
-    });
+    const captionBox =
+      !cueEditorOpen &&
+      field("story-scene-captions", "Captions (WebVTT / SRT)", sc.captions || "", (value) => set({ captions: value }, { typing: true }), {
+        rows: 4,
+        max: CAPTIONS_MAX,
+        hint: "Example: 00:00.000 --> 00:04.000 followed by caption text on the next line.",
+      });
 
     return h(
       "details",
-      { class: "story-narration", id: "story-narration", open: !!(sc.narration || sc.captions || rec) },
+      { class: "story-narration", id: "story-narration", open: !!(sc.narration || sc.captions || rec || cueEditorOpen) },
       h("summary", { text: sc.narration ? "Narration & captions (recorded)" : "Narration & captions" }),
       rec
         ? h(
@@ -761,10 +1006,22 @@ export function createStoryPanel(app) {
           h("button", { class: "plain-btn", id: "story-nar-remove", type: "button", text: "Remove narration", onclick: () => set({ narration: null }) }),
         ),
       captionBox,
+      cueEditor,
       h(
         "div",
         { class: "story-row" },
-        h("button", { class: "plain-btn", id: "story-upload-vtt", type: "button", text: "Upload .vtt…", onclick: () => uploadVtt() }),
+        h("button", { class: "plain-btn", id: "story-upload-vtt", type: "button", text: "Upload .vtt / .srt…", onclick: () => uploadVtt() }),
+        h("button", {
+          class: "plain-btn",
+          id: "story-cue-editor-toggle",
+          type: "button",
+          text: cueEditorOpen ? "Raw VTT" : `Cue editor${cues.length ? ` (${cues.length})` : ""}`,
+          onclick: () => {
+            cueEditorOpen = !cueEditorOpen;
+            render();
+          },
+        }),
+        sc.captions && h("button", { class: "plain-btn", id: "story-download-vtt", type: "button", text: "Download .vtt", onclick: () => downloadVtt() }),
       ),
     );
   }

@@ -10,6 +10,7 @@ import {
   STORY_VERSION,
   addImageScene,
   addScene,
+  addSourceScene,
   createStory,
   duplicateScene,
   freshId,
@@ -35,7 +36,23 @@ import {
   sketchLinePath,
   sketchRectPath,
 } from "../src/story/core/annotations.js";
-import { activeCue, formatTimestamp, formatVtt, normalizeVtt, parseTimestamp, parseVtt } from "../src/story/core/captions.js";
+import {
+  activeCue,
+  deleteCue,
+  formatSrt,
+  formatTimestamp,
+  formatVtt,
+  mergeCueWithNext,
+  normalizeVtt,
+  parseSubtitles,
+  parseTimestamp,
+  parseVtt,
+  shiftCues,
+  splitCue,
+  updateCue,
+} from "../src/story/core/captions.js";
+import { excalidrawToSvg, extractExcalidrawFrames, svgToDataUrl } from "../src/story/core/sketch.js";
+import { filterTableRows, normalizeTable, parseDelimited, sortTableRows, tableFromObjects } from "../src/story/core/table.js";
 import { base64ToBytes, bytesToBase64, gunzipBytes, gzipBytes } from "../src/story/core/media.js";
 import { buildCsp, packFolder, packSingleFile, safeScriptText } from "../src/story/core/pack.js";
 import { dedupeLooks, rewriteExpressions } from "../src/story/looks.js";
@@ -495,4 +512,105 @@ test("model supports narrated layout, scene narration audio/video and WebVTT cap
   assert.ok(sc.captions.includes("Intro"));
   assert.equal(normalizeScene({ id: "scene2", stage: { type: "title" }, narration: { kind: "audio", src: "https://evil.example/a.mp3" } }).narration, undefined);
   assert.equal(normalizeScene({ id: "scene3", stage: { type: "title" }, narration: { kind: "video", asset: "nar-scene1" } }).narration.asset, "nar-scene1");
+});
+
+test("table.js parses CSV/TSV, builds from objects, sorts numerically and filters", () => {
+  const csv = 'County,Rate,Notes\n"Hinds, MS","$1,200","Line 1\nLine 2"\nRankin,"$950",OK\nAdams,,Empty\n';
+  const parsed = parseDelimited(csv);
+  assert.deepEqual(parsed.columns, ["County", "Rate", "Notes"]);
+  assert.equal(parsed.rows.length, 3);
+  assert.equal(parsed.rows[0][0], "Hinds, MS");
+  assert.equal(parsed.rows[0][2], "Line 1\nLine 2");
+
+  const tsv = "A\tB\n10\tfoo\n2\tbar\n";
+  assert.deepEqual(parseDelimited(tsv).columns, ["A", "B"]);
+
+  const sorted = sortTableRows(parsed.rows, 1, "asc");
+  assert.equal(sorted[0][0], "Rankin");
+  assert.equal(sorted[1][0], "Hinds, MS");
+  assert.equal(sorted[2][0], "Adams"); // empty always last
+
+  const filtered = filterTableRows(parsed.rows, "rankin");
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0][0], "Rankin");
+
+  const fromObj = tableFromObjects([{ name: "A", val: 1, __rumb_color: "#fff" }]);
+  assert.deepEqual(fromObj.columns, ["name", "val"]);
+  assert.deepEqual(fromObj.rows, [["A", 1]]);
+
+  const norm = normalizeTable({ csv: "X,Y\n1,2", caption: "Test", source: "Plank" });
+  assert.equal(norm.columns.length, 2);
+  assert.equal(norm.source, "Plank");
+  assert.equal(normalizeTable({ columns: [] }), null);
+});
+
+test("sketch.js converts Excalidraw scenes and extracts frames into safe SVG data URLs", () => {
+  const doc = {
+    type: "excalidraw",
+    appState: { viewBackgroundColor: "#ffffff" },
+    elements: [
+      { id: "f1", type: "frame", x: 0, y: 0, width: 300, height: 200, name: "Intro" },
+      { id: "f2", type: "frame", x: 400, y: 0, width: 300, height: 200, name: "Detail" },
+      { id: "r1", type: "rectangle", frameId: "f1", x: 20, y: 20, width: 100, height: 60, strokeColor: "#111", roughness: 1 },
+      { id: "t1", type: "text", frameId: "f1", x: 30, y: 40, width: 80, height: 24, text: "A < B & C", fontSize: 18 },
+      { id: "a1", type: "arrow", frameId: "f2", x: 420, y: 40, points: [[0, 0], [120, 40]], strokeColor: "#2563eb" },
+    ],
+  };
+  const svg = excalidrawToSvg(doc);
+  assert.ok(svg.startsWith("<svg "));
+  assert.ok(svg.includes("A &lt; B &amp; C"));
+  const url = svgToDataUrl(svg);
+  assert.ok(url.startsWith("data:image/svg+xml;base64,"));
+
+  const frames = extractExcalidrawFrames(doc, "Board");
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].title, "Intro");
+  assert.equal(frames[1].title, "Detail");
+  assert.ok(frames[0].src.startsWith("data:image/svg+xml;base64,"));
+});
+
+test("captions.js supports SRT import/export and pure cue editing operations", () => {
+  const srt = "1\n00:00:01,000 --> 00:00:05,000\nHello world from SRT\n\n2\n00:00:05,500 --> 00:00:08,000\nSecond cue\n";
+  const cues = parseSubtitles(srt);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].start, 1);
+  assert.equal(cues[0].end, 5);
+  assert.ok(formatSrt(cues).includes("00:00:01,000 --> 00:00:05,000"));
+
+  const split = splitCue(cues, 0);
+  assert.equal(split.length, 3);
+  assert.equal(split[0].end, 3);
+  assert.equal(split[1].start, 3);
+
+  const merged = mergeCueWithNext(split, 0);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].text, "Hello world from SRT");
+
+  const updated = updateCue(merged, 0, { text: "Edited" });
+  assert.equal(updated[0].text, "Edited");
+
+  const shifted = shiftCues(updated, 1.5);
+  assert.equal(shifted[0].start, 2.5);
+
+  assert.equal(deleteCue(shifted, 0).length, 1);
+  assert.equal(keyAction("t"), "transcript");
+});
+
+test("model supports table, sketch, and html stages and addSourceScene", () => {
+  const { stories, story, scene } = addSourceScene([], "", {
+    title: "Health table",
+    storyTitle: "Sources",
+    stage: { type: "table", columns: ["County", "Rate"], rows: [["Hinds", 12.4]], source: "Plank" },
+  });
+  assert.equal(stories.length, 1);
+  assert.equal(scene.stage.type, "table");
+  assert.equal(sceneLabel({ ...scene, title: "" }, 0), "Table");
+
+  const svgUrl = svgToDataUrl('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>');
+  const r2 = addSourceScene(stories, story.id, { title: "Diagram", stage: { type: "sketch", src: svgUrl, source: "Scratchy" } });
+  assert.equal(r2.scene.stage.type, "sketch");
+
+  const r3 = addSourceScene(r2.stories, story.id, { title: "R output", stage: { type: "html", html: "<p>Summary</p>", source: "DENR" } });
+  assert.equal(r3.scene.stage.type, "html");
+  assert.equal(normalizeScene({ id: "bad", stage: { type: "html", html: "   " } }), null);
 });

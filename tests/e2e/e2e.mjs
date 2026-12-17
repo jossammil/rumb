@@ -5711,6 +5711,68 @@ await check("story-recording", async () => {
   await p.context().close();
 });
 
+await check("story-sources-captions", async () => {
+  const p = await openPage();
+  // Start a story from the map, then add a table from the active layer via the Story panel menu.
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.click("#story-add-more");
+  await p.locator(".menu-item", { hasText: "Table from current map layer" }).click();
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 2);
+
+  // Use the extended bridge API to add a sketch scene and a sandboxed HTML output scene.
+  const added = await p.evaluate(() => {
+    const sid = window.rumb.state.stories[0].id;
+    const svg = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#eef"/></svg>');
+    const sk = window.rumb.bridge.addStoryScene({ story: sid, type: "sketch", title: "Workflow sketch", src: svg, source: "Scratchy" });
+    const ht = window.rumb.bridge.addStoryScene({ story: sid, type: "html", title: "R summary", html: "<h1>Model summary</h1><p>R2 = 0.84</p>", source: "DENR" });
+    return { sk, ht, count: window.rumb.state.stories[0].scenes.length };
+  });
+  expect(added.count === 4, "expected 4 scenes, got " + added.count);
+
+  // Open the Cue Editor on the current scene, add a cue, and split it.
+  await p.locator("#story-narration summary").click();
+  await p.click("#story-cue-editor-toggle");
+  await p.click("#story-cue-add");
+  await p.locator(".story-cue-item").first().waitFor();
+  await p.locator(".story-cue-item button", { hasText: "Split" }).first().click();
+  await p.waitForFunction(() => document.querySelectorAll(".story-cue-item").length === 2);
+
+  // Present from the start, move to scene 2 (Table), test sorting & filtering, then check Sketch, HTML, and Transcript.
+  await p.click("#story-present");
+  await p.locator(".story-player").waitFor();
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-table").waitFor({ state: "visible" });
+  const firstTh = p.locator(".sp-table thead th").first();
+  await firstTh.locator("button").click();
+  expect((await firstTh.getAttribute("aria-sort")) === "ascending", "table column did not sort ascending");
+  const initialRows = await p.locator(".sp-table tbody tr").count();
+  expect(initialRows > 0, "table rendered 0 rows");
+  await p.fill(".sp-table-search", "zzz-no-match-999");
+  expect((await p.locator(".sp-table tbody tr").count()) === 0, "table filter did not filter rows");
+  await p.fill(".sp-table-search", "");
+  await p.locator(".sp-table-search").blur();
+
+  // Toggle Transcript (T) on scene 2 where the 2 split cues were added.
+  await p.keyboard.press("t");
+  await p.locator(".sp-transcript").waitFor({ state: "visible" });
+  expect((await p.locator(".sp-tx-cue").count()) === 2, "transcript did not render 2 cues");
+  await p.keyboard.press("t");
+  await p.locator(".sp-transcript").waitFor({ state: "hidden" });
+
+  // Advance to Sketch (scene 3) and HTML (scene 4).
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-figure img").waitFor({ state: "visible" });
+  await p.keyboard.press("ArrowRight");
+  const frame = p.locator(".sp-html-frame");
+  await frame.waitFor({ state: "visible" });
+  expect((await frame.getAttribute("sandbox")) === "", "HTML iframe must have strict empty sandbox");
+
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+  await p.context().close();
+});
+
 await check("same-origin", async () => {
   expect(external.size === 0, `requests to ${[...external].join(", ")}`);
 });

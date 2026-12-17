@@ -4,7 +4,7 @@
 // have no DOM dependency so node --test covers the contract and codec.
 import { featureId } from "./features.js";
 import { fromWKB } from "../data/writers.js";
-import { IMAGE_MAX, addImageScene } from "../story/core/model.js";
+import { IMAGE_MAX, addImageScene, addSourceScene } from "../story/core/model.js";
 
 export const BRIDGE_VERSION = 1;
 export const BRIDGE_CHANNEL_PREFIX = "rumb-denr-v1-";
@@ -454,22 +454,40 @@ export function createBridge(app) {
       };
     },
     /**
-     * Adds a picture from DENR (a plot) as the last scene of story `p.story`,
-     * or of a new story titled `p.storyTitle`. One undo step.
+     * Adds a scene from DENR or a paired tool (plot image, table, sketch, or HTML output)
+     * as the last scene of story `p.story`, or of a new story titled `p.storyTitle`. One undo step.
      */
     addStoryScene(p = {}) {
-      const { stories, story, scene } = addImageScene(app.state.stories || [], p.story || "", {
-        title: p.title,
-        narrative: p.narrative,
-        src: p.src,
-        alt: p.alt,
-        source: p.source || "DENR",
-        storyTitle: p.storyTitle || "From DENR",
-      });
+      const type = p.type || "image";
+      const result =
+        type === "image"
+          ? addImageScene(app.state.stories || [], p.story || "", {
+              title: p.title,
+              narrative: p.narrative,
+              src: p.src,
+              alt: p.alt,
+              source: p.source || "DENR",
+              storyTitle: p.storyTitle || "From DENR",
+            })
+          : addSourceScene(app.state.stories || [], p.story || "", {
+              title: p.title,
+              narrative: p.narrative,
+              storyTitle: p.storyTitle || "From " + (p.source || "DENR"),
+              stage:
+                type === "table"
+                  ? { type: "table", columns: p.columns, rows: p.rows, objects: p.objects, csv: p.csv, caption: p.caption || p.title || "", source: p.source || "DENR" }
+                  : type === "sketch"
+                    ? { type: "sketch", src: p.src, alt: p.alt, source: p.source || "Scratchy" }
+                    : type === "html"
+                      ? { type: "html", html: p.html, alt: p.alt, source: p.source || "DENR" }
+                      : null,
+            });
+      const { stories, story, scene } = result;
       app.autosave?.checkpoint();
       app.store.set({ stories });
       const at = story.scenes.length;
-      const message = "Added " + (scene.title ? "“" + scene.title + "”" : "a picture") + " to “" + story.title + "” as scene " + at + ".";
+      const noun = type === "table" ? "a table" : type === "sketch" ? "a sketch" : type === "html" ? "an output" : "a picture";
+      const message = "Added " + (scene.title ? "“" + scene.title + "”" : noun) + " to “" + story.title + "” as scene " + at + ".";
       return { story: story.id, scene: scene.id, index: at - 1, message };
     },
     subscribe(fn) {

@@ -9,9 +9,10 @@
 // story/core except ui/dom.js.
 import { h, icon, s } from "../../ui/dom.js";
 import { renderAnnotations } from "./annotations.js";
-import { activeCue, parseVtt } from "./captions.js";
+import { activeCue, formatTimestamp, parseSubtitles } from "./captions.js";
 import { parseMarkdown, toNodes } from "./markdown.js";
 import { sceneLabel } from "./model.js";
+import { filterTableRows, sortTableRows } from "./table.js";
 
 const KEYS = {
   ArrowRight: "next",
@@ -34,6 +35,7 @@ const KEYS = {
   b: "blank-black",
   w: "blank-white",
   c: "captions",
+  t: "transcript",
   m: "mute",
 };
 
@@ -110,9 +112,13 @@ export function createPlayer(
   const figure = h("figure", { class: "sp-figure", hidden: true });
   const videoEl = h("video", { class: "sp-video-el", controls: true, playsinline: true });
   const videoWrap = h("div", { class: "sp-video", hidden: true }, videoEl);
+  const tableWrap = h("div", { class: "sp-table-wrap", hidden: true });
+  const htmlFrame = h("iframe", { class: "sp-html-frame", sandbox: "", title: "Embedded output" });
+  const htmlWrap = h("div", { class: "sp-html-wrap", hidden: true }, htmlFrame);
   const narAudio = h("audio", { class: "sp-nar-audio", preload: "auto" });
   const narPip = h("video", { class: "sp-nar-pip", hidden: true, playsinline: true, preload: "auto" });
   const captionBox = h("div", { class: "sp-captions", hidden: true, role: "region", "aria-label": "Captions" });
+  const transcriptBox = h("aside", { class: "sp-transcript", hidden: true, "aria-label": "Transcript" });
   const annSvg = s("svg", { class: "sp-annotations", "aria-hidden": "true" });
   const laserDot = h("div", { class: "sp-laser", hidden: true, "aria-hidden": "true" });
   const fade = h("div", { class: "sp-fade", "aria-hidden": "true" });
@@ -202,6 +208,17 @@ export function createPlayer(
         onclick: () => toggleCaptions(),
       })
     : null;
+  const transcriptBtn = hasCaptions
+    ? h("button", {
+        class: "sp-btn sp-transcript-btn",
+        type: "button",
+        title: "Transcript (T)",
+        "aria-label": "Toggle transcript",
+        "aria-pressed": "false",
+        text: "Tx",
+        onclick: () => toggleTranscript(),
+      })
+    : null;
   const nextLayoutMode = () => {
     if (!hasNarration) return layout === "tour" ? "scroll" : "tour";
     return layout === "tour" ? "scroll" : layout === "scroll" ? "narrated" : "tour";
@@ -255,7 +272,7 @@ export function createPlayer(
   });
   const scrollPane = h("div", { class: "sp-scroll", hidden: layout !== "scroll" }, ...stepEls);
 
-  const stageEl = h("div", { class: "sp-stage" }, mapHost, titleCard, slideCard, figure, videoWrap, narAudio, narPip, annSvg, captionBox, laserDot, fade, stageActions);
+  const stageEl = h("div", { class: "sp-stage" }, mapHost, titleCard, slideCard, figure, videoWrap, tableWrap, htmlWrap, narAudio, narPip, annSvg, captionBox, laserDot, fade, stageActions);
 
   const root = h(
     "div",
@@ -278,6 +295,7 @@ export function createPlayer(
     ),
     card,
     notes,
+    transcriptBox,
     narBar,
     h(
       "nav",
@@ -289,6 +307,7 @@ export function createPlayer(
       notesBtn,
       laserBtn,
       ccBtn,
+      transcriptBtn,
       button("sp-full", "Full screen", "expand", () => toggleFullscreen(), "F"),
     ),
     curtain,
@@ -405,18 +424,156 @@ export function createPlayer(
   const clockBar = h("div", { class: "sp-clock" }, clockDisplay, clockToggleBtn, clockResetBtn);
 
   function syncCaption() {
-    if (!captionsOn || !currentCues.length) {
-      captionBox.hidden = true;
-      return;
-    }
     const t = activeMedia ? activeMedia.currentTime : 0;
     const cue = activeCue(currentCues, t);
-    if (cue) {
+    if (!captionsOn || !currentCues.length || !cue) {
+      captionBox.hidden = true;
+    } else {
       captionBox.textContent = cue.text;
       captionBox.hidden = false;
-    } else {
-      captionBox.hidden = true;
     }
+    if (!transcriptBox.hidden) {
+      const items = transcriptBox.querySelectorAll(".sp-tx-cue");
+      items.forEach((btn, idx) => {
+        btn.classList.toggle("on", !!cue && currentCues[idx] === cue);
+      });
+    }
+  }
+
+  function renderTranscript() {
+    if (!currentCues.length) {
+      transcriptBox.replaceChildren(
+        h("div", { class: "sp-tx-head" }, h("h2", { text: "Transcript" }), h("button", { type: "button", class: "sp-clock-btn", text: "Close", onclick: () => toggleTranscript(false) })),
+        h("p", { class: "sp-notes-empty", text: "No captions for this scene." }),
+      );
+      return;
+    }
+    const list = h(
+      "ol",
+      { class: "sp-tx-list" },
+      currentCues.map((cue) =>
+        h(
+          "li",
+          null,
+          h(
+            "button",
+            {
+              type: "button",
+              class: "sp-tx-cue",
+              onclick: () => {
+                if (activeMedia) {
+                  activeMedia.currentTime = cue.start;
+                  syncCaption();
+                  syncNarBar();
+                }
+              },
+            },
+            h("span", { class: "sp-tx-time", text: formatTimestamp(cue.start).replace(/\.\d{3}$/, "") }),
+            h("span", { class: "sp-tx-text", text: cue.text }),
+          ),
+        ),
+      ),
+    );
+    transcriptBox.replaceChildren(
+      h("div", { class: "sp-tx-head" }, h("h2", { text: "Transcript" }), h("button", { type: "button", class: "sp-clock-btn", text: "Close", onclick: () => toggleTranscript(false) })),
+      list,
+    );
+    syncCaption();
+  }
+
+  function toggleTranscript(on = transcriptBox.hidden) {
+    const show = !!on;
+    transcriptBox.hidden = !show;
+    transcriptBtn?.setAttribute("aria-pressed", String(show));
+    if (show) renderTranscript();
+  }
+
+  function renderTableStage(stageData) {
+    let sortCol = -1;
+    let sortDir = "asc";
+    let query = "";
+    const countEl = h("span", { class: "sp-table-count" });
+    const thead = h("thead");
+    const tbody = h("tbody");
+    const search = h("input", {
+      type: "search",
+      class: "sp-table-search",
+      placeholder: "Filter rows…",
+      "aria-label": "Filter table rows",
+      oninput: (e) => {
+        query = e.target.value;
+        drawRows();
+      },
+    });
+    function drawHead() {
+      thead.replaceChildren(
+        h(
+          "tr",
+          null,
+          stageData.columns.map((col, idx) =>
+            h(
+              "th",
+              {
+                scope: "col",
+                "aria-sort": sortCol === idx ? (sortDir === "asc" ? "ascending" : "descending") : "none",
+              },
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: "sp-th-btn" + (sortCol === idx ? " sorted" : ""),
+                  onclick: () => {
+                    if (sortCol === idx) sortDir = sortDir === "asc" ? "desc" : "asc";
+                    else {
+                      sortCol = idx;
+                      sortDir = "asc";
+                    }
+                    drawHead();
+                    drawRows();
+                  },
+                },
+                col,
+                sortCol === idx ? h("span", { class: "sp-sort-ind", "aria-hidden": "true", text: sortDir === "asc" ? " ▲" : " ▼" }) : null,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    function drawRows() {
+      const filtered = filterTableRows(stageData.rows, query);
+      const sorted = sortCol >= 0 ? sortTableRows(filtered, sortCol, sortDir) : filtered;
+      countEl.textContent =
+        filtered.length === stageData.rows.length
+          ? `${stageData.rows.length} rows`
+          : `${filtered.length} of ${stageData.rows.length} rows`;
+      tbody.replaceChildren(
+        ...sorted.map((row) =>
+          h(
+            "tr",
+            null,
+            row.map((cell) => h("td", { text: cell == null ? "" : String(cell) })),
+          ),
+        ),
+      );
+    }
+    drawHead();
+    drawRows();
+    const headBar = h(
+      "div",
+      { class: "sp-table-bar" },
+      h(
+        "div",
+        { class: "sp-table-meta" },
+        stageData.caption ? h("span", { class: "sp-table-caption", text: stageData.caption }) : null,
+        stageData.source ? h("span", { class: "sp-table-source", text: stageData.source }) : null,
+        countEl,
+      ),
+      search,
+    );
+    tableWrap.replaceChildren(
+      h("div", { class: "sp-table-card" }, headBar, h("div", { class: "sp-table-scroll" }, h("table", { class: "sp-table" }, thead, tbody))),
+    );
   }
 
   function syncNarBar() {
@@ -552,14 +709,23 @@ export function createPlayer(
     const type = scene.stage.type;
     const text = scene.narrative.trim();
     const link = rumbLinkEl(scene);
-    // Maps, pictures and videos have their title and text in the card beside them (Tour mode).
-    const hasSideCard = type === "map" || type === "image" || type === "video";
+    // Maps, pictures, videos, tables, sketches and HTML outputs show their title and text in the card beside them (Tour mode).
+    const hasSideCard = type === "map" || type === "image" || type === "video" || type === "table" || type === "sketch" || type === "html";
     card.hidden = layout === "scroll" || !hasSideCard || (!scene.title && !text && !link);
     card.replaceChildren(...(scene.title ? [h("h2", { text: scene.title })] : []), ...markdown(text), ...(link ? [link] : []));
     card.scrollTop = 0;
-    if (type === "image") {
+    if (type === "image" || type === "sketch") {
       figure.classList.toggle("sp-figure-wide", card.hidden);
-      figure.replaceChildren(h("img", { src: scene.stage.src, alt: scene.stage.alt || scene.title || "Picture", decoding: "async" }));
+      figure.replaceChildren(
+        h("img", { src: scene.stage.src, alt: scene.stage.alt || scene.title || (type === "sketch" ? "Sketch" : "Picture"), decoding: "async" }),
+      );
+    } else if (type === "table") {
+      tableWrap.classList.toggle("sp-figure-wide", card.hidden);
+      renderTableStage(scene.stage);
+    } else if (type === "html") {
+      htmlWrap.classList.toggle("sp-figure-wide", card.hidden);
+      htmlFrame.title = scene.stage.alt || scene.title || "Embedded output";
+      htmlFrame.srcdoc = scene.stage.html;
     } else if (type === "text") {
       slideCard.dataset.align = scene.stage.align === "center" ? "center" : "left";
       slideCard.replaceChildren(
@@ -616,9 +782,10 @@ export function createPlayer(
     const token = ++seq;
     clearTimeout(timer);
     const scene = scenes[i];
-    currentCues = parseVtt(scene.captions || "");
+    currentCues = parseSubtitles(scene.captions || "");
     stopNarration();
     drawChrome(scene, i);
+    if (!transcriptBox.hidden) renderTranscript();
     syncInteractive(scene);
     if (layout === "scroll" && !fromScroll && stepEls[i]) {
       const smooth = !first && !reduced;
@@ -634,10 +801,12 @@ export function createPlayer(
         if (fading) await fadeTo(1, transition.ms / 2);
         const stype = scene.stage.type;
         if (stype !== "video" && !videoEl.paused) videoEl.pause();
-        titleCard.hidden = stype === "map" || stype === "image" || stype === "text" || stype === "video";
+        titleCard.hidden = stype === "map" || stype === "image" || stype === "sketch" || stype === "text" || stype === "video" || stype === "table" || stype === "html";
         slideCard.hidden = stype !== "text";
-        figure.hidden = stype !== "image";
+        figure.hidden = stype !== "image" && stype !== "sketch";
         videoWrap.hidden = stype !== "video";
+        tableWrap.hidden = stype !== "table";
+        htmlWrap.hidden = stype !== "html";
         if (stype === "video") {
           const src = scene.stage.asset && assets ? await assets.getBlobUrl(scene.stage.asset) : scene.stage.src || "";
           if (videoEl.getAttribute("src") !== src) videoEl.setAttribute("src", src);
@@ -676,6 +845,7 @@ export function createPlayer(
     // rumb's own shortcuts wait while a story is shown; the browser's still work.
     e.stopPropagation();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest?.("input, textarea, select")) return;
     if (layout === "scroll" && SCROLL_NATIVE_KEYS.has(e.key)) return;
     const action = keyAction(e.key);
     // Enter and Space press the focused button.
@@ -700,6 +870,7 @@ export function createPlayer(
     if (action === "blank-black") return setCurtain("black");
     if (action === "blank-white") return setCurtain("white");
     if (action === "captions") return toggleCaptions();
+    if (action === "transcript") return toggleTranscript();
     if (action === "mute") return toggleMute();
     go(stepIndex(action, index, scenes.length));
   }
