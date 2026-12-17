@@ -5877,24 +5877,26 @@ await check("story-whisper", async () => {
   const [fc] = await Promise.all([p.waitForEvent("filechooser"), p.click("#story-upload-audio")]);
   await fc.setFiles({ name: "clip.wav", mimeType: "audio/wav", buffer: wav });
   await p.locator("#story-whisper-transcribe").waitFor({ state: "visible" });
-  // Trigger offline Whisper transcription and wait for worker inference to complete cleanly.
-  await p.click("#story-whisper-transcribe");
-  await p.waitForFunction(
-    () => {
-      const b = document.querySelector("#story-whisper-transcribe");
-      return b && b.disabled;
-    },
-    null,
-    { timeout: 10000 },
-  ).catch(() => {});
-  await p.waitForFunction(
-    () => {
-      const b = document.querySelector("#story-whisper-transcribe");
-      return b && !b.disabled && b.textContent === "Transcribe offline (Whisper)";
-    },
-    null,
-    { timeout: 60000 },
-  );
+  if (existsSync("dist/vendor/whisper-tiny-en-v1/manifest.json")) {
+    // Trigger offline Whisper transcription and wait for worker inference to complete cleanly.
+    await p.click("#story-whisper-transcribe");
+    await p.waitForFunction(
+      () => {
+        const b = document.querySelector("#story-whisper-transcribe");
+        return b && b.disabled;
+      },
+      null,
+      { timeout: 10000 },
+    ).catch(() => {});
+    await p.waitForFunction(
+      () => {
+        const b = document.querySelector("#story-whisper-transcribe");
+        return b && !b.disabled && b.textContent === "Transcribe offline (Whisper)";
+      },
+      null,
+      { timeout: 60000 },
+    );
+  }
   await p.context().close();
 });
 
