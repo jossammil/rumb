@@ -164,7 +164,7 @@ export const MENUS = [
   {
     id: "project",
     label: "Project",
-    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "story", "story-add-scene", "story-present", "story-export", "report", "share", "publish", "-", "regions", "offline", "-", "reset"],
+    items: ["new-project", "projects", "versions", "-", "import", "open", "save", "-", "export", "export-data", "print-layout", "story", "story-add-scene", "story-present", "story-export", "story-handout-pdf", "report", "share", "publish", "-", "regions", "offline", "-", "reset"],
   },
   {
     id: "edit",
