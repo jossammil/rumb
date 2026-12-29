@@ -31,7 +31,8 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Browser tests (${{ matrix.browser }}), served under /rumb/ like GitHub Pages
-        run: npm run e2e
+        # A failed run gets one more full run (scripts/e2e-ci.mjs).
+        run: npm run e2e:ci
         env:
           BROWSER: ${{ matrix.browser }}
           SHOTS: e2e-shots
