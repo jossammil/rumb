@@ -426,7 +426,8 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `catalog/geo-catalog.js` | yes | The geo catalog (`geo/catalog.json`): loading and checking it; levels, sources, variables and their `(level, year)` availability; search; companion columns (MOE, CI, counts); DuckDB SQL for a boundary view and a layer's joined variables (`<var>_<year>` when two years are loaded); legacy layer ids to levels | `loadGeoCatalog`, `validateGeoCatalog`, `variablesForLevel`, `searchCatalogVariables`, `geoTableSQL`, `boundaryViewSQL`, `migrateLegacyLayer` |
 | `catalog/gaps.js` | yes | Notes for areas a source reports few measures for (`meta.gaps`, such as Connecticut's planning regions in County Health Rankings) | `gapNotes` |
 | `core/geo-layers.js` | yes | Boundary layers `{ kind: "geo", level, vars: [{ var, year }] }`: the starting county layer, ids, adding and removing variables (at most 80), subtitles and credits, migrating old projects and links | `defaultCountySpec`, `normalizeGeoSpec`, `geoLayerId`, `addVarsToGeoSpec`, `removeVarFromGeoSpec`, `migrateLegacyState` |
-| `core/bridge.js` | yes (BroadcastChannel) | The versioned `window.rumb.bridge` contract and its same-origin BroadcastChannel transport for pairing with DENR: capabilities, size limits, join keys, Parquet+WKB or GeoJSON payloads | `createBridge`, `openBridgeChannel`, `decodeBridgeParquet`, `joinBridgeTable`, `BRIDGE_VERSION` |
+| `core/bridge.js` | yes | The versioned `window.rumb.bridge` contract for paired tabs: what rumb offers (`BRIDGE_CAPABILITIES`), layers out and in as Parquet+WKB or GeoJSON, joins, stories | `createBridge`, `decodeBridgeParquet`, `joinBridgeTable`, `BRIDGE_CAPABILITIES` |
+| `core/bridge-channel.js` | yes (BroadcastChannel) | The protocol between paired tabs, shared with denr, Story Studio and scratchy, which copy this file: rooms and links, transfer limits, story requests, the channel. No imports | `openBridgeChannel`, `parseBridgeRoom`, `bridgeUrl`, `peerName`, `peerTakes`, `storyScenePayload`, `BRIDGE_VERSION` |
 | `core/stack.js` | yes | The layer stack and its groups: add, remove, move, drag drops, group visibility, the tree as rows, normalize | `withLayer`, `moveLayer`, `dropLayer`, `dropGroup`, `groupLayers`, `treeRows`, `isShown`, `normalizeStack` |
 | `core/fields.js` | yes | A layer's field settings: aliases, hidden fields, popup fields | `normalizeFieldConfig` |
 | `core/share.js` | yes (CompressionStream) | What a share link carries; encode, decode, check | `shareState`, `encodeShare`, `readShare` |
@@ -518,7 +519,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `stats/worker.js`, `stats/client.js` | worker | The worker and its persistent client | `callStats` |
 | `panels/*.js` | no | Layers, style, filter, tools, analysis, inspector, find, Compare, workbench, files, share, exports, smoothing | `create…`, `open…` |
 | `panels/add-data.js` | no | The Add data dialog (lazy): **By boundary** (a level, then variables by topic with source badges and year chips), **By variable** (search the catalog, pick a `level · year`), **Reference layers** (the library) and **Import** (files, web services, COG URLs) | `openAddData` |
-| `panels/bridge.js` | no | Analysis ▸ Connect to DENR…: opens or joins a bridge room (`?bridge=<uuid>`), answers DENR's requests, sends the current layer or selection as a data frame or sf object | `openBridge`, `connectBridge`, `denrBridgeUrl` |
+| `panels/bridge.js` | no | Analysis ▸ Connect to DENR…: opens or joins a bridge room (`?bridge=<uuid>`), answers DENR's requests, sends the current layer or selection as a data frame or sf object | `openBridge`, `connectBridge` |
 | `panels/compare.js` | no | Compare: rank areas on two or three weighted indicators with a linked map, scatterplot and table | `createCompare` |
 | `panels/find.js` | no | Find a feature by name, group or id; also feeds the palette | `findFeatures`, `openFind` |
 | `panels/layers.js` | no | The layer tree: rows, groups, drag and drop, the layer and group menus, rename in place, legends under rows | `renderLayers`, `fillLegends`, `openLibrary` |
@@ -544,6 +545,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `story/core/model.js` | yes | The story format (`rumb-story` v1): stories (`layout`: `tour` / `scroll` / `narrated`), scenes (`map`, `title`, `text` slide, `image`, `video`, `table`, `sketch`, `html` stages, `annotations`, `narration`, `captions`, Markdown text, presenter notes, transition, advance, thumbnail), validation and immutable edits | `normalizeStories`, `createStory`, `makeScene`, `addScene`, `addSourceScene`, `moveScene`, `duplicateScene`, `removeScene`, `updateScene`, `sceneLabel`, `TRANSITIONS`, `LAYOUTS` |
 | `story/core/annotations.js` | yes | Scene annotations (callout, arrow, highlight circle/box, text label) with clean vector and deterministic hand-drawn (`sketch`) SVG strokes, anchored to stage or projected map coordinates | `normalizeAnnotations`, `renderAnnotations`, `sketchLinePath`, `sketchRectPath`, `sketchEllipsePath` |
 | `story/core/captions.js` | yes | Pure WebVTT & SRT captions parser, formatter, cue editing (`updateCue`, `splitCue`, `mergeCueWithNext`, `deleteCue`, `shiftCues`) and active cue lookup (`MM:SS.mmm` and `HH:MM:SS.mmm`, strips HTML cue tags) | `parseVtt`, `parseSubtitles`, `formatVtt`, `formatSrt`, `activeCue`, `normalizeVtt`, `splitCue`, `mergeCueWithNext` |
+| `story/core/receive.js` | yes | Scenes from a paired tab: which kinds a story takes and up to what size, the stories to choose from, adding the scene | `receiveScene`, `storyList`, `STORY_CAPABILITIES` |
 | `story/core/table.js` | yes | Pure RFC 4180 CSV/TSV parser, object-array converter, table normalizer, numeric-aware sorter and substring filter for story table scenes | `parseDelimited`, `tableFromObjects`, `normalizeTable`, `sortTableRows`, `filterTableRows` |
 | `story/core/sketch.js` | yes | Pure Excalidraw / Scratchy JSON-to-SVG renderer and multi-frame scene extractor, encoded as safe `data:image/svg+xml;base64` URLs | `excalidrawToSvg`, `extractExcalidrawFrames`, `svgToDataUrl` |
 | `story/record.js` | no | Browser `MediaRecorder` helper for per-scene voice, webcam and screen recording (MP4 first, WebM fallback; lazy) | `startRecording`, `pickMimeType` |
@@ -645,9 +647,9 @@ network.
 **Pairing with DENR.** **Analysis ▸ Connect to DENR…** (`panels/bridge.js`)
 opens a room shared with a DENR tab on the same origin
 (`../denr/?bridge=<uuid>`) over a BroadcastChannel; nothing goes through a
-server. `core/bridge.js` defines the versioned contract
-(`window.rumb.bridge`, `BRIDGE_VERSION`, capabilities and size limits) and
-moves layers either as Parquet with WKB geometry or, as a fallback, GeoJSON.
+server. `core/bridge.js` defines what rumb hands out and takes in
+(`window.rumb.bridge`, its capabilities) and moves layers either as Parquet
+with WKB geometry or, as a fallback, GeoJSON.
 DENR can ask for a layer or send back a table, which rumb joins on a guessed
 key. With the `story` capability, DENR can also ask for the project's stories
 (`stories`) and add a scene at the end of one, or of a new story
@@ -659,6 +661,17 @@ table is cut to its limits. `BRIDGE_VERSION` stays 1: a DENR that doesn't see
 `story` doesn't offer it, and one that sees no `storyTypes` sends pictures
 only. The bridge launcher in the
 separate `rumb-denr-bridge` repository uses the same contract.
+
+**The shared bridge file.** `core/bridge-channel.js` is the protocol itself, and
+this repository has the copy to edit. denr and scratchy copy it with
+`npm run sync-bridge`, Story Studio with `npm run sync-core`. Each app updates
+in its own time, and so does each reader's browser, so a new version must work
+with the one before: add optional fields, and don't change what one means. Each
+side says its name (`app`) and the requests it answers (`actions`) in its
+capabilities. rumb answers `targets`, `layer`, `stories` and `story.add`, and
+asks DENR for `object`; a peer that sends no list is asked as before. Any tab
+that sends scenes can pair: from scratchy the dialog says so, and *Send to
+DENR* stays off because scratchy doesn't list `object`.
 
 **The layer library** (`layers/library.json`) is written by
 `scripts/prepare-layers.R` from the manifest `scripts/layers.json`. Each layer
@@ -1178,7 +1191,8 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       exported, and a joined table and a Parquet+WKB layer received over the
       BroadcastChannel (`bridge`); a plot received as a picture scene in a
       new story, shown in the Story panel and the player, a web address
-      refused, and one undo step to take it away (`bridge-story`);
+      refused, and one undo step to take it away (`bridge-story`); the dialog
+      with scratchy paired, and with an older DENR (`bridge-peers`);
     - **tools:** measuring, my location and go-to; the radius, buffer and
       area filters against GEOS; pooled selections and point counts;
     - **toolbox:** search, Enter and the menus opening forms

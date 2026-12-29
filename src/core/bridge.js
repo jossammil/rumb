@@ -1,58 +1,41 @@
-// Versioned bridge contract (window.rumb.bridge) and same-origin
-// BroadcastChannel transport for pairing rumb with DENR (and rumb-denr-bridge).
-// Supports both JSON/GeoJSON and binary Parquet+WKB transfers. Pure helpers
-// have no DOM dependency so node --test covers the contract and codec.
+// Versioned bridge contract (window.rumb.bridge) for pairing rumb with DENR,
+// scratchy and rumb-denr-bridge: what the map hands out and takes in, as
+// JSON/GeoJSON or binary Parquet+WKB. The protocol between the tabs is in
+// bridge-channel.js, which those apps share. Pure helpers have no DOM
+// dependency so node --test covers the contract and codec.
 import { featureId } from "./features.js";
 import { fromWKB } from "../data/writers.js";
-import { HTML_MAX, IMAGE_MAX, addImageScene, addSourceScene } from "../story/core/model.js";
-import { MAX_TABLE_COLS, MAX_TABLE_ROWS } from "../story/core/table.js";
+import { STORY_CAPABILITIES, receiveScene, storyList } from "../story/core/receive.js";
+import {
+  BRIDGE_MAX_FEATURES,
+  BRIDGE_MAX_JSON_BYTES,
+  BRIDGE_MAX_PARQUET_BYTES,
+  BRIDGE_VERSION,
+  checkedBytes,
+  checkedRows,
+} from "./bridge-channel.js";
 
-export const BRIDGE_VERSION = 1;
-export const BRIDGE_CHANNEL_PREFIX = "rumb-denr-v1-";
-export const BRIDGE_MAX_FEATURES = 50000;
-export const BRIDGE_MAX_JSON_BYTES = 32 * 1024 * 1024;
-export const BRIDGE_MAX_PARQUET_BYTES = 128 * 1024 * 1024;
+export { BRIDGE_VERSION, guessJoinKey, isBridgeRoom } from "./bridge-channel.js";
+
 const AUTO_PARQUET_THRESHOLD = 2 * 1024 * 1024;
 
+/** What rumb tells a paired tab about itself; older peers ignore what they don't know. */
 export const BRIDGE_CAPABILITIES = Object.freeze({
   version: BRIDGE_VERSION,
+  app: "RUMB",
+  actions: Object.freeze(["targets", "layer", "stories", "story.add"]),
   parquet: true,
   maxFeatures: BRIDGE_MAX_FEATURES,
   maxJsonBytes: BRIDGE_MAX_JSON_BYTES,
   maxParquetBytes: BRIDGE_MAX_PARQUET_BYTES,
-  // DENR can add scenes to a story ("stories", "story.add"); older peers ignore
-  // this. storyTypes lists the kinds story.add takes; a rumb without the list
-  // takes pictures only as far as its peer can tell. Sizes are in characters
-  // of the data URL or HTML; a longer table is cut to the limits, not refused.
-  story: true,
-  storyTypes: Object.freeze(["image", "table", "sketch", "html"]),
-  maxImageBytes: IMAGE_MAX,
-  maxHtmlBytes: HTML_MAX,
-  maxTableRows: MAX_TABLE_ROWS,
-  maxTableCols: MAX_TABLE_COLS,
+  ...STORY_CAPABILITIES,
 });
 
 const GEOM_TYPES = new Set(["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"]);
 
-/** True when `room` is a valid lowercase UUID pairing key. */
-export const isBridgeRoom = (room) => typeof room === "string" && /^[a-f0-9-]{36}$/.test(room);
-
 /** True when a rumb layer holds loaded vector features suitable for bridge transfer. */
 export function isUsableLayer(layer) {
   return !!(layer?.collection?.features?.length && !layer.raster && !layer.web?.raster && !layer.meta?.tiled && !layer.tiled);
-}
-
-export function checkedRows(n) {
-  if (!n) throw new Error("There are no features or rows to transfer.");
-  if (n > BRIDGE_MAX_FEATURES) throw new Error("Choose a subset of up to 50,000 rows.");
-}
-
-export function checkedBytes(n, parquet = false) {
-  const limit = parquet ? BRIDGE_MAX_PARQUET_BYTES : BRIDGE_MAX_JSON_BYTES;
-  if (n > limit)
-    throw new Error(
-      "Choose fewer features or fields. One " + (parquet ? "Parquet" : "JSON") + " transfer can carry up to " + Math.round(limit / 1048576) + " MiB.",
-    );
 }
 
 export function bridgeFields(features) {
@@ -61,15 +44,6 @@ export function bridgeFields(features) {
     for (const k of Object.keys(f.properties || {})) if (!k.startsWith("__rumb_")) fields.add(k);
   }
   return [...fields];
-}
-
-export function guessJoinKey(fields) {
-  return (
-    fields.find((k) => /^(geoid|fips)$/i.test(k)) ||
-    fields.find((k) => /^(id|tract_id|county_id)$/i.test(k)) ||
-    fields[0] ||
-    null
-  );
 }
 
 export function uniqueLayerName(name, used) {
@@ -178,117 +152,8 @@ export async function decodeBridgeParquet(bytes, kind, { readObjects, wkbDecode 
 }
 
 /**
- * Same-origin BroadcastChannel pairing compatible with rumb-denr-bridge
- * (`rumb-denr-v1-<room>`). Exchanges optional capabilities in hello/ack so
- * upgraded peers automatically negotiate binary Parquet+WKB transfers.
- */
-export function openBridgeChannel(room, side, receive, onChange = () => {}, { Channel = globalThis.BroadcastChannel } = {}) {
-  if (!isBridgeRoom(room)) throw new Error("Invalid bridge session id.");
-  if (typeof Channel !== "function") throw new Error("This browser does not support BroadcastChannel.");
-  const ch = new Channel(BRIDGE_CHANNEL_PREFIX + room);
-  const id = crypto.randomUUID();
-  let peer = null,
-    peerCaps = {},
-    lastSeen = 0,
-    working = false;
-  const pending = new Map();
-  const post = (type, rest = {}) => ch.postMessage({ type, side, id, ...rest });
-  function disconnect() {
-    const was = !!peer;
-    peer = null;
-    peerCaps = {};
-    for (const wait of pending.values()) wait.reject(new Error("The other tab disconnected. Check the destination before resending."));
-    pending.clear();
-    if (was) onChange(false, peerCaps);
-  }
-  function hello() {
-    if (peer && Date.now() - lastSeen > 150000 && !pending.size && !working) disconnect();
-    post("hello", { to: peer, capabilities: BRIDGE_CAPABILITIES });
-  }
-  ch.onmessage = async ({ data: m }) => {
-    if (!m || m.side !== (side === "map" ? "denr" : "map") || (m.to && m.to !== id) || (peer && peer !== m.id)) return;
-    if (m.type === "hello" || m.type === "ack") {
-      lastSeen = Date.now();
-      if (m.capabilities && typeof m.capabilities === "object") peerCaps = m.capabilities;
-      if (!peer) {
-        peer = m.id;
-        onChange(true, peerCaps);
-      }
-      if (m.type === "hello") post("ack", { to: peer, capabilities: BRIDGE_CAPABILITIES });
-      return;
-    }
-    if (!peer) return;
-    lastSeen = Date.now();
-    if (m.type === "bye") return disconnect();
-    if (m.type === "reply") {
-      const wait = pending.get(m.req);
-      if (wait) {
-        pending.delete(m.req);
-        m.error ? wait.reject(new Error(m.error)) : wait.resolve(m.value);
-      }
-      return;
-    }
-    if (m.type !== "request") return;
-    const reply = (rest) => post("reply", { to: m.id, req: m.req, ...rest });
-    if (working) return reply({ error: "Another transfer is running. Try again when it finishes." });
-    working = true;
-    try {
-      reply({ value: await receive(m.action, m.value) });
-    } catch (e) {
-      reply({ error: e.message || String(e) });
-    } finally {
-      working = false;
-    }
-  };
-  const timer = setInterval(hello, 7000);
-  const onHide = () => close();
-  function close() {
-    clearInterval(timer);
-    try {
-      post("bye", { to: peer });
-      ch.close();
-    } catch {}
-    disconnect();
-    globalThis.removeEventListener?.("pagehide", onHide);
-  }
-  globalThis.addEventListener?.("pagehide", onHide);
-  hello();
-  return {
-    room,
-    close,
-    get connected() {
-      return !!peer;
-    },
-    get peerCapabilities() {
-      return peerCaps;
-    },
-    request(action, value) {
-      if (!peer) return Promise.reject(new Error("DENR is disconnected. Open both tabs and connect them."));
-      const req = crypto.randomUUID();
-      return new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          pending.delete(req);
-          reject(new Error("The transfer timed out. Check the destination before sending again."));
-        }, 150000);
-        pending.set(req, {
-          resolve: (v) => (clearTimeout(timeout), resolve(v)),
-          reject: (e) => (clearTimeout(timeout), reject(e)),
-        });
-        try {
-          post("request", { to: peer, req, action, value });
-        } catch (e) {
-          clearTimeout(timeout);
-          pending.delete(req);
-          reject(e);
-        }
-      });
-    },
-  };
-}
-
-/**
  * Creates the versioned `window.rumb.bridge` API backed by `app`.
- * Keeps external bridges (rumb-denr-bridge, DENR) decoupled from app internals.
+ * Keeps external bridges (rumb-denr-bridge, DENR, scratchy) decoupled from app internals.
  */
 export function createBridge(app) {
   const listeners = new Set();
@@ -454,49 +319,16 @@ export function createBridge(app) {
       const message = (previous ? "Updated " : "Added ") + displayName + " · " + features.length.toLocaleString() + " features";
       return { id: layer.id, name: displayName, count: features.length, updated: !!previous, message };
     },
-    /** The project's stories, so DENR can choose where a picture goes. */
+    /** The project's stories, so a paired tab can choose where a scene goes. */
     stories() {
-      return {
-        list: (app.state.stories || []).map((s) => ({ id: s.id, title: s.title, scenes: s.scenes.length })),
-        capabilities: BRIDGE_CAPABILITIES,
-      };
+      return { list: storyList(app.state.stories || []), capabilities: BRIDGE_CAPABILITIES };
     },
-    /**
-     * Adds a scene from DENR or a paired tool (plot image, table, sketch, or HTML output)
-     * as the last scene of story `p.story`, or of a new story titled `p.storyTitle`. One undo step.
-     */
+    /** Adds a scene from a paired tab (receiveScene has the fields). One undo step. */
     addStoryScene(p = {}) {
-      const type = p.type || "image";
-      const result =
-        type === "image"
-          ? addImageScene(app.state.stories || [], p.story || "", {
-              title: p.title,
-              narrative: p.narrative,
-              src: p.src,
-              alt: p.alt,
-              source: p.source || "DENR",
-              storyTitle: p.storyTitle || "From DENR",
-            })
-          : addSourceScene(app.state.stories || [], p.story || "", {
-              title: p.title,
-              narrative: p.narrative,
-              storyTitle: p.storyTitle || "From " + (p.source || "DENR"),
-              stage:
-                type === "table"
-                  ? { type: "table", columns: p.columns, rows: p.rows, objects: p.objects, csv: p.csv, caption: p.caption || p.title || "", source: p.source || "DENR" }
-                  : type === "sketch"
-                    ? { type: "sketch", src: p.src, alt: p.alt, source: p.source || "Scratchy" }
-                    : type === "html"
-                      ? { type: "html", html: p.html, alt: p.alt, source: p.source || "DENR" }
-                      : null,
-            });
-      const { stories, story, scene } = result;
+      const { stories, story, scene, index, message } = receiveScene(app.state.stories || [], p);
       app.autosave?.checkpoint();
       app.store.set({ stories });
-      const at = story.scenes.length;
-      const noun = type === "table" ? "a table" : type === "sketch" ? "a sketch" : type === "html" ? "an output" : "a picture";
-      const message = "Added " + (scene.title ? "“" + scene.title + "”" : noun) + " to “" + story.title + "” as scene " + at + ".";
-      return { story: story.id, scene: scene.id, index: at - 1, message };
+      return { story: story.id, scene: scene.id, index, message };
     },
     subscribe(fn) {
       listeners.add(fn);

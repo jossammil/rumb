@@ -5516,6 +5516,32 @@ await check("bridge-story", async () => {
   await p.context().close();
 });
 
+await check("bridge-peers", async () => {
+  // A drawing app can pair too: the dialog names it and doesn't offer to send it a layer.
+  // A DENR from before names and actions were sent is offered one, as before.
+  const p = await openPage();
+  for (const [room, caps, name, takesLayers] of [
+    ["44444444-5555-6666-7777-888888888888", { version: 1, app: "scratchy", actions: [] }, "scratchy", false],
+    ["55555555-6666-7777-8888-999999999999", { version: 1, parquet: true }, "DENR", true],
+  ]) {
+    await p.goto(base + "?bridge=" + room);
+    await ready(p);
+    await p.evaluate(
+      ([r, capabilities]) => {
+        const ch = new BroadcastChannel("rumb-denr-v1-" + r);
+        ch.postMessage({ type: "hello", side: "denr", id: crypto.randomUUID(), capabilities });
+      },
+      [room, caps],
+    );
+    await p.evaluate(() => window.rumb.runCommand("connect-denr"));
+    await p.locator("#dialog [role=status]", { hasText: name + " connected" }).waitFor();
+    expect((await p.isEnabled("#bridge-send")) === takesLayers, "Send to DENR with " + name + " paired: " + !takesLayers);
+    const note = await p.locator("#dialog-content form").textContent();
+    expect(/scratchy can't take layers/.test(note) === !takesLayers, "note with " + name + " paired: " + note.slice(0, 200));
+  }
+  await p.context().close();
+});
+
 await check("story-export", async () => {
   const p = await openPage();
   // Build a 3-scene story: Title card, Statewide map (unlocked, catalog-only), Jackson map (locked, different measure).
