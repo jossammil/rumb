@@ -84,6 +84,29 @@ test("two tabs pair, learn what the other takes, and answer requests", async () 
   map.close();
 });
 
+test("a request sent the moment the tabs pair is answered, whichever opened first", async () => {
+  for (const first of ["map", "denr"]) {
+    const Channel = fakeChannels();
+    let answer;
+    const open = {
+      map: () => openBridgeChannel(ROOM, "map", async (action) => "here are the " + action, () => {}, { Channel }),
+      denr: () => {
+        const ch = openBridgeChannel(ROOM, "denr", async () => null, (online) => online && (answer = ch.request("stories")), { Channel });
+        return ch;
+      },
+    };
+    const one = open[first]();
+    await soon();
+    const two = open[first === "map" ? "denr" : "map"]();
+    await soon();
+    const got = await Promise.race([answer, soon().then(() => "no answer")]);
+    answer.catch(() => {});
+    one.close();
+    two.close();
+    assert.equal(got, "here are the stories", first + " opened first");
+  }
+});
+
 test("a request fails with the peer's reason, and with its name when it leaves", async () => {
   const Channel = fakeChannels();
   let hold;

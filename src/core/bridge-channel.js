@@ -177,11 +177,12 @@ export function openBridgeChannel(room, side, receive, onChange = () => {}, { Ch
     if (m.type === "hello" || m.type === "ack") {
       lastSeen = Date.now();
       if (m.capabilities && typeof m.capabilities === "object") peerCaps = m.capabilities;
-      if (!peer) {
-        peer = m.id;
-        onChange(true, peerCaps);
-      }
+      const met = !peer;
+      peer = m.id;
+      // Answer first: onChange may send a request at once, and the other side
+      // drops one that comes before it knows its peer.
       if (m.type === "hello") post("ack", { to: peer, capabilities: own });
+      if (met) onChange(true, peerCaps);
       return;
     }
     if (!peer) return;
