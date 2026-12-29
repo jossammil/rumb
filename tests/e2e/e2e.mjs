@@ -4243,16 +4243,22 @@ const middleOf = async (p, selector) => {
   }
   throw new Error(selector + " never settled on the page");
 };
-async function dragBy(p, selector, dx, dy, { alt = false, during } = {}) {
+async function dragBy(p, selector, dx, dy, { alt = false, pressed, during } = {}) {
   const [x, y] = await middleOf(p, selector);
   await p.mouse.move(x, y);
   await p.mouse.down();
+  if (pressed) await pressed();
   if (alt) await p.keyboard.down("Alt");
   await p.mouse.move(x + dx, y + dy, { steps: 8 });
   if (during) await during();
   await p.mouse.up();
   if (alt) await p.keyboard.up("Alt");
 }
+/** Waits until the map frame has left (or joined) the main map's view. */
+const frameFollows = (p, follow) =>
+  p.waitForFunction((f) => window.__print.layout().items.find((i) => i.id === "map").follow === f, follow).catch(() => {
+    throw new Error(follow ? "the frame does not follow the main map" : "the pan inside the frame was lost: it still follows the main map");
+  });
 
 await check("layout-template", async () => {
   const p = await openPage();
@@ -4567,8 +4573,17 @@ await check("layout-drag", async () => {
   // Panning inside the frame fixes its view and leaves the main map alone.
   const main = await p.evaluate(() => window.rumb.map.getCenter().toArray());
   await dragBy(p, "#print-map", -60, -40);
-  await p.waitForFunction(() => window.__print.layout().items.find((i) => i.id === "map").follow === false);
+  await frameFollows(p, false);
   expect(JSON.stringify(main) === JSON.stringify(await p.evaluate(() => window.rumb.map.getCenter().toArray())), "the main map moved");
+  // A redraw between the press and the first move (the main map settling, the
+  // panel resized) must not cancel the pan.
+  await p.check("#print-follow");
+  await frameFollows(p, true);
+  await dragBy(p, "#print-map", -60, -40, { pressed: () => p.evaluate(() => (window.rumb.map.fire("moveend"), window.__print.render({ keepFocus: true }))) });
+  await frameFollows(p, false);
+  // Settings that don't apply leave nothing behind.
+  const stray = await p.evaluate(() => [...document.querySelector("#print-panel").querySelectorAll("*")].flatMap((el) => [...el.childNodes]).filter((n) => n.nodeType === 3 && /^(false|null|undefined)$/.test(n.data.trim())).length);
+  expect(stray === 0, stray + " stray values shown in the print settings");
   await shot("layout-drag", p);
   await p.context().close();
 });
