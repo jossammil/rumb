@@ -4,7 +4,8 @@
 // have no DOM dependency so node --test covers the contract and codec.
 import { featureId } from "./features.js";
 import { fromWKB } from "../data/writers.js";
-import { IMAGE_MAX, addImageScene, addSourceScene } from "../story/core/model.js";
+import { HTML_MAX, IMAGE_MAX, addImageScene, addSourceScene } from "../story/core/model.js";
+import { MAX_TABLE_COLS, MAX_TABLE_ROWS } from "../story/core/table.js";
 
 export const BRIDGE_VERSION = 1;
 export const BRIDGE_CHANNEL_PREFIX = "rumb-denr-v1-";
@@ -19,9 +20,16 @@ export const BRIDGE_CAPABILITIES = Object.freeze({
   maxFeatures: BRIDGE_MAX_FEATURES,
   maxJsonBytes: BRIDGE_MAX_JSON_BYTES,
   maxParquetBytes: BRIDGE_MAX_PARQUET_BYTES,
-  // DENR can add plots to a story ("stories", "story.add"); older peers ignore this.
+  // DENR can add scenes to a story ("stories", "story.add"); older peers ignore
+  // this. storyTypes lists the kinds story.add takes; a rumb without the list
+  // takes pictures only as far as its peer can tell. Sizes are in characters
+  // of the data URL or HTML; a longer table is cut to the limits, not refused.
   story: true,
+  storyTypes: Object.freeze(["image", "table", "sketch", "html"]),
   maxImageBytes: IMAGE_MAX,
+  maxHtmlBytes: HTML_MAX,
+  maxTableRows: MAX_TABLE_ROWS,
+  maxTableCols: MAX_TABLE_COLS,
 });
 
 const GEOM_TYPES = new Set(["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon"]);

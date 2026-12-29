@@ -650,9 +650,14 @@ server. `core/bridge.js` defines the versioned contract
 moves layers either as Parquet with WKB geometry or, as a fallback, GeoJSON.
 DENR can ask for a layer or send back a table, which rumb joins on a guessed
 key. With the `story` capability, DENR can also ask for the project's stories
-(`stories`) and add a plot as a picture scene at the end of one, or of a new
-story (`story.add`, `bridge.addStoryScene()`); `BRIDGE_VERSION` stays 1, and
-a DENR that doesn't see `story` doesn't offer it. The bridge launcher in the
+(`stories`) and add a scene at the end of one, or of a new story
+(`story.add`, `bridge.addStoryScene()`). `storyTypes` lists the kinds it can
+send: `image` (a plot), `table`, `sketch` (a drawing, also as a picture) and
+`html` (a report, shown without its scripts). The limits go with it:
+`maxImageBytes`, `maxHtmlBytes`, `maxTableRows` and `maxTableCols`; a longer
+table is cut to its limits. `BRIDGE_VERSION` stays 1: a DENR that doesn't see
+`story` doesn't offer it, and one that sees no `storyTypes` sends pictures
+only. The bridge launcher in the
 separate `rumb-denr-bridge` repository uses the same contract.
 
 **The layer library** (`layers/library.json`) is written by
