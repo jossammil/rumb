@@ -1,36 +1,17 @@
 // Lazily loaded webR session for rumb's in-app R console.
 // Imports `webr` dynamically only when R starts, gets R.wasm from the place
-// source.js picks, syncs loaded vector map layers into /tmp/rumb/,
+// source.js picks, puts the loaded vector map layers in /tmp/rumb/ once a
+// script asks for one (rumb_layer()),
 // captures stdout/stderr and canvas plots, and ingests rumb_add_layer() and
 // rumb_add_plot() outputs back into rumb.
 import PRELUDE from "./prelude.R";
-import { layerSummaryRows, rString, stripAnsi } from "./helpers.js";
+import { stripAnsi } from "./helpers.js";
+import { LayerFiles, RUMB_DIR } from "./files.js";
 import { pickSource, webrSources } from "./source.js";
 import { isUsableLayer } from "../core/bridge.js";
 
-const RUMB_DIR = "/tmp/rumb";
 const START_TIMEOUT = 120000;
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-/** Strips internal __rumb_* display properties before handing GeoJSON to R. */
-function cleanFeatureCollection(collection) {
-  return {
-    type: "FeatureCollection",
-    features: (collection?.features || []).map((f) => {
-      const props = {};
-      for (const [k, v] of Object.entries(f.properties || {})) {
-        if (!k.startsWith("__rumb_")) props[k] = v;
-      }
-      return {
-        type: "Feature",
-        ...(f.id != null ? { id: f.id } : {}),
-        geometry: f.geometry,
-        properties: props,
-      };
-    }),
-  };
-}
 
 /** Converts an ImageBitmap (from webR canvas graphics) into a PNG data URL. */
 function bitmapToDataUrl(bitmap) {
@@ -63,7 +44,7 @@ export class RumbRSession {
     this.sfLoaded = false;
     this.version = "";
     this.lastPlotUrl = null;
-    this.syncedRefs = new Map();
+    this.layerFiles = null;
   }
 
   setStatus(s) {
@@ -142,7 +123,7 @@ export class RumbRSession {
     this.shelter = null;
     this.webR = null;
     this.sfLoaded = false;
-    this.syncedRefs.clear();
+    this.layerFiles = null;
   }
 
   async restart() {
@@ -153,24 +134,12 @@ export class RumbRSession {
     return this.start();
   }
 
-  /** Syncs usable vector layers from rumb into webR's virtual FS under /tmp/rumb/. */
-  async syncLayers() {
-    if (!this.webR) return [];
+  /** The vector layers loaded in rumb, with the reference layer when it is shown. */
+  layers() {
     const usable = (this.app.state.layers || []).filter((l) => isUsableLayer(l));
-    // Also include the reference layer if loaded in workspace and not in state.layers.
     const refView = this.app.ws?.display ? this.app.ws.referenceView?.() : null;
-    if (refView && isUsableLayer(refView) && !usable.some((l) => l.id === refView.id)) {
-      usable.unshift(refView);
-    }
-    const rows = layerSummaryRows(usable);
-    await this.webR.FS.writeFile(RUMB_DIR + "/manifest.json", encoder.encode(JSON.stringify(rows)));
-    for (const layer of usable) {
-      if (this.syncedRefs.get(layer.id) === layer.collection) continue;
-      const gj = cleanFeatureCollection(layer.collection);
-      await this.webR.FS.writeFile(RUMB_DIR + "/" + layer.id + ".geojson", encoder.encode(JSON.stringify(gj)));
-      this.syncedRefs.set(layer.id, layer.collection);
-    }
-    return rows;
+    if (refView && isUsableLayer(refView) && !usable.some((l) => l.id === refView.id)) usable.unshift(refView);
+    return usable;
   }
 
   /** Installs and attaches `sf` + `jsonlite` from the webR package repository. */
@@ -193,8 +162,11 @@ export class RumbRSession {
     return this.exclusive(async () => {
       this.setStatus("running");
       try {
-        await this.syncLayers();
-        return await this.runInner(code);
+        this.layerFiles ??= new LayerFiles(this.webR);
+        await this.layerFiles.sync(this.layers(), code);
+        const result = await this.runInner(code);
+        await this.layerFiles?.afterRun();
+        return result;
       } finally {
         if (this.webR) this.setStatus("ready");
       }
