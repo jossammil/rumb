@@ -1087,6 +1087,10 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
     `ONLY=clusters,keys`, `HEADED=1`, `RUMB_BASE=/other/` (another subpath),
     `STRICT=1` (a check that skips, or a name in `ONLY` that no check has,
     fails).
+  - CI runs `npm run e2e:ci` (`scripts/e2e-ci.mjs`): a failed run gets one more
+    full run, and only a failure on both fails the job. The first run's
+    failures are listed in the job summary; look into a check that keeps
+    needing the second run.
   - What it checks:
     - **startup:** the map before any analytics, roads, deck.gl or library
       layers load;

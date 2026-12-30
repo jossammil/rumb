@@ -38,7 +38,7 @@ import {
 } from "../print/layout.js";
 import { canvasMeasure, colorsFor, drawOps, frameInfo, insetBounds, loadImages, mainView, printEnv, renderFrame, savePNG } from "../print/render.js";
 import { formatScale, parseScale } from "../geo/scale.js";
-import { $, debounce, h, icon, options, report, toast } from "../ui/dom.js";
+import { $, debounce, fill, h, icon, options, report, toast } from "../ui/dom.js";
 import { openMenu } from "../ui/menu.js";
 
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -289,6 +289,27 @@ export function createPrint(app) {
     entry.deck.setLayers(list);
   }
 
+  /** Keeps a frame's map still while a pointer is down on it, then catches up. */
+  function holdFrame(entry) {
+    entry.pressed = true;
+    const release = () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      entry.pressed = false;
+      // The map applies a pan on its next frame, which a quick one ends before: look
+      // after that. A pan's own moveend draws the frames again.
+      requestAnimationFrame(() =>
+        setTimeout(() => {
+          if (!entry.stale || entry.pressed || entry.userMove || !frameMaps.has(entry.id)) return;
+          const l = layout();
+          if (l && visible()) placeFrames(l);
+        }),
+      );
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+  }
+
   function placeFrames(l) {
     const mapItems = l.items.filter((i) => i.type === "map");
     const keepIds = new Set(mapItems.map((i) => i.id));
@@ -326,7 +347,7 @@ export function createPrint(app) {
           pitchWithRotate: false,
           fadeDuration: 0,
         });
-        entry = { id: item.id, el, map: m, deck: null, userMove: false, styleKey: sKey };
+        entry = { id: item.id, el, map: m, deck: null, pressed: false, stale: false, userMove: false, styleKey: sKey };
         frameMaps.set(item.id, entry);
         m.touchZoomRotate.disableRotation();
         m.on("styleimagemissing", () => addShapeImages(m));
@@ -346,7 +367,10 @@ export function createPrint(app) {
           const view = { center: [c.lng, c.lat], zoom: printZoom(m.getZoom(), curItem.w, el.clientWidth), bearing: m.getBearing(), pitch: m.getPitch() };
           commit(updateItem(cur, entry.id, { follow: false, view }));
         });
-        m.getCanvasContainer().addEventListener("pointerdown", () => select(entry.id));
+        m.getCanvasContainer().addEventListener("pointerdown", () => {
+          holdFrame(entry);
+          select(entry.id);
+        });
       } else {
         if (entry.el.id !== elId) entry.el.id = elId;
         if (entry.el.nextElementSibling || mapsEl.lastElementChild !== entry.el) mapsEl.append(entry.el);
@@ -357,8 +381,14 @@ export function createPrint(app) {
           entry.map.setStyle(app.atlas.printStyle(colorsFor(l), { layers }), { diff: true });
           refreshDeckFor(entry, layers);
         }
-        entry.map.resize();
-        if (!entry.userMove) entry.map.jumpTo(camera);
+        // Resizing or moving the map resets MapLibre's gestures: a redraw between a
+        // press and its first move would lose the pan. It waits for the release.
+        if (entry.pressed || entry.userMove) entry.stale = true;
+        else {
+          entry.stale = false;
+          entry.map.resize();
+          entry.map.jumpTo(camera);
+        }
       }
       const free = !(item.scale > 0);
       for (const handler of ["scrollZoom", "doubleClickZoom", "touchZoomRotate", "boxZoom", "keyboard"]) entry.map[handler][free ? "enable" : "disable"]();
@@ -891,7 +921,9 @@ export function createPrint(app) {
 
   function renderSide(l, warnings) {
     const item = selected && itemOf(selected, l);
-    side.replaceChildren(
+    // Not replaceChildren: it would write a conditional part that is off as "false".
+    fill(
+      side,
       ...(item ? itemSettings(l, item) : pageSettings(l)),
       preflightSection(l, warnings),
     );

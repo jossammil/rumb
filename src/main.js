@@ -1458,10 +1458,18 @@ async function start() {
   // Panels the saved layout shows at load (Compare, SQL) start now that the app is ready.
   const shown = new Set(PANEL_IDS.filter(app.docks.isVisible));
   panelsShown(shown, [...shown]);
+  const firstMap = () => {
+    if (!store.state.stack.some((e) => isShown(e, store.state.groups) && app.atlas.drawn(e.id))) return false;
+    performance.mark("rumb-first-map");
+    timings.firstMap = Math.round(performance.now());
+    return true;
+  };
   app.atlas.map.once("idle", () => {
-    if (store.state.stack.some((e) => isShown(e, store.state.groups) && app.atlas.drawn(e.id))) {
-      performance.mark("rumb-first-map");
-      timings.firstMap = Math.round(performance.now());
+    // The map can settle once before its layer is drawn (an embedded viewer
+    // often does): the time is then taken at the idle that has it.
+    if (!firstMap()) {
+      const again = () => firstMap() && app.atlas.map.off("idle", again);
+      app.atlas.map.on("idle", again);
     }
     bootLog("first-map", timings.firstMap ? "drawn at " + number(timings.firstMap, 0) + " ms" : "ready");
     // The Symbology panel's class table and histogram wait for the first map.

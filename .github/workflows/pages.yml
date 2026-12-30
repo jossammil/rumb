@@ -212,7 +212,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: National checks (${{ matrix.browser }})
-        run: npm run e2e
+        run: npm run e2e:ci
         env:
           BROWSER: ${{ matrix.browser }}
           ONLY: us-counties,us-tracts,offline-us
