@@ -1,10 +1,11 @@
 // Lazily loaded webR session for rumb's in-app R console.
-// Imports `webr` dynamically only when R starts, serves R.wasm from
-// dist/vendor/webr-<version>/, syncs loaded vector map layers into /tmp/rumb/,
+// Imports `webr` dynamically only when R starts, gets R.wasm from the place
+// source.js picks, syncs loaded vector map layers into /tmp/rumb/,
 // captures stdout/stderr and canvas plots, and ingests rumb_add_layer() and
 // rumb_add_plot() outputs back into rumb.
 import PRELUDE from "./prelude.R";
 import { layerSummaryRows, rString, stripAnsi } from "./helpers.js";
+import { pickSource, webrSources } from "./source.js";
 import { isUsableLayer } from "../core/bridge.js";
 
 const RUMB_DIR = "/tmp/rumb";
@@ -88,7 +89,9 @@ export class RumbRSession {
         if (epoch !== this.epoch) throw new Error("R startup was reset.");
         const localFolder = typeof __WEBR_FOLDER__ === "string" ? __WEBR_FOLDER__ : "";
         const ver = typeof __WEBR_VERSION__ === "string" && __WEBR_VERSION__ ? __WEBR_VERSION__ : "0.6.1";
-        const baseUrl = localFolder ? new URL(localFolder + "/", document.baseURI).href : `https://webr.r-wasm.org/v${ver}/`;
+        const baseUrl = await pickSource(
+          webrSources({ folder: localFolder, version: ver, page: document.baseURI, controlled: !!navigator.serviceWorker?.controller }),
+        );
         const canSab = typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated === true;
         const webR = new WebR({
           baseUrl,

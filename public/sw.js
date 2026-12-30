@@ -9,10 +9,15 @@
 //   data/shared/ have one too.
 // - R packages from repo.r-wasm.org are kept once fetched. The repository's
 //   index is asked for again each time, and the kept copy serves offline.
+// - A build without its own copy of R (the published site) gets R from denr,
+//   which is on the same origin and publishes the same version, or else from
+//   webr.r-wasm.org, and keeps it. What denr has already kept is used as it is,
+//   for R and for packages; denr does the same with rumb's.
 // - Byte-range requests are answered from a cached file when there is one.
 // No cross-origin isolation headers are added: single-threaded DuckDB does not
 // need them, and they would restrict cross-origin assets.
-// scripts/build.mjs fills in VERSION, DATA_CACHES, PRECACHE and PREDATA.
+// scripts/build.mjs fills in VERSION, DATA_CACHES, PRECACHE, PREDATA and
+// SHARED_WEBR (webR's version, or empty when the build has its own copy).
 const VERSION = "__VERSION__";
 const DATA_CACHES = "__DATA_CACHES__";
 const PRECACHE = "__PRECACHE__";
@@ -24,7 +29,12 @@ const dataCache = (path) => DATA_CACHES[path.split("/")[1]] || DATA_CACHES.share
 const VENDOR = "rumb-vendor-v1";
 const WEBR_PKGS = "rumb-webr-packages-v1";
 const WEBR_REPO = "https://repo.r-wasm.org/";
+const SHARED_WEBR = "__SHARED_WEBR__";
+const RUNTIME = `rumb-r-${SHARED_WEBR}`;
+const RUNTIME_PATH = `vendor/webr-${SHARED_WEBR}/`;
 const scope = new URL(self.registration.scope);
+const DENR_R = new URL(`../denr/webr-${SHARED_WEBR}/`, scope).href;
+const PUBLIC_R = `https://webr.r-wasm.org/v${SHARED_WEBR}/`;
 const at = (path) => new Request(new URL(path, scope), { cache: "reload" });
 
 self.addEventListener("install", (event) => {
@@ -44,6 +54,7 @@ self.addEventListener("activate", (event) => {
         // Older builds kept all data in one rumb-data-<hash> cache; it goes too.
         const stale =
           (name.startsWith("rumb-shell-") && name !== SHELL) ||
+          (name.startsWith("rumb-r-") && name !== RUNTIME) ||
           (name.startsWith("rumb-data-") && !Object.values(DATA_CACHES).includes(name));
         if (stale) await caches.delete(name);
       }
@@ -74,6 +85,42 @@ async function networkFirst(cacheName, request) {
     if (hit) return hit;
     throw error;
   }
+}
+
+/** A file any app on this origin has kept. Only for files whose address names their version. */
+const keptAnywhere = (request) => caches.match(request, { ignoreSearch: true });
+
+let runtimeSource = DENR_R;
+/**
+ * One of R's files. It is kept under the address it has at denr, wherever it
+ * came from, so denr finds it too.
+ */
+async function runtimeFile(name) {
+  const address = DENR_R + name;
+  const hit = await keptAnywhere(address);
+  if (hit) return hit;
+  // A redirect is not the file: a site without denr may send the reader elsewhere.
+  let response = await fetch(runtimeSource + name, { redirect: "error" }).catch(() => null);
+  if (!response?.ok) {
+    // denr is not there, or has another version: ask the public copy from now on.
+    runtimeSource = PUBLIC_R;
+    response = await fetch(PUBLIC_R + name);
+  }
+  if (response.status === 200) await (await caches.open(RUNTIME)).put(address, response.clone()).catch(() => {});
+  return response;
+}
+
+/**
+ * The answer to a request for one of R's files, under the address asked for
+ * and always whole: R asks for some files' sizes first (HEAD), and reads them
+ * in ranges only when that is offered.
+ */
+async function runtime(name, head) {
+  const file = await runtimeFile(name);
+  const headers = new Headers({ "Content-Type": file.headers.get("Content-Type") || "application/octet-stream" });
+  if (!head) return new Response(file.body, { status: file.status, headers });
+  headers.set("Content-Length", String((await file.blob()).size));
+  return new Response(null, { status: file.status, headers });
 }
 
 async function shell(request) {
@@ -123,12 +170,16 @@ self.addEventListener("fetch", (event) => {
   if (request.method === "GET" && url.href.startsWith(WEBR_REPO)) {
     // Package files carry their version and never change; the PACKAGES index does.
     const index = /\/PACKAGES(\.gz|\.rds)?$/.test(url.pathname);
-    event.respondWith(index ? networkFirst(WEBR_PKGS, request) : cacheFirst(WEBR_PKGS, request));
+    event.respondWith(index ? networkFirst(WEBR_PKGS, request) : keptAnywhere(request).then((hit) => hit || cacheFirst(WEBR_PKGS, request)));
     return;
   }
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
   const path = url.pathname.slice(scope.pathname.length);
   if (path === "sw.js") return;
+  if (SHARED_WEBR && path.startsWith(RUNTIME_PATH) && (request.method === "GET" || request.method === "HEAD")) {
+    event.respondWith(runtime(path.slice(RUNTIME_PATH.length), request.method === "HEAD"));
+    return;
+  }
   if (request.method === "HEAD") {
     event.respondWith(cachedHead(request));
     return;

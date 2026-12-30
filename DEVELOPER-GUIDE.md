@@ -854,8 +854,26 @@ The build fills in `public/sw.js` and writes `dist/offline.json`.
 | `rumb-data-<id>-<hash>` | One region's `data/<id>/` files; the hash covers only that region, so rebuilding one state leaves the others cached | The default region's catalog, display geography and backdrop at install; the rest on first use |
 | `rumb-data-shared-<hash>` | `data/index.json` and `data/shared/` (the world outline every region uses) | The index at install |
 | `rumb-vendor-v1` | `vendor/duckdb-<v>/`, `vendor/geoda-lisa-<v>/`, `vendor/deck-<hash>/` (deck.gl, named by its code's hash), `vendor/viewer-<hash>/` (the package viewer, fetched when a package is made) | On first use |
+| `rumb-r-<webR version>` | R itself (`R.wasm`, the worker, base files), in builds without their own copy; see below | When R starts |
 | `rumb-webr-packages-v1` | R packages from `repo.r-wasm.org`, for the R console. Package files carry their version, so they are kept once fetched; the repository's `PACKAGES` index changes, so it is asked for again each time and the kept copy serves only offline (`tests/sw.test.js`) | On first use |
 | `rumb-pending` | A project opened in another region, while the app reopens there | By the restore, then emptied |
+
+**Where R comes from.** A full build carries webR in `vendor/webr-<v>/`. The
+published build (`RUMB_SLIM_VENDOR=1`) leaves it out to stay under the size
+limit, and `src/r/source.js` tries, in order:
+
+1. `vendor/webr-<v>/`, which the service worker answers for (`runtimeFile()`
+   in `public/sw.js`): from any cache on this origin, then from denr's copy at
+   `../denr/webr-<v>/`, then from `webr.r-wasm.org`. What it fetches is kept
+   in `rumb-r-<v>` under denr's address, so R works offline afterwards, and
+   denr finds the files too.
+2. With no service worker, denr's folder directly, then `webr.r-wasm.org`.
+
+The folder name carries the version, so denr moving to another webR first
+only means rumb goes back to `webr.r-wasm.org` until it is updated. Packages
+work the same way: a file either app has kept is not downloaded again. Each
+app deletes only its own caches, so if denr drops files rumb was using, rumb
+fetches them the next time it is online.
 
 `offline.json` lists `vendor`, `shared` and `regions: { <id>: [...] }` files,
 and `bytes` for the runtimes and shared data (`base`) and for each region.

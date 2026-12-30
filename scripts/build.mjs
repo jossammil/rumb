@@ -95,7 +95,7 @@ await mkdir(`dist/vendor/${sqljsFolder}`, { recursive: true });
 await cp("node_modules/sql.js/dist/sql-wasm.wasm", `dist/vendor/${sqljsFolder}/sql-wasm.wasm`);
 // webR runtime for the in-app R console, loaded only when R is started.
 // Skipped when RUMB_SLIM_VENDOR=1 (51-state GitHub Pages deploy, which must stay under 900 MB);
-// in that build, src/r/session.js loads webR on demand from webr.r-wasm.org.
+// in that build, src/r/source.js and the service worker use denr's copy, or webr.r-wasm.org.
 const slimVendor = process.env.RUMB_SLIM_VENDOR === "1";
 if (!slimVendor) {
   const webrSource = "node_modules/webr/dist";
@@ -523,6 +523,7 @@ if (watch) {
   const sw = (await readFile("public/sw.js", "utf8"))
     .replace('"__VERSION__"', JSON.stringify(version))
     .replace('"__DATA_CACHES__"', JSON.stringify(dataCaches))
+    .replace("__SHARED_WEBR__", slimVendor ? webrPkg.version : "")
     .replace('"__PRECACHE__"', JSON.stringify(["./", ...shellFiles, "offline.json"]))
     .replace('"__PREDATA__"', JSON.stringify(predata));
   await writeFile("dist/sw.js", sw);
