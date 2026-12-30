@@ -7,6 +7,8 @@
 // - Each region's data (data/<id>/) has its own cache, named by a hash of its
 //   files, so rebuilding one state leaves the others cached; the index and
 //   data/shared/ have one too.
+// - R packages from repo.r-wasm.org are kept once fetched. The repository's
+//   index is asked for again each time, and the kept copy serves offline.
 // - Byte-range requests are answered from a cached file when there is one.
 // No cross-origin isolation headers are added: single-threaded DuckDB does not
 // need them, and they would restrict cross-origin assets.
@@ -60,6 +62,20 @@ async function cacheFirst(cacheName, request) {
   return response;
 }
 
+async function networkFirst(cacheName, request) {
+  const cache = await caches.open(cacheName);
+  try {
+    const response = await fetch(request);
+    if (response.ok && response.status === 200 && (response.type === "basic" || response.type === "cors"))
+      await cache.put(request, response.clone());
+    return response;
+  } catch (error) {
+    const hit = await cache.match(request, { ignoreSearch: true });
+    if (hit) return hit;
+    throw error;
+  }
+}
+
 async function shell(request) {
   const cache = await caches.open(SHELL);
   const url = new URL(request.url);
@@ -105,7 +121,9 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method === "GET" && url.href.startsWith(WEBR_REPO)) {
-    event.respondWith(cacheFirst(WEBR_PKGS, request));
+    // Package files carry their version and never change; the PACKAGES index does.
+    const index = /\/PACKAGES(\.gz|\.rds)?$/.test(url.pathname);
+    event.respondWith(index ? networkFirst(WEBR_PKGS, request) : cacheFirst(WEBR_PKGS, request));
     return;
   }
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;

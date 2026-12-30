@@ -849,6 +849,7 @@ The build fills in `public/sw.js` and writes `dist/offline.json`.
 | `rumb-data-<id>-<hash>` | One region's `data/<id>/` files; the hash covers only that region, so rebuilding one state leaves the others cached | The default region's catalog, display geography and backdrop at install; the rest on first use |
 | `rumb-data-shared-<hash>` | `data/index.json` and `data/shared/` (the world outline every region uses) | The index at install |
 | `rumb-vendor-v1` | `vendor/duckdb-<v>/`, `vendor/geoda-lisa-<v>/`, `vendor/deck-<hash>/` (deck.gl, named by its code's hash), `vendor/viewer-<hash>/` (the package viewer, fetched when a package is made) | On first use |
+| `rumb-webr-packages-v1` | R packages from `repo.r-wasm.org`, for the R console. Package files carry their version, so they are kept once fetched; the repository's `PACKAGES` index changes, so it is asked for again each time and the kept copy serves only offline (`tests/sw.test.js`) | On first use |
 | `rumb-pending` | A project opened in another region, while the app reopens there | By the restore, then emptied |
 
 `offline.json` lists `vendor`, `shared` and `regions: { <id>: [...] }` files,
