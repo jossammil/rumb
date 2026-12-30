@@ -293,6 +293,9 @@ export function addImageScene(stories, storyId, { title = "", narrative = "", no
  */
 export function addSourceScene(stories, storyId, { title = "", narrative = "", notes = "", stage, storyTitle = "" } = {}) {
   const checked = normalizeStage(stage);
+  if (!checked && stage?.type === "html" && stage.html?.length > HTML_MAX)
+    throw new Error("Send HTML up to " + HTML_MAX / 1024 / 1024 + " MB.");
+  if (!checked && stage?.type === "table") throw new Error("Send a table with at least one column.");
   if (!checked) throw new Error("Unsupported or invalid scene stage.");
   let list = stories,
     story = storyId ? stories.find((s) => s.id === storyId) : null;

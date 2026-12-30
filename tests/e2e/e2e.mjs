@@ -5466,16 +5466,34 @@ await check("bridge-story", async () => {
       const message = await call("story.add", { story: "", storyTitle: "From R", title: "Rates by county", narrative: "Made in **R**.", src, alt: "A bar chart", source: "DENR" });
       const bad = await call("story.add", { story: "", title: "x", src: "https://example.com/a.png" }).catch((e) => e.message);
       const after = await call("stories");
+      const id0 = after.list[0].id;
+      const table = await call("story.add", { story: id0, type: "table", title: "Top counties", columns: ["county", "rate"], rows: [["Hinds", 12.5], ["Rankin", null]], source: "DENR" });
+      const report = await call("story.add", { story: id0, type: "html", title: "The report", html: "<h1>Findings</h1><script>parent.hacked = 1</script>", alt: "A report", source: "DENR" });
+      const big = await call("story.add", { story: id0, type: "html", html: "x".repeat(caps.maxHtmlBytes + 1) }).catch((e) => e.message);
       ch.close();
-      return { story: caps?.story, before: before.list.length, message, bad, after: after.list };
+      return { caps, before: before.list.length, message, bad, after: after.list, table, report, big };
     },
     [room, png],
   );
-  expect(result.story === true, "rumb did not offer stories over the bridge");
+  expect(result.caps?.story === true, "rumb did not offer stories over the bridge");
+  expect(["image", "table", "sketch", "html"].every((t) => result.caps.storyTypes?.includes(t)), "scene kinds offered: " + result.caps.storyTypes);
+  expect(result.caps.maxTableRows === 500 && result.caps.maxTableCols === 50, "table limits offered: " + JSON.stringify(result.caps));
   expect(result.before === 0, "a fresh project has stories");
   expect(/Added “Rates by county” to “From R” as scene 1/.test(result.message), "reply: " + result.message);
   expect(/PNG, JPEG, WebP or SVG/.test(result.bad), "a web address was accepted as a picture: " + result.bad);
   expect(result.after.length === 1 && result.after[0].scenes === 1, "stories after: " + JSON.stringify(result.after));
+  expect(/Added “Top counties” .* as scene 2/.test(result.table) && /Added “The report” .* as scene 3/.test(result.report), "replies: " + result.table + " / " + result.report);
+  expect(/up to 2 MB/.test(result.big), "an oversized report was not refused clearly: " + result.big);
+  const sent = await p.evaluate(() => window.rumb.state.stories[0].scenes.slice(1).map((s) => s.stage));
+  expect(sent.length === 2 && sent[0].type === "table" && sent[0].rows[0][1] === 12.5 && sent[0].source === "DENR" && sent[1].type === "html", "scenes sent: " + JSON.stringify(sent));
+  // The rest of the check is about the picture alone.
+  await p.evaluate(async () => {
+    const { autosave } = window.rumb.app;
+    autosave.checkpoint();
+    await autosave.undo();
+    await autosave.undo();
+  });
+  await p.waitForFunction(() => window.rumb.state.stories[0]?.scenes.length === 1);
   const stage = await p.evaluate(() => window.rumb.state.stories[0].scenes[0].stage);
   expect(stage.type === "image" && stage.source === "DENR" && stage.alt === "A bar chart", "stage: " + JSON.stringify({ ...stage, src: undefined }));
   // The Story panel lists it with its picture, and the player shows it beside its text.

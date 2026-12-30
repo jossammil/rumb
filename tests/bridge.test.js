@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   BRIDGE_CAPABILITIES,
   bridgeFields,
+  createBridge,
   decodeBridgeParquet,
   guessJoinKey,
   isBridgeRoom,
@@ -141,6 +142,23 @@ test("openBridgeChannel pairs peers, negotiates capabilities and routes requests
   assert.equal(await mapCh.request("object", { name: "tracts" }), "got object tracts");
   mapCh.close();
   denrCh.close();
+});
+
+test("the scene kinds rumb offers over the bridge are ones it can add", () => {
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const sample = {
+    image: { src: png },
+    table: { columns: ["a"], rows: [[1]] },
+    sketch: { src: png },
+    html: { html: "<p>Hi</p>" },
+  };
+  const app = { state: { stories: [] }, store: { subscribe() {}, set: (patch) => Object.assign(app.state, patch) } };
+  const bridge = createBridge(app);
+  assert.deepEqual([...BRIDGE_CAPABILITIES.storyTypes], Object.keys(sample));
+  for (const type of BRIDGE_CAPABILITIES.storyTypes) bridge.addStoryScene({ type, story: app.state.stories[0]?.id, title: type, ...sample[type] });
+  assert.deepEqual(app.state.stories[0].scenes.map((s) => s.stage.type), Object.keys(sample));
+  assert.throws(() => bridge.addStoryScene({ type: "html", html: "x".repeat(BRIDGE_CAPABILITIES.maxHtmlBytes + 1) }), /up to 2 MB/);
+  assert.throws(() => bridge.addStoryScene({ type: "table", columns: [] }), /at least one column/);
 });
 
 test("decodeBridgeParquet decodes real Snappy Parquet table via hyparquet", async () => {
