@@ -32,7 +32,7 @@
     "gsap": "3.15.1",
     "hyparquet": "1.32.0",
     "jsts": "2.12.1",
-    "maplibre-gl": "6.17.0",
+    "maplibre-gl": "6.23.1",
     "pdf-lib": "1.17.1",
     "pmtiles": "4.5.0",
     "proj4": "2.23.0",
