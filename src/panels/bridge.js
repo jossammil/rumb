@@ -2,29 +2,14 @@
 // opens or joins a session room, handles incoming targets/layer requests via
 // app.bridge, and lets the user send the active layer (or selection) to DENR
 // as a data frame or sf object using binary Parquet+WKB or JSON.
-import { isBridgeRoom, openBridgeChannel } from "../core/bridge.js";
+import { BRIDGE_CAPABILITIES } from "../core/bridge.js";
+import { bridgeUrl, isBridgeRoom, openBridgeChannel, parseBridgeRoom, peerName, peerTakes } from "../core/bridge-channel.js";
 import { $, h, options } from "../ui/dom.js";
 
 let session = null;
 
-/** Extracts a 36-char room UUID from either a bare UUID or a URL containing ?bridge=<uuid>. */
-export function parseBridgeRoom(input) {
-  const s = String(input || "").trim();
-  if (isBridgeRoom(s)) return s;
-  try {
-    const q = new URL(s).searchParams.get("bridge");
-    if (isBridgeRoom(q)) return q;
-  } catch {}
-  const m = /[?&]bridge=([a-f0-9-]{36})\b/.exec(s);
-  return m ? m[1] : null;
-}
-
-/** Builds the same-origin DENR pairing URL (works on GitHub Pages and local multi-app servers). */
-export function denrBridgeUrl(room, base = location.href) {
-  const u = new URL("../denr/", base);
-  u.searchParams.set("bridge", room);
-  return u.href;
-}
+/** What the paired tab is called: DENR, or scratchy. */
+const nameOf = (caps) => peerName(caps, "DENR");
 
 /** Connects rumb to a bridge room (or returns the existing session if already in that room). */
 export function connectBridge(app, room = crypto.randomUUID(), onState = () => {}) {
@@ -39,6 +24,7 @@ export function connectBridge(app, room = crypto.randomUUID(), onState = () => {
   const notifyState = (online, caps) => {
     for (const fn of listeners) fn(online, caps);
   };
+  let paired = "DENR";
   const channel = openBridgeChannel(
     room,
     "map",
@@ -58,9 +44,11 @@ export function connectBridge(app, room = crypto.randomUUID(), onState = () => {
       throw new Error("Unknown map action.");
     },
     (online, caps) => {
-      app.notify(online ? "Connected to DENR." : "DENR disconnected.");
+      if (online) paired = nameOf(caps);
+      app.notify(online ? "Connected to " + paired + "." : paired + " disconnected.");
       notifyState(online, caps);
     },
+    { capabilities: BRIDGE_CAPABILITIES },
   );
   session = { room, channel, listeners };
   return session;
@@ -85,7 +73,7 @@ export function openBridge(app) {
   const statusEl = h("p", { class: "subtle", role: "status" });
   const linkBtn = h("a", {
     class: "primary",
-    href: denrBridgeUrl(active.room),
+    href: bridgeUrl("denr", active.room),
     target: "_blank",
     rel: "noopener",
     text: "Open DENR connected",
@@ -95,7 +83,7 @@ export function openBridge(app) {
     type: "button",
     text: "Copy pairing link",
     onclick: async () => {
-      const url = denrBridgeUrl(active.room);
+      const url = bridgeUrl("denr", active.room);
       try {
         await navigator.clipboard.writeText(url);
         app.notify("Copied DENR pairing link.");
@@ -173,11 +161,15 @@ export function openBridge(app) {
   const sendBtn = h("button", { class: "primary", id: "bridge-send", type: "submit", text: "Send to DENR" });
 
   function syncState(online, caps) {
-    statusEl.textContent = online
-      ? "DENR connected" + (caps?.parquet ? " · binary Parquet ready" : " · JSON mode")
-      : "Waiting for a DENR tab in this browser profile. Open DENR connected or paste the link into DENR.";
-    sendBtn.disabled = !online || !info.usable;
-    if (!info.usable) sendNote.textContent = "Choose a loaded vector layer to send features to DENR.";
+    const takesLayers = peerTakes(caps, "object");
+    statusEl.textContent = !online
+      ? "Waiting for a DENR tab in this browser profile. Open DENR connected or paste the link into DENR."
+      : takesLayers
+        ? nameOf(caps) + " connected" + (caps?.parquet ? " · binary Parquet ready" : " · JSON mode")
+        : nameOf(caps) + " connected. It can add scenes to your stories.";
+    sendBtn.disabled = !online || !info.usable || !takesLayers;
+    if (online && !takesLayers) sendNote.textContent = nameOf(caps) + " can't take layers. Connect to DENR to send one.";
+    else if (!info.usable) sendNote.textContent = "Choose a loaded vector layer to send features to DENR.";
     else sendNote.textContent = "Active layer: " + info.activeLayerName + ". Existing R objects are never overwritten.";
   }
 

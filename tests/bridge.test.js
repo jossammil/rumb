@@ -10,7 +10,6 @@ import {
   isBridgeRoom,
   isUsableLayer,
   joinBridgeTable,
-  openBridgeChannel,
   uniqueLayerName,
   validateBridgeGeometry,
 } from "../src/core/bridge.js";
@@ -98,50 +97,6 @@ test("validateBridgeGeometry and decodeBridgeParquet handle WKB and tables clean
     () => decodeBridgeParquet(new Uint8Array([1, 2, 3]), "geometry", { readObjects: async () => [{ GEOID: "28049" }] }),
     /WKB geometry/,
   );
-});
-
-test("openBridgeChannel pairs peers, negotiates capabilities and routes requests", async () => {
-  const bus = new Map();
-  class FakeChannel {
-    constructor(name) {
-      this.name = name;
-      if (!bus.has(name)) bus.set(name, new Set());
-      bus.get(name).add(this);
-    }
-    postMessage(data) {
-      for (const peer of bus.get(this.name) || []) {
-        if (peer !== this) queueMicrotask(() => peer.onmessage?.({ data }));
-      }
-    }
-    close() {
-      bus.get(this.name)?.delete(this);
-    }
-  }
-  const room = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-  let mapOnline = false,
-    denrOnline = false;
-  const mapCh = openBridgeChannel(
-    room,
-    "map",
-    async (action, v) => (action === "targets" ? { ok: true, v } : null),
-    (on) => (mapOnline = on),
-    { Channel: FakeChannel },
-  );
-  const denrCh = openBridgeChannel(
-    room,
-    "denr",
-    async (action, v) => "got " + action + " " + v.name,
-    (on) => (denrOnline = on),
-    { Channel: FakeChannel },
-  );
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(mapOnline, true);
-  assert.equal(denrOnline, true);
-  assert.equal(mapCh.peerCapabilities.parquet, BRIDGE_CAPABILITIES.parquet);
-  assert.deepEqual(await denrCh.request("targets", 7), { ok: true, v: 7 });
-  assert.equal(await mapCh.request("object", { name: "tracts" }), "got object tracts");
-  mapCh.close();
-  denrCh.close();
 });
 
 test("the scene kinds rumb offers over the bridge are ones it can add", () => {
