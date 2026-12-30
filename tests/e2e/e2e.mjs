@@ -5842,6 +5842,15 @@ await check("r-console", async () => {
   await p.click("#rc-run");
   await p.waitForFunction(() => document.querySelector("#rc-output")?.textContent?.includes("RUMB_SUM=42"), null, { timeout: 60000 });
   await p.locator('#rc-status[data-state="ready"]').waitFor({ timeout: 10000 });
+  // Layers go to R only once a script asks for one (base R reads the file, so no package is needed).
+  const layerFiles = async (n, code) => {
+    await p.fill("#rc-input", code + `; cat("FILES${n}", "=", sum(file.size(list.files("/tmp/rumb", "layer.geojson", recursive = TRUE, full.names = TRUE))), ";", sep = "")`);
+    await p.click("#rc-run");
+    return Number(await (await p.waitForFunction((k) => new RegExp("FILES" + k + "=([0-9.e+]+);").exec(document.querySelector("#rc-output").textContent)?.[1], n, { timeout: 30000 })).jsonValue());
+  };
+  expect((await layerFiles(1, "invisible()")) === 0, "layers went to R before a script asked");
+  const asked = await layerFiles(2, "exists('rumb_layer')");
+  expect(asked > 50000, "the layers in R are " + asked + " bytes");
   // Draw a base R plot and send it straight to the Story panel.
   await p.fill("#rc-input", "plot(1:5, main = 'Test plot')");
   await p.click("#rc-run");

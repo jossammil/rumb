@@ -888,6 +888,14 @@ work the same way: a file either app has kept is not downloaded again. Each
 app deletes only its own caches, so if denr drops files rumb was using, rumb
 fetches them the next time it is online.
 
+**How layers reach R** (`src/r/files.js`). Before each run rumb writes the list
+of loaded layers (`rumb_layers()`). The layers themselves go only once a run's
+code mentions `rumb_layer`, and again when they change. Each one is written as
+GeoJSON in slices, so the page keeps answering, and mounted read-only as a Blob
+at `/tmp/rumb/<id>/layer.geojson`. Don't use `webR.FS.writeFile()` for anything
+big: webR copies it one boxed byte at a time, and 26 MB could hang Safari for
+minutes.
+
 `offline.json` lists `vendor`, `shared` and `regions: { <id>: [...] }` files,
 and `bytes` for the runtimes and shared data (`base`) and for each region.
 **Download for offline** (palette or command) fetches the vendor files, the

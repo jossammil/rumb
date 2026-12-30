@@ -59,9 +59,11 @@ rumb_layer <- function(name = NULL, as_sf = TRUE) {
     i[1L]
   }
   id <- layers$id[idx]
-  geojson_path <- file.path(.rumb_dir, paste0(id, ".geojson"))
+  geojson_path <- file.path(.rumb_dir, id, "layer.geojson")
   if (!file.exists(geojson_path)) {
-    stop("Layer file missing for '", id, "'. Try running again.", call. = FALSE)
+    # rumb puts the layers here when it sees rumb_layer in the code it runs.
+    file.create(file.path(.rumb_dir, "layers-asked"))
+    stop("Layer '", id, "' was not ready. Run it again.", call. = FALSE)
   }
   if (isTRUE(as_sf)) {
     .rumb_ensure_pkg("sf")
