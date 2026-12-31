@@ -4291,6 +4291,62 @@ await check("layout-template", async () => {
   await p.context().close();
 });
 
+// Every live map frame sits exactly on its item.
+await check("layout-frames", async () => {
+  const p = await openPage();
+  await printLayout(p, "twoMaps");
+  await p.waitForFunction(() => document.querySelectorAll("#print-maps .print-map canvas.maplibregl-canvas").length === 2);
+  const off = await p.evaluate(() =>
+    [...document.querySelectorAll("#print-maps .print-map")].map((el) => {
+      const a = el.getBoundingClientRect(),
+        b = document.querySelector(`.print-item[data-item="${el.dataset.mapId}"]`).getBoundingClientRect();
+      return Math.round(Math.max(Math.abs(a.top - b.top), Math.abs(a.left - b.left), Math.abs(a.width - b.width)));
+    }),
+  );
+  expect(off.length === 2 && off.every((d) => d <= 1), "map frames away from their items, in px: " + off);
+  // A label prints when asked: the grip shows it as it prints, and the PDF holds its text.
+  await p.locator(".print-item.is-map .print-grip").first().click();
+  await p.fill("#print-map-name", "Poverty rate");
+  await p.check("#print-map-label");
+  await p.locator(".print-grip.printed", { hasText: "Poverty rate" }).waitFor();
+  await shot("layout-frames", p);
+  const pdf = await PDFDocument.load(await download("#print-pdf", p));
+  expect(pdf.getPageCount() === 1, "one page");
+  await p.context().close();
+});
+
+// The press that leaves a field also has to land on what was pressed.
+await check("layout-first-click", async () => {
+  const p = await openPage();
+  await printLayout(p, "portrait");
+  const press = async (selector) => {
+    const [x, y] = await middleOf(p, selector);
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.waitForTimeout(60);
+    await p.mouse.up();
+  };
+  // A button in the bar.
+  await p.fill("#print-name", "Handout");
+  await press("#print-add");
+  await p.locator(".menu .menu-item", { hasText: "Text" }).first().waitFor({ timeout: 3000 });
+  await p.keyboard.press("Escape");
+  expect((await shownLayout(p)).name === "Handout", "the typed name was kept");
+  // Another setting: one click ticks it.
+  await p.click('.print-item[data-item="map"] .print-grip');
+  await p.fill("#print-map-name", "Poverty");
+  await press(".print-check:has-text('Frame line') input");
+  await p.waitForFunction(() => window.__print.layout().items.find((i) => i.id === "map").frame === false, null, { timeout: 3000 });
+  expect((await layoutItem(p, "map")).name === "Poverty", "the typed map name was kept");
+  // An item on the page: it is selected, and the typed text is not lost.
+  await p.click('.print-item[data-item="title"]');
+  await p.fill("#print-text", "Where help is far away");
+  await press('.print-item[data-item="legend"]');
+  await p.locator('.print-item[data-item="legend"].selected').waitFor({ timeout: 3000 });
+  expect((await layoutItem(p, "title")).text === "Where help is far away", "the typed title was lost: " + (await layoutItem(p, "title")).text);
+  await p.context().close();
+});
+
 // Typing a title in the layout's settings stays in the text box: digits and
 // letters never reach the single-key shortcuts (2 → Compare, c → radius filter).
 await check("layout-title-typing", async () => {

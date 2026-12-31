@@ -12,7 +12,7 @@ import { joinCredits, layerCredit } from "../core/geo-layers.js";
 import { drawnIds } from "../core/stack.js";
 import { saveBlob } from "../ui/dom.js";
 import { compose, MM_PER_PT } from "./compose.js";
-import { frameScale, frameView, MM_PER_INCH, pageSize, PX_PER_MM, sceneLayerIds } from "./layout.js";
+import { frameScale, frameView, mapLabel, MM_PER_INCH, pageSize, PX_PER_MM, sceneLayerIds } from "./layout.js";
 import { PAPER_COLORS } from "./paper.js";
 
 export { sceneLayerIds };
@@ -225,7 +225,8 @@ export function printEnv(app, layout, info) {
   const mapLayers = Object.fromEntries(mapItems.map((m) => [m.id, sceneLayerIds(app.state, m) ?? shownMain]));
   const ids = [...new Set(Object.values(mapLayers).flat())];
   const legends = app.style.legendSpecs(ids, { includeHidden: true });
-  return { legends, mapLayers, frames: info, credits: creditsText(app, legends, ids), date: printDate() };
+  const mapLabels = Object.fromEntries(mapItems.map((m) => [m.id, mapLabel(layout, m, app.state.groups)]));
+  return { legends, mapLayers, mapLabels, frames: info, credits: creditsText(app, legends, ids), date: printDate() };
 }
 
 export const CANVAS_FONTS = { sans: "Helvetica, Arial, sans-serif", serif: '"Times New Roman", Times, serif' };

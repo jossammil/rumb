@@ -79,7 +79,9 @@
   position: absolute;
   overflow: hidden;
 }
-.print-map {
+/* MapLibre's own .maplibregl-map { position: relative } would stack the frames down the page. */
+.print-maps > .print-map {
+  position: absolute;
   pointer-events: auto;
 }
 .print-map.framed,
@@ -126,6 +128,22 @@
   background: var(--accent);
   cursor: move;
   opacity: 0.85;
+}
+/* A frame's label as it prints (compose.js); still the grip that moves the frame. */
+.print-grip.printed {
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-family: Helvetica, Arial, sans-serif;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #1d2125;
+  background: #ffffff;
+  outline: 1px solid #1d2125;
+  opacity: 1;
 }
 .print-handle {
   position: absolute;
