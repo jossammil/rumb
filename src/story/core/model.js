@@ -32,7 +32,7 @@ export const LAYOUTS = {
 };
 /** Stage types this version draws; a scene of another type (a newer rumb's) is kept as it is. */
 export const STAGE_TYPES = ["map", "title", "text", "image", "video", "table", "sketch", "html"];
-export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600, alt: 1000, source: 80 };
+export const LIMITS = { title: 160, text: 20000, notes: 20000, ms: 10000, seconds: 600, alt: 1000, source: 80, statValue: 40, statLabel: 200 };
 /** An HTML stage (e.g. R output) renders inside a strictly sandboxed iframe (up to 2 MB). */
 export const HTML_MAX = 2 * 1024 * 1024;
 /**
@@ -95,7 +95,14 @@ function normalizeStage(raw) {
     return out;
   }
   if (type === "title") return { type };
-  if (type === "text") return { type, align: raw.align === "center" ? "center" : "left" };
+  // A slide of text. `stat` puts one big number (and what it counts) above the text; a player from
+  // before it shows the title and text alone.
+  if (type === "text") {
+    const out = { type, align: raw.align === "center" ? "center" : "left" };
+    if (raw.stat && typeof raw.stat === "object")
+      out.stat = { value: text(raw.stat.value, LIMITS.statValue).trim(), label: text(raw.stat.label, LIMITS.statLabel).trim() };
+    return out;
+  }
   // A picture, such as a plot sent from DENR or uploaded in rumb: `source` says where it came from.
   if (type === "image") {
     if (!isImageSource(raw.src)) return null;
@@ -310,9 +317,16 @@ export function addSourceScene(stories, storyId, { title = "", narrative = "", n
 export const updateStory = (stories, id, patch) =>
   stories.map((s) => (s.id === id ? normalizeStory({ ...s, ...patch, id }) || s : s));
 
+/** A slide's big number in words, such as "1 in 4 children", or "". */
+export const statText = (stage) => (stage?.type === "text" && stage.stat ? [stage.stat.value, stage.stat.label].filter(Boolean).join(" ") : "");
+
+/** The story without its presenter notes, for a file others will open. */
+export const withoutNotes = (story) => ({ ...story, scenes: story.scenes.map((s) => (s.notes ? { ...s, notes: "" } : s)) });
+
 /** The scene's name in lists: its title, else "Scene n". */
 export const sceneLabel = (scene, index) =>
   scene.title ||
+  statText(scene.stage) ||
   (scene.stage.type === "title"
     ? "Title"
     : scene.stage.type === "text"

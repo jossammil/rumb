@@ -5751,6 +5751,78 @@ await check("story-stages", async () => {
   });
 });
 
+await check("story-big-number", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("story"));
+  await p.click("#story-start");
+  await p.click("#story-add-more");
+  await p.locator('[role="menuitem"]', { hasText: "Big number slide" }).click();
+  // The number is chosen, ready to be typed over.
+  await p.waitForFunction(() => document.activeElement?.id === "story-stat-value");
+  await p.keyboard.type("24.8%");
+  await p.fill("#story-stat-label", "of children live in poverty");
+  await p.fill("#story-scene-text", "Up from 22% in 2020.");
+  const scene = await p.evaluate(() => window.rumb.state.stories[0].scenes[1]);
+  expect(scene.stage.stat.value === "24.8%" && scene.stage.stat.label === "of children live in poverty", "saved: " + JSON.stringify(scene.stage));
+  expect((await p.locator(".story-scene-label").nth(1).textContent()) === "24.8% of children live in poverty", "the scene list does not name the number");
+  await p.click("#story-present");
+  await p.locator(".story-player .sp-count", { hasText: "1 / 2" }).waitFor();
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-stat-value", { hasText: "24.8%" }).waitFor({ state: "visible" });
+  await shot("story-big-number", p);
+  const seen = async () => p.evaluate(() => {
+    const v = document.querySelector(".sp-stat-value"), r = document.createRange();
+    r.selectNodeContents(v);
+    const text = r.getBoundingClientRect(), box = document.querySelector(".sp-slide-inner").getBoundingClientRect();
+    return { size: parseFloat(getComputedStyle(v).fontSize), lines: Math.round(v.offsetHeight / parseFloat(getComputedStyle(v).lineHeight)), over: Math.round(text.right - box.right), body: parseFloat(getComputedStyle(document.querySelector(".sp-slide-inner")).fontSize) };
+  });
+  const short = await seen();
+  expect(short.size > 5 * short.body && short.lines === 1 && short.over <= 0, "a short number: " + JSON.stringify(short));
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+  await p.fill("#story-stat-value", "$41,234,567,890");
+  await p.click("#story-present");
+  await p.locator(".story-player .sp-count", { hasText: "1 / 2" }).waitFor();
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-stat-value", { hasText: "$41,234" }).waitFor({ state: "visible" });
+  const long = await seen();
+  expect(long.lines === 1 && long.over <= 0 && long.size > 2 * long.body, "a long number: " + JSON.stringify(long));
+  await p.context().close();
+});
+
+await check("story-notes", async () => {
+  const secret = "Say it slowly, then pause";
+  const story = { id: "story1", title: "Notes", subtitle: "", author: "", layout: "tour", scenes: [sceneOf("s1", "One", { type: "title" }, { notes: secret }), sceneOf("s2", "Two", { type: "text", align: "left" })] };
+  const notesIn = (sp) => sp.evaluate(() => ({ button: document.querySelector(".sp-notes-btn").offsetParent !== null, text: document.querySelector(".sp-notes").textContent + document.querySelector(".sp-scroll").textContent }));
+  await openExported([story], { name: "story-notes" }, async (sp, html) => {
+    expect(!html.includes(secret), "the exported file holds the presenter notes");
+    await sp.locator(".story-player").waitFor();
+    expect(!(await notesIn(sp)).button, "a story without notes shows the notes button");
+  });
+  // A passphrase does not hide them from the people it is given to.
+  await openExported([story], { name: "story-notes", password: "delta" }, async (sp) => {
+    await sp.fill("#sm-pass", "delta");
+    await sp.click("#sm-unlock");
+    await sp.locator(".story-player").waitFor();
+    const seen = await notesIn(sp);
+    expect(!seen.button && !seen.text.includes(secret), "the protected file holds the presenter notes");
+  });
+  const before = async (p) => {
+    expect((await p.locator("#story-export-dialog").textContent()).includes("Include presenter notes (1 scene)"), "the dialog does not count the notes");
+    const [zip] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-folder")]);
+    const { ZipReader, Uint8ArrayReader, TextWriter } = await import("@zip.js/zip.js");
+    const files = await new ZipReader(new Uint8ArrayReader(new Uint8Array(await readFile(await zip.path())))).getEntries();
+    for (const f of files) if (/\.(html|json|js|txt|md)$/.test(f.filename)) expect(!(await f.getData(new TextWriter())).includes(secret), f.filename + " in the folder holds the presenter notes");
+    await p.check("#story-export-notes");
+  };
+  await openExported([story], { name: "story-notes", before }, async (sp, html) => {
+    expect(html.includes(secret), "the notes were asked for and are missing");
+    await sp.locator(".story-player").waitFor();
+    await sp.click(".sp-notes-btn");
+    await sp.locator(".sp-notes", { hasText: secret }).waitFor({ state: "visible" });
+  });
+});
+
 await check("story-annotations", async () => {
   const p = await openPage();
   // Map scene with a hand-drawn callout annotation pinned to the map center.

@@ -52,7 +52,9 @@ const kindNote = (stage) =>
   stage.type === "title"
     ? " · title card"
     : stage.type === "text"
-      ? " · slide"
+      ? stage.stat
+        ? " · big number"
+        : " · slide"
       : stage.type === "video"
         ? " · video"
         : stage.type === "table"
@@ -139,6 +141,17 @@ export function createStoryPanel(app) {
     commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
     sceneId = scene.id;
     render();
+  }
+
+  function addStatSlide() {
+    const st = story() || freshStory();
+    const scene = makeScene(st, { title: "", narrative: "", stage: { type: "text", align: "center", stat: { value: "1 in 4", label: "" } }, transition: { kind: "fade" } });
+    commit(addScene(st, scene, st.scenes.length ? sceneOf(st)?.id : null), { rerender: false });
+    sceneId = scene.id;
+    render();
+    const box = mount.querySelector("#story-stat-value");
+    box?.focus();
+    box?.select();
   }
 
   function pickMedia(kind) {
@@ -401,7 +414,7 @@ export function createStoryPanel(app) {
 
   function thumbOf(scene, missing) {
     if (scene.stage.type === "title") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Title" }));
-    if (scene.stage.type === "text") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.title || "Slide" }));
+    if (scene.stage.type === "text") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.stage.stat?.value || scene.title || "Slide" }));
     if (scene.stage.type === "table") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: scene.stage.columns?.length ? `${scene.stage.rows.length}×${scene.stage.columns.length}` : "Table" }));
     if (scene.stage.type === "html") return h("span", { class: "story-thumb title", "aria-hidden": "true" }, h("span", { text: "HTML" }));
     if (scene.stage.type === "video") return h("span", { class: "story-thumb", "aria-hidden": "true" }, icon("play", 20));
@@ -512,6 +525,7 @@ export function createStoryPanel(app) {
         moreAdd,
         [
           { label: "Text slide (Markdown)", action: () => addTextSlide() },
+          { label: "Big number slide", action: () => addStatSlide() },
           { label: "Image file (PNG, JPEG, WebP, SVG)…", action: () => pickMedia("image") },
           { label: "Video clip (MP4, WebM)…", action: () => pickMedia("video") },
           { label: "Table (CSV / TSV / Plank)…", action: () => pickTable() },
@@ -559,8 +573,18 @@ export function createStoryPanel(app) {
         const label = row?.querySelector(".story-scene-label"),
           card = row?.querySelector(".story-thumb.title span");
         if (label) label.textContent = sceneLabel({ ...sc, title: value.trim() }, i);
-        if (card) card.textContent = value.trim() || "Title";
+        if (card && !sc.stage.stat) card.textContent = value.trim() || "Title";
       }
+    };
+    // Read the story again: `sc` is the scene as it was when the panel was drawn.
+    const typedStat = (key) => (value) => {
+      const { stage } = sceneOf();
+      set({ stage: { ...stage, stat: { ...stage.stat, [key]: value } } }, { typing: true });
+      const row = mount.querySelector(`.story-scene[data-scene="${sc.id}"]`),
+        label = row?.querySelector(".story-scene-label"),
+        card = row?.querySelector(".story-thumb.title span");
+      if (label) label.textContent = sceneLabel(sceneOf(), i);
+      if (card) card.textContent = sceneOf().stage.stat.value || "Slide";
     };
     const ms = h("input", {
       id: "story-ms",
@@ -612,6 +636,8 @@ export function createStoryPanel(app) {
           h("span", { class: "subtle", text: `Table: ${sc.stage.rows.length} rows × ${sc.stage.columns.length} columns` }),
           field("story-table-caption", "Table caption", sc.stage.caption || "", (value) => set({ stage: { ...sc.stage, caption: value } }, { typing: true }), { max: 240 }),
         ),
+      sc.stage.stat && field("story-stat-value", "Number", sc.stage.stat.value, typedStat("value"), { max: LIMITS.statValue, hint: "Such as 24%, 1 in 4 or $41,000. Short ones are drawn largest." }),
+      sc.stage.stat && field("story-stat-label", "What it counts", sc.stage.stat.label, typedStat("label"), { rows: 2, max: LIMITS.statLabel }),
       sc.stage.type === "text" &&
         h(
           "div",
@@ -624,7 +650,7 @@ export function createStoryPanel(app) {
               "select",
               {
                 id: "story-slide-align",
-                onchange: (e) => set({ stage: { ...sc.stage, align: e.target.value } }),
+                onchange: (e) => set({ stage: { ...sceneOf().stage, align: e.target.value } }),
               },
               options([["left", "Left"], ["center", "Centered"]], sc.stage.align || "left"),
             ),
@@ -640,7 +666,7 @@ export function createStoryPanel(app) {
         ),
       annotationsSection(sc, set),
       narrationSection(sc, set),
-      field("story-scene-notes", "Presenter notes", sc.notes, typed("notes"), { rows: 3, max: LIMITS.notes, hint: "Only you see these while presenting." }),
+      field("story-scene-notes", "Presenter notes", sc.notes, typed("notes"), { rows: 3, max: LIMITS.notes, hint: "Only you see these while presenting. Exports leave them out unless you include them." }),
       h(
         "div",
         { class: "story-row" },
@@ -1119,8 +1145,14 @@ export function createStoryPanel(app) {
       );
       try {
         const { exportStory, protectStoryHtml, zipStoryFolder } = await import("../story/export.js");
-        const exported = await exportStory(app, st, { progress: (msg) => (status.textContent = msg) });
+        let exported = await exportStory(app, st, { progress: (msg) => (status.textContent = msg) });
         const mb = exported.bytes / 1e6;
+        const noted = st.scenes.filter((s) => s.notes.trim()).length;
+        const keepNotes = h("input", {
+          type: "checkbox",
+          id: "story-export-notes",
+          onchange: (e) => (exported = exported.withNotes(e.target.checked)),
+        });
         const sizeText =
           (mb < 0.1 ? "Under 0.1" : number(mb, 1)) +
           " MB · " +
@@ -1177,6 +1209,13 @@ export function createStoryPanel(app) {
               id: "story-export-online",
               text: "Needs a connection to draw: " + exported.online.join(", ") + (exported.tileOrigins.length ? " (" + exported.tileOrigins.join(", ") + ")" : "") + ".",
             }),
+          noted > 0 &&
+            h(
+              "div",
+              { class: "story-field" },
+              h("label", { class: "story-check" }, keepNotes, h("span", { text: "Include presenter notes (" + plural(noted, "scene") + ")" })),
+              h("span", { class: "subtle story-hint", text: "Anyone with the file can read them. Presenting from the file with your notes needs them." }),
+            ),
           h(
             "details",
             { class: "story-export-extra", id: "story-export-protect" },

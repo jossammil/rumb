@@ -216,12 +216,26 @@ export async function renderStoryHandoutPDF(
         }
       } else {
         // Title, text slide, video, or HTML placeholder
-        const heading = enc(scene.title || slot.label);
-        const hLines = wrapText(heading, bold, 14, vw - 24, 3);
+        const stat = slot.stat ? scene.stage.stat : null;
+        const heading = enc(scene.title || (stat ? "" : slot.label));
+        const hLines = heading ? wrapText(heading, bold, 14, vw - 24, 3) : [];
         let curY = vy + vh - 28;
         for (const ln of hLines) {
           page.drawText(ln, { x: vx + 12, y: curY, size: 14, font: bold, color: INK });
           curY -= 18;
+        }
+        if (stat) {
+          const big = enc(stat.value);
+          if (big) {
+            const size = Math.min(60, (vw - 24) / bold.widthOfTextAtSize(big, 1));
+            curY -= size * 0.85;
+            page.drawText(big, { x: vx + 12, y: curY, size, font: bold, color: INK });
+            curY -= 18;
+          }
+          for (const ln of wrapText(enc(stat.label), regular, 11, vw - 24, 3)) {
+            page.drawText(ln, { x: vx + 12, y: curY, size: 11, font: regular, color: INK });
+            curY -= 14;
+          }
         }
         if (stype === "video" || stype === "html") {
           page.drawText(enc(stype === "video" ? "Video scene" : "Embedded HTML output"), {
