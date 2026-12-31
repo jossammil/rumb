@@ -5662,6 +5662,95 @@ await check("story-export", async () => {
   }
 });
 
+/** A story of slides, pictures and tables, exported and opened from its file: `read(page)` looks at it. */
+async function openExported(stories, { before, name = "story", password } = {}, read) {
+  const p = await openPage();
+  await p.evaluate((list) => window.rumb.app.store.set({ stories: list }), stories);
+  await p.evaluate(() => window.rumb.runCommand("story"));
+  await p.click("#story-export");
+  await p.locator("#story-export-size").waitFor({ timeout: 30000 });
+  if (before) await before(p);
+  if (password) {
+    await p.locator("#story-export-protect summary").click();
+    await p.fill("#story-export-pass", password);
+  }
+  const [download] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-download")]);
+  const dir = await mkdtemp(path.join(tmpdir(), "rumb-story-"));
+  const file = path.join(dir, download.suggestedFilename());
+  await download.saveAs(file);
+  await p.context().close();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const sp = await ctx.newPage();
+    sp.on("pageerror", (err) => errors.push(name + ": " + err.message));
+    await sp.goto(pathToFileURL(file).href, { waitUntil: "domcontentloaded" });
+    return await read(sp, await readFile(file, "utf8"), download.suggestedFilename());
+  } finally {
+    await ctx.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+const pictureOf = (w, h) =>
+  "data:image/svg+xml;base64," +
+  Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#2f6fde"/></svg>`).toString("base64");
+const sceneOf = (id, title, stage, rest = {}) => ({ id, title, stage, narrative: "", notes: "", transition: { kind: "jump", ms: 0 }, advance: { kind: "click", seconds: 8 }, annotations: [], ...rest });
+
+await check("story-stages", async () => {
+  const story = {
+    id: "story1",
+    title: "Stages",
+    subtitle: "",
+    author: "",
+    layout: "tour",
+    scenes: [
+      sceneOf("s1", "Tall", { type: "image", src: pictureOf(900, 2400), alt: "Tall", source: "DENR" }, { narrative: "Beside it." }),
+      sceneOf("s2", "Wide", { type: "image", src: pictureOf(3200, 900), alt: "Wide", source: "DENR" }),
+      sceneOf("s3", "Counties", {
+        type: "table",
+        columns: ["County", "Total population", "Median household income", "People below the poverty level", "People without health insurance", "Adults with high blood pressure", "Adults with diabetes"],
+        rows: Array.from({ length: 40 }, (_, i) => ["County " + (i + 1), 10000 + i, 41000 + i, 21.5, 12.4, 41.2, 14.9]),
+        caption: "Counties",
+        source: "DENR",
+      }, { narrative: "Seven columns beside the text." }),
+      sceneOf("s4", "The slide", { type: "text", align: "left" }, { narrative: "# First\n\nText.\n\n## Second\n\nText.\n\n### Third\n\nText." }),
+    ],
+  };
+  await openExported([story], { name: "story-stages" }, async (sp) => {
+    const fits = (selector) =>
+      sp.evaluate((sel) => {
+        const img = document.querySelector(sel).getBoundingClientRect();
+        const bar = document.querySelector(".sp-bar").getBoundingClientRect();
+        const card = document.querySelector(".sp-card");
+        return { top: img.top, bottom: img.bottom, left: img.left, right: img.right, ratio: img.width / img.height, bar: bar.top, card: card.offsetParent ? card.getBoundingClientRect().left : innerWidth, cardWidth: card.offsetWidth };
+      }, selector);
+    await sp.locator('.sp-figure img[alt="Tall"]').waitFor();
+    const tall = await fits(".sp-figure img");
+    expect(tall.top >= 0 && tall.bottom <= tall.bar && Math.abs(tall.ratio - 0.375) < 0.01, "the tall picture does not fit: " + JSON.stringify(tall));
+    expect(tall.cardWidth === 416, "the card is " + tall.cardWidth + " px wide, 416 in rumb");
+    await shot("story-stages-tall", sp);
+    await sp.keyboard.press("ArrowRight");
+    await sp.locator('.sp-figure img[alt="Wide"]').waitFor();
+    const wide = await fits(".sp-figure img");
+    expect(wide.left >= 0 && wide.right <= wide.card && Math.abs(wide.ratio - 3200 / 900) < 0.02, "the wide picture does not fit: " + JSON.stringify(wide));
+    await sp.keyboard.press("ArrowRight");
+    await sp.locator(".sp-table th").first().waitFor();
+    const table = await sp.evaluate(() => {
+      const box = document.querySelector(".sp-table-scroll");
+      const names = [...document.querySelectorAll(".sp-table tbody td:first-child")];
+      return { over: box.scrollWidth - box.clientWidth, tallest: Math.max(...names.map((td) => td.offsetHeight)), text: document.querySelector(".sp-table-card").textContent };
+    });
+    await shot("story-stages-table", sp);
+    expect(table.over <= 0, "seven columns run " + table.over + " px past the table");
+    expect(table.tallest < 34, "a short county name takes two lines: " + table.tallest + " px");
+    expect(!table.text.includes("DENR"), "the table names the app it came from");
+    await sp.keyboard.press("ArrowRight");
+    await sp.locator(".sp-slide h3").waitFor();
+    const sizes = await sp.evaluate(() => ["h1", "h3", "h4", "h5", "p"].map((t) => parseFloat(getComputedStyle(document.querySelector(".sp-slide-inner " + t)).fontSize)));
+    await shot("story-stages-slide", sp);
+    expect(sizes.every((v, i) => !i || v < sizes[i - 1]) && sizes[1] > 1.5 * sizes[4], "heading sizes: " + sizes);
+  });
+});
+
 await check("story-annotations", async () => {
   const p = await openPage();
   // Map scene with a hand-drawn callout annotation pinned to the map center.

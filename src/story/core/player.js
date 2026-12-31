@@ -633,7 +633,11 @@ export function createPlayer(
           h(
             "tr",
             null,
-            row.map((cell) => h("td", { text: cell == null ? "" : String(cell) })),
+            // Headings wrap, so a short name in the first column is kept on one line.
+            row.map((cell, i) => {
+              const text = cell == null ? "" : String(cell);
+              return h("td", { class: !i && text.length <= 24 ? "sp-td-name" : null, text });
+            }),
           ),
         ),
       );
@@ -647,13 +651,12 @@ export function createPlayer(
         "div",
         { class: "sp-table-meta" },
         stageData.caption ? h("span", { class: "sp-table-caption", text: stageData.caption }) : null,
-        stageData.source ? h("span", { class: "sp-table-source", text: stageData.source }) : null,
         countEl,
       ),
       search,
     );
     tableWrap.replaceChildren(
-      h("div", { class: "sp-table-card" }, headBar, h("div", { class: "sp-table-scroll" }, h("table", { class: "sp-table" }, thead, tbody))),
+      h("div", { class: "sp-table-card" }, headBar, h("div", { class: "sp-table-scroll" }, h("table", { class: "sp-table" + (stageData.columns.length > 5 ? " sp-table-many" : "") }, thead, tbody))),
     );
   }
 
