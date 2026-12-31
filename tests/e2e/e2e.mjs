@@ -1773,6 +1773,19 @@ await check("layer-delete", async () => {
   await p.context().close();
 });
 
+// A new project's Data panel lists the new project's tables.
+await check("new-project-tables", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", fixture("stations.xlsx"));
+  await p.waitForFunction(() => window.rumb.state.stack.length === 2 && !window.rumb.app.busy());
+  await openPanel(p, "data");
+  await p.locator('#table-list [data-table="stations"]').waitFor();
+  await p.evaluate(() => window.rumb.runCommand("new-project"));
+  await waitText("#toast", "New project", p);
+  await p.waitForFunction(() => !document.querySelector('#table-list [data-table="stations"]'), null, { timeout: 5000 });
+  await p.context().close();
+});
+
 await check("categorized", async () => {
   const p = await openPage();
   await p.keyboard.press("n");

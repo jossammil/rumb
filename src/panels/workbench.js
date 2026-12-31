@@ -540,6 +540,8 @@ export function createWorkbench(app) {
       boundaryByTable.clear();
       lastPreview = null;
       boundaryQuery = null;
+      // Another project's tables: a panel already on screen lists them now.
+      for (const view of ["data", "sql"]) if (app.docks?.isVisible(view)) this.render(view);
     },
     mapSQL,
   };
