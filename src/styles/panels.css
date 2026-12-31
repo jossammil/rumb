@@ -411,6 +411,11 @@
   border-color: transparent;
   background: none;
 }
+.stack-row .layer.renaming {
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
 .stack-row .layer:hover {
   border-color: transparent;
   background: var(--hover);

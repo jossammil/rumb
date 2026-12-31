@@ -1683,6 +1683,69 @@ await check("layer-tree", async () => {
   await p.context().close();
 });
 
+// Names are typed in a box outside the row's button, so spaces and clicks stay in the box.
+await check("layer-rename", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await p.click('[data-layer="tracts"]');
+  await p.click('[data-row="fire_stations_2020"] .layer', { button: "right" });
+  await p.click('.menu .menu-item:has-text("Rename")');
+  await p.keyboard.type("Fire ho", { delay: 40 });
+  // A redraw while typing (a layer finishing its load, say) leaves the box alone.
+  await p.evaluate(() => window.rumb.app.renderAll());
+  await p.keyboard.type("uses near me", { delay: 40 });
+  await p.click(".tree-rename", { timeout: 3000 });
+  await p.keyboard.press("End");
+  await p.keyboard.type("!");
+  expect((await p.inputValue(".tree-rename")) === "Fire houses near me!", "typed name " + (await p.inputValue(".tree-rename")));
+  await p.keyboard.press("Enter");
+  await waitText('[data-row="fire_stations_2020"] .layer strong', "Fire houses near me!", p);
+  expect(await p.evaluate(() => window.rumb.state.active === "tracts"), "renaming does not change the current layer");
+  // Escape keeps the name and brings the row back.
+  await p.click('[data-row="fire_stations_2020"] .layer', { button: "right" });
+  await p.click('.menu .menu-item:has-text("Rename")');
+  await p.keyboard.type("Nope");
+  await p.keyboard.press("Escape");
+  await waitText('[data-row="fire_stations_2020"] .layer strong', "Fire houses near me!", p);
+  // Double-click: a layer's properties, a group's name, as their tooltips say.
+  expect((await p.getAttribute('[data-row="fire_stations_2020"] .layer', "title")).includes("double-click for its properties"), "layer tooltip");
+  await p.dblclick('[data-row="fire_stations_2020"] .layer');
+  await p.locator("#sec-style").waitFor();
+  await p.context().close();
+});
+
+// A layer taken off the map can be deleted from the project, and brought back.
+await check("layer-delete", async () => {
+  const p = await openPage();
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT * FROM tracts LIMIT 5");
+  await p.click("#map-query");
+  await toMap(p);
+  await waitText("#map-title", "Query result", p);
+  const id = await p.evaluate(() => window.rumb.state.active);
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.evaluate((x) => window.rumb.app.removeFromStack(x), id);
+  await revealFor(p, `[data-off-map="${id}"]`);
+  const row = p.locator(`[data-off-map="${id}"]`);
+  const ask = (accept) => new Promise((done) => p.once("dialog", (d) => (done(d.message()), accept ? d.accept() : d.dismiss())));
+  const del = async (accept) => {
+    const said = ask(accept);
+    await row.click({ button: "right" });
+    await p.click('.menu .menu-item:has-text("Delete from project")');
+    return said;
+  };
+  const said = await del(false);
+  expect(said.includes("Query result") && said.includes("1 scene in the story"), "what uses the layer: " + said);
+  expect((await row.count()) === 1, "Cancel keeps the layer");
+  await del(true);
+  await row.waitFor({ state: "detached" });
+  expect(!(await p.evaluate((x) => window.rumb.state.layers.some((l) => l.id === x), id)), "the layer left the project");
+  await p.click("#toast button");
+  await row.waitFor();
+  await p.context().close();
+});
+
 await check("categorized", async () => {
   const p = await openPage();
   await p.keyboard.press("n");

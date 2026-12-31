@@ -8,6 +8,7 @@ import { featureId, groups, numericFields } from "../src/core/features.js";
 import { classify, classOf, ramp, palettes } from "../src/map/classify.js";
 import { csvCell, csvText } from "../src/data/csv.js";
 import { ident, queryTables, sqlString } from "../src/data/sql.js";
+import { layerUses, withoutProjectLayer } from "../src/core/layer-uses.js";
 import {
   fieldLabel,
   fieldInfo,
@@ -536,4 +537,31 @@ test("a state names the fields its views and comparisons use", async () => {
     comparisons: { tracts: { components: [{ field: "places_diabetes" }, { field: "poverty_pct" }] } },
   };
   assert.deepEqual(stateFields(state), ["acs_uninsured_pct", "v138_rawvalue", "places_diabetes", "poverty_pct"]);
+});
+
+test("deleting a layer names what uses it and takes its settings along", () => {
+  const scene = (...ids) => ({ stage: { type: "map", snapshot: { stack: ids.map((id) => ({ id })) } } });
+  const state = {
+    layers: [
+      { id: "q1", name: "Clinics", sql: "SELECT 1" },
+      { id: "county", name: "Counties", geo: { level: "county" } },
+      { id: "q2", name: "Joined", sql: 'SELECT * FROM "county" JOIN t USING (GEOID)' },
+      { id: "q3", name: "Not it", sql: "SELECT * FROM county_2" },
+    ],
+    stories: [{ title: "Access", scenes: [scene("q1", "tracts"), scene("q1"), { stage: { type: "text" } }] }, { title: "Other", scenes: [scene("tracts")] }],
+    layouts: [
+      { name: "Handout", items: [{ type: "legend", layers: ["q1"] }] },
+      { name: "Poster", items: [{ type: "map", scene: { kind: "layers", layers: ["q3"] } }] },
+    ],
+    layerViews: { q1: { measure: "a" }, q2: { measure: "b" } },
+    comparisons: { q1: {} },
+  };
+  assert.deepEqual(layerUses(state, state.layers[0]), ["2 scenes in the story “Access”", "the print layout “Handout”"]);
+  assert.deepEqual(layerUses(state, state.layers[1]), ["the layer “Joined”"]);
+  assert.deepEqual(layerUses(state, state.layers[2]), []);
+  assert.deepEqual(layerUses({}, { id: "x" }), []);
+  const patch = withoutProjectLayer(state, "q1");
+  assert.deepEqual(patch.layers.map((l) => l.id), ["county", "q2", "q3"]);
+  assert.deepEqual(patch.layerViews, { q2: { measure: "b" } });
+  assert.deepEqual(patch.comparisons, {});
 });
