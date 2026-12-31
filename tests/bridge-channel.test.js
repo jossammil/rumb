@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   bridgeUrl,
+  busyText,
   guessJoinKey,
   isBridgeRoom,
   openBridgeChannel,
@@ -16,19 +17,35 @@ import {
 import { BRIDGE_CAPABILITIES } from "../src/core/bridge.js";
 
 const ROOM = "11111111-2222-3333-4444-555555555555";
-const soon = () => new Promise((r) => setTimeout(r, 20));
+const realTimeout = setTimeout;
+const soon = () => new Promise((r) => realTimeout(r, 20));
 
-/** BroadcastChannel within this test. */
+/**
+ * BroadcastChannel within this test. `silence(n)` stops the nth tab opened (from
+ * 0) as a crash or a sleeping tab would; `wake(n)` lets it hear what it missed.
+ */
 function fakeChannels() {
-  const bus = new Map();
+  const bus = new Map(),
+    opened = [];
   return class FakeChannel {
+    static silence = (n) => (opened[n].missed = []);
+    static wake(n) {
+      const { missed } = opened[n];
+      opened[n].missed = null;
+      for (const data of missed) opened[n].onmessage?.({ data });
+    }
+    static last = () => opened.length - 1;
+    missed = null;
     constructor(name) {
       this.name = name;
+      opened.push(this);
       if (!bus.has(name)) bus.set(name, new Set());
       bus.get(name).add(this);
     }
     postMessage(data) {
-      for (const peer of bus.get(this.name)) if (peer !== this) queueMicrotask(() => peer.onmessage?.({ data }));
+      if (this.missed) return;
+      for (const peer of bus.get(this.name))
+        if (peer !== this) queueMicrotask(() => (peer.missed ? peer.missed.push(data) : peer.onmessage?.({ data })));
     }
     close() {
       bus.get(this.name).delete(this);
@@ -82,6 +99,78 @@ test("two tabs pair, learn what the other takes, and answer requests", async () 
   assert.deepEqual(seen.map.map(([online]) => online), [true, false]);
   await assert.rejects(map.request("object"), /disconnected/);
   map.close();
+});
+
+test("a new tab takes the place of one that is gone, in seconds and not minutes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const Channel = fakeChannels();
+  const seen = [];
+  const map = openBridgeChannel(ROOM, "map", async (action) => "here are the " + action, (online, caps) => seen.push([online, caps.app]), { Channel });
+  const first = openBridgeChannel(ROOM, "denr", async () => null, () => {}, { Channel, capabilities: { app: "scratchy" } });
+  await soon();
+  Channel.silence(1);
+  const next = openBridgeChannel(ROOM, "denr", async () => null, () => {}, { Channel, capabilities: { app: "DENR" } });
+  await soon();
+  t.mock.timers.tick(2900);
+  await soon();
+  assert.equal(next.connected, false, "the first tab has 3 seconds to answer");
+  t.mock.timers.tick(200);
+  await soon();
+  assert.equal(next.connected, true);
+  assert.equal(await next.request("stories"), "here are the stories");
+  assert.deepEqual(seen, [[true, "scratchy"], [false, undefined], [true, "DENR"]]);
+  // The first wakes up: it was told, so it does not think it is still paired.
+  Channel.wake(1);
+  await soon();
+  assert.equal(first.connected, false);
+  for (const c of [map, first, next]) c.close();
+});
+
+test("a tab that is there keeps its place, and the new one hears who has it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const Channel = fakeChannels();
+  const heard = [];
+  let finish;
+  const map = openBridgeChannel(ROOM, "map", () => new Promise((r) => (finish = r)), () => {}, { Channel, capabilities: { app: "Story Studio" } });
+  const denr = openBridgeChannel(ROOM, "denr", async () => "ok", () => {}, { Channel, capabilities: { app: "DENR" } });
+  await soon();
+  const late = openBridgeChannel(ROOM, "denr", async () => null, () => {}, { Channel, capabilities: { app: "scratchy" }, onBusy: (who) => heard.push(who) });
+  await soon();
+  assert.equal(late.connected, false);
+  assert.deepEqual(heard, [{ app: "Story Studio", peer: "DENR", same: false }]);
+  assert.equal(busyText(late.busy), "Story Studio is paired with DENR. Disconnect DENR first.");
+  assert.equal(await map.request("object"), "ok", "the pair still works");
+  // The holder leaves: the next hello pairs, and nothing is busy any more.
+  denr.close();
+  await soon();
+  const again = openBridgeChannel(ROOM, "denr", async () => null, () => {}, { Channel });
+  await soon();
+  assert.equal(again.connected, true);
+
+  // A transfer keeps the place even when its tab does not answer.
+  again.request("story.add", {}).catch(() => {});
+  await soon();
+  Channel.silence(Channel.last());
+  const eager = openBridgeChannel(ROOM, "denr", async () => null, () => {}, { Channel });
+  await soon();
+  t.mock.timers.tick(3100);
+  await soon();
+  assert.equal(eager.connected, false);
+  assert.equal(busyText(eager.busy), "Story Studio is paired with another DENR tab. Disconnect that tab first.");
+  finish("done");
+  for (const c of [map, late, again, eager]) c.close();
+});
+
+test("two tabs that answer one hello do not both believe they are paired", async () => {
+  const Channel = fakeChannels();
+  const one = openBridgeChannel(ROOM, "denr", async () => null, () => {}, { Channel });
+  const two = openBridgeChannel(ROOM, "denr", async () => null, () => {}, { Channel });
+  await soon();
+  const map = openBridgeChannel(ROOM, "map", async () => null, () => {}, { Channel });
+  await soon();
+  assert.equal(map.connected, true);
+  assert.equal([one, two].filter((c) => c.connected).length, 1);
+  for (const c of [one, two, map]) c.close();
 });
 
 test("a request sent the moment the tabs pair is answered, whichever opened first", async () => {

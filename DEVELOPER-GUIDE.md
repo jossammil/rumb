@@ -375,7 +375,9 @@ the data in `public/data/ms/` except `catalog.json`, including `geo/` and
    `<img>` so an SVG's scripts never run. DENR sends plots this way (see
    *Pairing with DENR*); the player shows the picture with the scene's card
    beside it, and the Story panel adds a description field for screen
-   readers.
+   readers. A text slide can carry one big number (`stage.stat: { value,
+   label }`), drawn as large as its length allows; a player from before it
+   shows the slide's title and text.
 6. Keys are read on `window` in the capture phase and stopped there, so
    rumb's shortcuts wait. **Esc** closes the player; the state keys that
    changed (all but `stories` and `layers`) are set back, the map is redrawn,
@@ -393,7 +395,10 @@ the data in `public/data/ms/` except `catalog.json`, including `geo/` and
    and a strict CSP `<meta>` restricting network access to the story's
    explicit tile origins) or a multi-file `.zip` folder. Both Tour and
    Scroll (sidecar) layouts work on desktop and phone viewports, with
-   **Explore** / **Back to scene** map interaction controls.
+   **Explore** / **Back to scene** map interaction controls. Presenter notes
+   are left out of every file (`withoutNotes()`), a passphrase or not, unless
+   **Include presenter notes** is ticked: whoever opens the file could read
+   them. `exported.withNotes(on)` packs the same export again.
 
 ### Change the theme
 
@@ -427,7 +432,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `catalog/gaps.js` | yes | Notes for areas a source reports few measures for (`meta.gaps`, such as Connecticut's planning regions in County Health Rankings) | `gapNotes` |
 | `core/geo-layers.js` | yes | Boundary layers `{ kind: "geo", level, vars: [{ var, year }] }`: the starting county layer, ids, adding and removing variables (at most 80), subtitles and credits, migrating old projects and links | `defaultCountySpec`, `normalizeGeoSpec`, `geoLayerId`, `addVarsToGeoSpec`, `removeVarFromGeoSpec`, `migrateLegacyState` |
 | `core/bridge.js` | yes | The versioned `window.rumb.bridge` contract for paired tabs: what rumb offers (`BRIDGE_CAPABILITIES`), layers out and in as Parquet+WKB or GeoJSON, joins, stories | `createBridge`, `decodeBridgeParquet`, `joinBridgeTable`, `BRIDGE_CAPABILITIES` |
-| `core/bridge-channel.js` | yes (BroadcastChannel) | The protocol between paired tabs, shared with denr, Story Studio and scratchy, which copy this file: rooms and links, transfer limits, story requests, the channel. No imports | `openBridgeChannel`, `parseBridgeRoom`, `bridgeUrl`, `peerName`, `peerTakes`, `storyScenePayload`, `BRIDGE_VERSION` |
+| `core/bridge-channel.js` | yes (BroadcastChannel) | The protocol between paired tabs, shared with denr, Story Studio and scratchy, which copy this file: rooms and links, transfer limits, story requests, the channel. No imports | `openBridgeChannel`, `parseBridgeRoom`, `bridgeUrl`, `peerName`, `peerTakes`, `busyText`, `storyScenePayload`, `BRIDGE_VERSION` |
 | `core/stack.js` | yes | The layer stack and its groups: add, remove, move, drag drops, group visibility, the tree as rows, normalize | `withLayer`, `moveLayer`, `dropLayer`, `dropGroup`, `groupLayers`, `treeRows`, `isShown`, `normalizeStack` |
 | `core/fields.js` | yes | A layer's field settings: aliases, hidden fields, popup fields | `normalizeFieldConfig` |
 | `core/share.js` | yes (CompressionStream) | What a share link carries; encode, decode, check | `shareState`, `encodeShare`, `readShare` |
@@ -542,7 +547,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), each frame's own layers, the locator map's bounds, the page's credits (from the layers drawn on the page) and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `creditsText`, `drawOps`, `renderPNG`, `canvasLimit` |
 | `print/pdf.js` | no | The PDF writer: pdf-lib, standard fonts, shapes as vectors, frames as PNG or JPEG pictures (lazy) | `renderPDF`, `savePDF` |
 | `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
-| `story/core/model.js` | yes | The story format (`rumb-story` v1): stories (`layout`: `tour` / `scroll` / `narrated`), scenes (`map`, `title`, `text` slide, `image`, `video`, `table`, `sketch`, `html` stages, `annotations`, `narration`, `captions`, Markdown text, presenter notes, transition, advance, thumbnail), validation and immutable edits | `normalizeStories`, `createStory`, `makeScene`, `addScene`, `addSourceScene`, `moveScene`, `duplicateScene`, `removeScene`, `updateScene`, `sceneLabel`, `TRANSITIONS`, `LAYOUTS` |
+| `story/core/model.js` | yes | The story format (`rumb-story` v1): stories (`layout`: `tour` / `scroll` / `narrated`), scenes (`map`, `title`, `text` slide, `image`, `video`, `table`, `sketch`, `html` stages, `annotations`, `narration`, `captions`, Markdown text, presenter notes, transition, advance, thumbnail), validation and immutable edits | `normalizeStories`, `createStory`, `makeScene`, `addScene`, `addSourceScene`, `moveScene`, `duplicateScene`, `removeScene`, `updateScene`, `sceneLabel`, `statText`, `withoutNotes`, `TRANSITIONS`, `LAYOUTS` |
 | `story/core/annotations.js` | yes | Scene annotations (callout, arrow, highlight circle/box, text label) with clean vector and deterministic hand-drawn (`sketch`) SVG strokes, anchored to stage or projected map coordinates | `normalizeAnnotations`, `renderAnnotations`, `sketchLinePath`, `sketchRectPath`, `sketchEllipsePath` |
 | `story/core/captions.js` | yes | Pure WebVTT & SRT captions parser, formatter, cue editing (`updateCue`, `splitCue`, `mergeCueWithNext`, `deleteCue`, `shiftCues`) and active cue lookup (`MM:SS.mmm` and `HH:MM:SS.mmm`, strips HTML cue tags) | `parseVtt`, `parseSubtitles`, `formatVtt`, `formatSrt`, `activeCue`, `normalizeVtt`, `splitCue`, `mergeCueWithNext` |
 | `story/core/receive.js` | yes | Scenes from a paired tab: which kinds a story takes and up to what size, the stories to choose from, adding the scene | `receiveScene`, `storyList`, `STORY_CAPABILITIES` |
@@ -672,6 +677,13 @@ capabilities. rumb answers `targets`, `layer`, `stories` and `story.add`, and
 asks DENR for `object`; a peer that sends no list is asked as before. Any tab
 that sends scenes can pair: from scratchy the dialog says so, and *Send to
 DENR* stays off because scratchy doesn't list `object`.
+
+Two tabs that pair stay paired. When a third says hello, the tab it asks
+sends its peer a hello too. If the peer answers, the third gets `busy` with
+both apps' names, and shows `busyText()` ("Story Studio is paired with DENR.
+Disconnect DENR first."). If nothing comes back in 3 seconds and no transfer is
+running, the peer has crashed or sleeps: it is sent a `bye`, and the third
+takes its place. A version from before `busy` ignores it and keeps asking.
 
 **The layer library** (`layers/library.json`) is written by
 `scripts/prepare-layers.R` from the manifest `scripts/layers.json`. Each layer
@@ -1200,7 +1212,9 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       BroadcastChannel (`bridge`); a plot received as a picture scene in a
       new story, shown in the Story panel and the player, a web address
       refused, and one undo step to take it away (`bridge-story`); the dialog
-      with scratchy paired, and with an older DENR (`bridge-peers`);
+      with scratchy paired, with an older DENR, with a tab that takes the
+      place of one that stopped answering, and with a DENR paired elsewhere
+      (`bridge-peers`);
     - **tools:** measuring, my location and go-to; the radius, buffer and
       area filters against GEOS; pooled selections and point counts;
     - **toolbox:** search, Enter and the menus opening forms
@@ -1263,7 +1277,11 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       variable and zoom, the scene announced, notes only where a scene has
       them, Ctrl+K kept from rumb, Home and End; Esc puts the map, the
       variable and the zoom back with no undo step; the story kept after a
-      reload);
+      reload); `story-stages` (an exported file's tall and wide pictures
+      inside the stage, seven table columns, heading sizes, the card as wide
+      as in rumb); `story-big-number` (a short number and a long one, each on
+      one line); `story-notes` (no notes in the file, the folder or the
+      protected file unless they are asked for);
     - **publishing:** `viewer-link` (Publish's link with and without the
       legend; the viewer hides the workstation, lists the stack, opens a
       popup with no "Focus" button, hides a layer, ignores other keys,

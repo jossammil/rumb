@@ -5539,6 +5539,26 @@ await check("bridge-peers", async () => {
     const note = await p.locator("#dialog-content form").textContent();
     expect(/scratchy can't take layers/.test(note) === !takesLayers, "note with " + name + " paired: " + note.slice(0, 200));
   }
+  // The DENR paired above never answers (it only said hello), so a new tab takes its place within seconds.
+  const room = "55555555-6666-7777-8888-999999999999";
+  await p.evaluate((r) => {
+    window.__late = new BroadcastChannel("rumb-denr-v1-" + r);
+    window.__late.postMessage({ type: "hello", side: "denr", id: crypto.randomUUID(), capabilities: { version: 1, app: "scratchy", actions: [] } });
+  }, room);
+  await p.locator("#dialog [role=status]", { hasText: "scratchy connected" }).waitFor({ timeout: 6000 });
+  // A second rumb in that room is told who has DENR's place.
+  const second = await p.context().newPage();
+  const other = "66666666-7777-8888-9999-000000000000";
+  await second.goto(base + "?bridge=" + other);
+  await ready(second);
+  await second.evaluate((r) => {
+    window.__denr = new BroadcastChannel("rumb-denr-v1-" + r);
+    window.__denr.onmessage = ({ data: m }) =>
+      m.type === "hello" && window.__denr.postMessage({ type: "busy", side: "denr", id: "11111111-1111-1111-1111-111111111111", to: m.id, app: "DENR", peer: "Story Studio" });
+    window.__denr.postMessage({ type: "busy", side: "denr", id: "11111111-1111-1111-1111-111111111111", app: "DENR", peer: "Story Studio" });
+  }, other);
+  await second.evaluate(() => window.rumb.runCommand("connect-denr"));
+  await second.locator("#dialog [role=status]", { hasText: "DENR is paired with Story Studio. Disconnect Story Studio first." }).waitFor();
   await p.context().close();
 });
 
