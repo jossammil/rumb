@@ -4509,6 +4509,73 @@ await check("county-data-targets", async () => {
   await ctx.close();
 });
 
+await check("query-layer", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, start: "counties", acceptDownloads: true });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  await p.goto(base);
+  await ready(p);
+  const before = await p.textContent("#map-credit");
+  expect(before === "MARIS · U.S. Census Bureau · County Health Rankings & Roadmaps 2025", "the county layer credits its variables: " + before);
+  await openPanel(p, "sql");
+  const sql = `SELECT GEOID, 'Clinic ' || right(GEOID, 3) AS clinic, CAST(right(GEOID, 3) AS INTEGER) AS visits FROM geo_county`;
+  await p.fill("#sql-input", sql);
+  await p.click("#map-query");
+  await toMap(p);
+  await waitText("#map-title", "Query result", p);
+  const first = await p.evaluate(() => ({ id: window.rumb.state.active, meta: window.rumb.app.layer().meta }));
+  expect(first.meta.labelField === "clinic" && first.meta.popupFields.join() === "visits", "query title and fields " + JSON.stringify(first.meta));
+  // The credit is the boundary's alone, and the subtitle has no years the query did not use.
+  expect((await p.textContent("#map-credit")) === "U.S. Census Bureau", "query credit " + (await p.textContent("#map-credit")));
+  expect(!/\b20\d\d\b/.test(await p.textContent("#map-subtitle")), "query subtitle " + (await p.textContent("#map-subtitle")));
+  // The reader says where the data came from; it reaches the map, the print credits and a reload.
+  await p.click("#ptab-source");
+  await p.fill("#data-source", "Clinic survey 2024");
+  await p.press("#data-source", "Tab");
+  await waitText("#map-credit", "Clinic survey 2024 · U.S. Census Bureau", p);
+  // A second result gets its own name.
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", sql + " LIMIT 5");
+  await p.click("#map-query");
+  await toMap(p);
+  await waitText("#map-title", "Query result 2", p);
+  await p.evaluate((id) => window.rumb.app.removeFromStack(id), await p.evaluate(() => window.rumb.state.active));
+  // Clicking the query layer while the counties have the focus: its own title and values, and no stray 0.
+  await p.evaluate(() => window.rumb.app.focusLayer("county"));
+  await viewAt(p, [-90.44, 32.27], 9);
+  const box = await p.locator("#map").boundingBox();
+  await clickMap(p, [box.x + box.width / 2, box.y + box.height / 2]);
+  await waitText(".map-popup h3", "Clinic 049", p);
+  expect((await p.locator(".map-popup dl").innerText()).replace(/\s+/g, " ") === "visits 49", "popup rows " + (await p.locator(".map-popup dl").innerText()));
+  // A result with only an ID and numbers it hides shows no "0" where the rows would be.
+  await p.evaluate((id) => {
+    const app = window.rumb.app;
+    app.store.set({ stack: window.rumb.state.stack.map((e) => (e.id === id ? { ...e, fields: { hidden: ["visits"] } } : e)) });
+    app.atlas.closePopup();
+  }, first.id);
+  await clickMap(p, [box.x + box.width / 2, box.y + box.height / 2]);
+  await waitText(".map-popup h3", "Clinic 049", p);
+  expect(!/(^|\n)0(\n|$)/.test(await p.locator(".map-popup").innerText()), "stray 0 in " + (await p.locator(".map-popup").innerText()));
+  // Files are named after the project (accents and punctuation included) and the query layer.
+  await p.evaluate(() => window.rumb.app.autosave.save());
+  const rename = (name) => p.evaluate((n) => window.rumb.app.autosave.rename(window.rumb.app.autosave.project.id, n), name);
+  await rename("Río: north / south");
+  await download("#save-project", p);
+  expect(lastDownloadName === "Rio-north-south.rumb", "project file " + lastDownloadName);
+  await rename("Second map");
+  await download("#save-project", p);
+  expect(lastDownloadName === "Second-map.rumb", "renamed project file " + lastDownloadName);
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", sql);
+  await download("#export-query", p);
+  expect(lastDownloadName === "Query-result.csv", "layer query file " + lastDownloadName);
+  await p.fill("#sql-input", "SELECT 1 AS one");
+  await download("#export-query", p);
+  expect(lastDownloadName === "Second-map-query-results.csv", "other query file " + lastDownloadName);
+  await ctx.close();
+});
+
 await check("add-data-width", async () => {
   const p = await openPage();
   for (const width of [1440, 390]) {

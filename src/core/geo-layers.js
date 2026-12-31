@@ -1,7 +1,7 @@
 // Boundary layers backed by the geo-catalog: `{ kind: "geo", level, vars: [{ var, year }] }`.
 // Pure helpers for normalizing geo layer specs, generating layer ids, updating variable lists,
 // building compact subtitles, and migrating legacy polygon layers in saved projects / share links.
-import { availabilityFor, levelById, migrateLegacyLayer, sourceById, variablesForLevel } from "../catalog/geo-catalog.js";
+import { availabilityFor, levelById, migrateLegacyLayer, resolveLayerColumns, sourceById, variablesForLevel } from "../catalog/geo-catalog.js";
 import { number, plural } from "../catalog/format.js";
 
 export const MAX_GEO_VARS = 80;
@@ -108,20 +108,71 @@ export function describeGeoLayer(layer, gc) {
   return `${levelName} · ${number(n)} ${level?.nouns || "areas"}`;
 }
 
+/** Credits as one line, each agency once: sources often name the same one ("MARIS · U.S. Census Bureau"). */
+export const joinCredits = (credits) => [...new Set(credits.filter(Boolean).flatMap((c) => c.split(" · ")))].join(" · ");
+
 /** Compact attribution string combining the boundary credit and every loaded variable's source credit. */
 export function geoLayerCredit(gc, levelId, resolvedItems = []) {
   const level = levelById(gc, levelId);
   const parts = [];
-  const add = (text) => {
-    if (text && !parts.includes(text)) parts.push(text);
-  };
+  const add = (text) => parts.push(text);
   for (const item of resolvedItems) {
     const src = sourceById(gc, item.variable.source);
     add(src?.credit || src?.name);
   }
   add(level?.credit);
-  return parts.join(" · ");
+  return joinCredits(parts);
 }
+
+// Columns that identify a place rather than name it.
+const ID_COLUMN = /^(geoid|fips|id|ogc_fid|fid)$|_(geoid|fips|id)$/i;
+const sameName = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The column that names a query's features: the boundary's label when the
+ * result has it, else its first text column that isn't an ID, else null.
+ * `columns` is [{ name, type }] as DuckDB describes the result.
+ */
+export function queryLabelField(columns, { labelField, idField } = {}) {
+  const own = columns.find((c) => sameName(c.name, labelField));
+  if (own) return own.name;
+  return columns.find((c) => /^(VARCHAR|ENUM)(\(|$)/i.test(c.type) && !sameName(c.name, idField) && !ID_COLUMN.test(c.name))?.name ?? null;
+}
+
+/**
+ * Metadata for a query result drawn on a boundary layer's shapes. It keeps
+ * what the result still has: the label, the listed fields, and a credit for
+ * the boundary plus each of its variables the query returns or names. The
+ * boundary's years are left out, because they say nothing about the query.
+ */
+export function queryLayerMeta(gc, boundary, { columns, sql = "", name, count }) {
+  const { id, vintage, bbox, groupField, placeField, populationField, ...meta } = boundary.meta;
+  const has = new Set(columns.map((c) => c.name));
+  const words = new Set(String(sql).match(/\w+/g) || []);
+  const items = gc ? resolveLayerColumns(gc, boundary.geo.level, boundary.geo.vars).items : [];
+  const labelField = queryLabelField(columns, meta);
+  // The query's own columns come first: they are why the layer was made.
+  const known = Object.keys(meta.fields || {});
+  const shown = columns.filter((c) => !/^(GEOMETRY|WKB_BLOB|BLOB)/i.test(c.type) && !sameName(c.name, meta.idField) && c.name !== labelField).map((c) => c.name);
+  const own = shown.filter((c) => !known.includes(c));
+  const kept = (meta.popupFields || []).filter((f) => shown.includes(f));
+  return {
+    ...meta,
+    name,
+    count,
+    labelField,
+    ...(has.has(groupField) && { groupField }),
+    ...(has.has(placeField) && { placeField }),
+    ...(has.has(populationField) && { populationField }),
+    credit: geoLayerCredit(gc, boundary.geo.level, items.filter((i) => has.has(i.alias) || words.has(i.alias))),
+    popupFields: [...own, ...kept].slice(0, 8),
+    measures: (meta.measures || []).filter((f) => has.has(f)),
+    fields: Object.fromEntries(Object.entries(meta.fields || {}).filter(([f]) => has.has(f))),
+  };
+}
+
+/** Where a layer's data came from: the source its maker entered, then its catalog credit. */
+export const layerCredit = (l) => joinCredits([l?.dataSource, l?.meta?.credit]);
 
 /**
  * Migrates legacy polygon library layer IDs in a saved project or share state into

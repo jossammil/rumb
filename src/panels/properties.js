@@ -701,7 +701,7 @@ export function createProperties(app) {
       l.simplified && ["Display", "Shapes simplified for the map (about " + Math.round(l.simplified * 100000) + " m); SQL and exports use the full shapes"],
       ext && ["Extent", ext.map((v) => number(v, 4)).join(", ")],
       meta?.vintage && ["Vintage", String(meta.vintage)],
-      (meta?.credit || (l.id === app.ref.id && app.ref.credit)) && ["Source", meta?.credit || app.ref.credit],
+      (meta?.credit || (l.id === app.ref.id && app.ref.credit)) && [l.sql && !l.geo ? "Shapes and variables" : "Source", meta?.credit || app.ref.credit],
       meta?.source?.url && ["Link", meta.source.url],
       web && ["Link", web.query?.url || web.url],
     ].filter(Boolean);
@@ -714,6 +714,7 @@ export function createProperties(app) {
           h("dd", null, k === "Link" ? h("a", { href: v, target: "_blank", rel: "noopener", text: v }) : v),
         ]),
       ),
+      sourceField(l),
       (l.sql || l.geoSql) && h("pre", { class: "source-sql", text: l.sql || l.geoSql }),
       (l.sql || l.geoSql) &&
         h("button", {
@@ -728,6 +729,30 @@ export function createProperties(app) {
       ext && h("button", { class: "plain-btn", type: "button", text: "Zoom to the extent", onclick: () => app.atlas.fit(l.collection) }),
       !ext && web?.bbox && h("button", { class: "plain-btn", type: "button", text: "Zoom to the service's extent", onclick: () => app.atlas.fitBounds(web.bbox) }),
       l.raster && h("button", { class: "plain-btn", type: "button", text: "Zoom to the raster", onclick: () => app.atlas.fitBounds(l.raster.bbox) }),
+    );
+  }
+
+  /** Where the data of a layer made here came from: rumb cannot know, so its maker says. */
+  function sourceField(l) {
+    if (l.geo || l.web || l.raster || !app.state.layers.some((x) => x.id === l.id)) return null;
+    const input = h("input", {
+      type: "text",
+      id: "data-source",
+      maxlength: "300",
+      placeholder: "Agency or dataset, year",
+      value: l.dataSource || "",
+      onchange: () => {
+        const dataSource = input.value.trim();
+        app.store.set({ layers: app.state.layers.map((x) => (x.id === l.id ? { ...x, dataSource } : x)) });
+        app.renderAll();
+      },
+    });
+    return h(
+      "div",
+      { class: "data-source" },
+      h("label", { class: "work-label", for: "data-source", text: "Data source" }),
+      input,
+      h("p", { class: "subtle", text: "Added to the credits on the map, print layouts and exports." }),
     );
   }
 

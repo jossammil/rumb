@@ -1032,6 +1032,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.data-source {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+}
+.data-source p {
+  margin: 0;
+}
 .source-sql {
   max-height: 180px;
   overflow: auto;

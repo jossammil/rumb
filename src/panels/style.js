@@ -4,6 +4,7 @@
 import { number } from "../catalog/format.js";
 import { gapNotes } from "../catalog/gaps.js";
 import { featureId } from "../core/features.js";
+import { layerCredit } from "../core/geo-layers.js";
 import { layerViewDefaults } from "../core/state.js";
 import { isShown } from "../core/stack.js";
 import { neutralColors } from "../map/basemap-style.js";
@@ -596,7 +597,7 @@ export function createStyle(app) {
           ...(look && look.render !== "arcs"
             ? { name: l.name, kind: "polygon", colors: look.legend.colors, note: look.render === "hexbin" ? "points per hexagon" : "point density" }
             : otherSection(l, drawn)),
-          credit: l.meta?.credit,
+          credit: layerCredit(l),
         });
     }
     // 3D columns offer the tilt button; without any, the map lies flat again.
@@ -746,7 +747,7 @@ export function createStyle(app) {
           ramp,
           more: lg.more || 0,
           ...(lg.sizes && { sizes: lg.sizes }),
-          credit: l.meta?.credit || null,
+          credit: layerCredit(l) || null,
         };
       });
   }

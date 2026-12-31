@@ -8,6 +8,7 @@
 import { mapColors } from "../map/basemap-style.js";
 import { addShapeImages } from "../map/shapes.js";
 import { fileName as safeName } from "../core/file-name.js";
+import { joinCredits, layerCredit } from "../core/geo-layers.js";
 import { drawnIds } from "../core/stack.js";
 import { saveBlob } from "../ui/dom.js";
 import { compose, MM_PER_PT } from "./compose.js";
@@ -207,11 +208,11 @@ export function creditsText(app, legends, ids = drawnIds(app.state.stack, app.st
   const credits = new Set(legends.map((s) => s.credit));
   for (const id of ids) {
     const l = app.layerById(id);
-    credits.add(l?.meta?.credit);
+    credits.add(layerCredit(l));
     if (l?.web || l?.raster) credits.add(l.web?.raster?.attribution || l.source);
   }
   credits.add(app.catalog.region.credit);
-  return [...credits].filter(Boolean).join(" · ");
+  return joinCredits([...credits]);
 }
 
 /** Today's date as a layout prints it: "December 3, 2026". */

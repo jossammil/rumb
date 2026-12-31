@@ -5,6 +5,7 @@
 import { methodOf } from "../stats/methods.js";
 import { number, plural } from "../catalog/format.js";
 import { formatValue } from "../catalog/popup.js";
+import { layerCredit } from "../core/geo-layers.js";
 import { featureId } from "../core/features.js";
 import { formatPosition } from "../core/settings.js";
 import { isShown } from "../core/stack.js";
@@ -145,7 +146,8 @@ export async function buildReport(app, { sections, title, notes }) {
     for (const e of state.stack) {
       const x = app.layerById(e.id);
       if (!x || !isShown(e, state.groups)) continue;
-      if (x.meta) credits.push(x.name + " (" + x.meta.vintage + "): " + x.meta.credit + ". " + (x.meta.source?.url || ""));
+      if (x.sql || x.dataSource) credits.push(x.name + ": " + [layerCredit(x), "a query layer made on this device"].filter(Boolean).join(". ") + ".");
+      else if (x.meta) credits.push(x.name + (x.meta.vintage ? " (" + x.meta.vintage + ")" : "") + ": " + x.meta.credit + ". " + (x.meta.source?.url || ""));
       else if (x.id === app.ref.id) credits.push(x.name + ": " + (app.ref.credit || "") + " · " + (app.ref.context || ""));
       else credits.push(x.name + ": a query layer made on this device.");
     }

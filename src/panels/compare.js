@@ -2,6 +2,7 @@
 // linked map, scatterplot and table. Scoring itself is in stats/compare-score.js.
 import { fieldInfo } from "../catalog/catalog.js";
 import { number } from "../catalog/format.js";
+import { layerCredit } from "../core/geo-layers.js";
 import { featureId, isPolygon } from "../core/features.js";
 import { exportMapImage } from "../map/export-png.js";
 import { neutralColors } from "../map/basemap-style.js";
@@ -77,7 +78,7 @@ export function createCompare(app) {
       title: active.name,
       subtitle: "Area comparison",
       context: active.name,
-      credit: onReference() ? compareInfo?.credit || app.ref.credit : active.meta?.credit || "Local polygon layer",
+      credit: onReference() ? compareInfo?.credit || app.ref.credit : layerCredit(active) || "Local polygon layer",
     });
     app.atlas.setCompare([]);
     app.atlas.select({ layer: "cmp" });
@@ -475,7 +476,7 @@ export function createCompare(app) {
         legend: legend(),
         notes: refData
           ? app.ref.compare?.imageCredit || app.catalog.region.credit
-          : [active.meta?.credit || "Local polygon layer", "Natural Earth"].join(" · "),
+          : [layerCredit(active) || "Local polygon layer", "Natural Earth"].join(" · "),
       }),
   };
 }
