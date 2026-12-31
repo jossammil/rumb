@@ -2,10 +2,13 @@
 // checker, the SQL editor, and adding a query result to the map.
 import { number } from "../catalog/format.js";
 import { featureId } from "../core/features.js";
+import { queryLabelField, queryLayerMeta } from "../core/geo-layers.js";
+import { fileName } from "../core/file-name.js";
 import { isMeasureField, specLabel } from "../data/formats.js";
 import { ident } from "../data/sql.js";
 import { FID } from "../edit/model.js";
 import { filterSQL } from "../geo/filter-sql.js";
+import { uniqueName } from "../print/layout.js";
 import { $, fill, h, icon, options, saveBlob } from "../ui/dom.js";
 
 function grid(result) {
@@ -258,13 +261,9 @@ export function createWorkbench(app) {
       collection,
       reference: matchedTarget?.id === ref.id,
       referenceFields: !!opts.referenceJoined,
-      ...(matchedTarget?.layer?.geo && {
-        meta: {
-          ...matchedTarget.layer.meta,
-          id: undefined,
-          name,
-        },
-      }),
+      ...(matchedTarget?.layer?.geo
+        ? { meta: queryLayerMeta(app.ws.geoCatalogNow?.(), matchedTarget.layer, { columns, sql, name, count: collection.features.length }) }
+        : !opts.source && { labelField: queryLabelField(columns, matchedTarget || {}) }),
       ...(simplified && { simplified }),
     };
     const fields = app.fieldList(layer);
@@ -280,6 +279,13 @@ export function createWorkbench(app) {
         "";
     app.addLayer(layer, sql);
     if (simplified) app.notify(name + ": shapes simplified for display (about " + Math.round(simplified * 100000) + " m). SQL and exports use the full shapes.");
+  }
+
+  /** A CSV's name: the query layer with the same SQL, else the open project, else "query-results". */
+  function queryFileName(sql) {
+    const same = app.state.layers.find((l) => l.sql === sql)?.name;
+    const project = app.autosave?.project?.name;
+    return fileName(same || (project ? project + " query results" : ""), "query-results") + ".csv";
   }
 
   function sqlView() {
@@ -329,12 +335,12 @@ export function createWorkbench(app) {
           }),
           button("map-query", "secondary", "map", "Add result to map", () => {
             const target = boundaryQuery?.sql === edit.value ? boundaryQuery.target : null;
-            return mapSQL(edit.value, "Query result", { target });
+            return mapSQL(edit.value, uniqueName("Query result", app.allLayers().map((l) => l.name)), { target });
           }),
           button("export-query", "secondary", "download", "Export CSV", async () => {
             const db = await app.ws.db();
             await app.ws.syncGeoViews(app.state.layers);
-            saveBlob(await db.exportCSV(edit.value), "query-results.csv");
+            saveBlob(await db.exportCSV(edit.value), queryFileName(edit.value));
           }),
         ),
         h("div", { id: "query-status", role: "status" }),
@@ -534,6 +540,8 @@ export function createWorkbench(app) {
       boundaryByTable.clear();
       lastPreview = null;
       boundaryQuery = null;
+      // Another project's tables: a panel already on screen lists them now.
+      for (const view of ["data", "sql"]) if (app.docks?.isVisible(view)) this.render(view);
     },
     mapSQL,
   };

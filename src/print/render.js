@@ -7,10 +7,12 @@
 // compose.js's operations: on a canvas here (PNG), or by print/pdf.js.
 import { mapColors } from "../map/basemap-style.js";
 import { addShapeImages } from "../map/shapes.js";
+import { fileName as safeName } from "../core/file-name.js";
+import { joinCredits, layerCredit } from "../core/geo-layers.js";
 import { drawnIds } from "../core/stack.js";
 import { saveBlob } from "../ui/dom.js";
 import { compose, MM_PER_PT } from "./compose.js";
-import { frameScale, frameView, MM_PER_INCH, pageSize, PX_PER_MM, sceneLayerIds } from "./layout.js";
+import { frameScale, frameView, mapLabel, MM_PER_INCH, pageSize, PX_PER_MM, sceneLayerIds } from "./layout.js";
 import { PAPER_COLORS } from "./paper.js";
 
 export { sceneLayerIds };
@@ -206,11 +208,11 @@ export function creditsText(app, legends, ids = drawnIds(app.state.stack, app.st
   const credits = new Set(legends.map((s) => s.credit));
   for (const id of ids) {
     const l = app.layerById(id);
-    credits.add(l?.meta?.credit);
+    credits.add(layerCredit(l));
     if (l?.web || l?.raster) credits.add(l.web?.raster?.attribution || l.source);
   }
   credits.add(app.catalog.region.credit);
-  return [...credits].filter(Boolean).join(" · ");
+  return joinCredits([...credits]);
 }
 
 /** Today's date as a layout prints it: "December 3, 2026". */
@@ -223,7 +225,8 @@ export function printEnv(app, layout, info) {
   const mapLayers = Object.fromEntries(mapItems.map((m) => [m.id, sceneLayerIds(app.state, m) ?? shownMain]));
   const ids = [...new Set(Object.values(mapLayers).flat())];
   const legends = app.style.legendSpecs(ids, { includeHidden: true });
-  return { legends, mapLayers, frames: info, credits: creditsText(app, legends, ids), date: printDate() };
+  const mapLabels = Object.fromEntries(mapItems.map((m) => [m.id, mapLabel(layout, m, app.state.groups)]));
+  return { legends, mapLayers, mapLabels, frames: info, credits: creditsText(app, legends, ids), date: printDate() };
 }
 
 export const CANVAS_FONTS = { sans: "Helvetica, Arial, sans-serif", serif: '"Times New Roman", Times, serif' };
@@ -350,8 +353,4 @@ export async function savePNG(app, layout, dpi, options) {
 
 /** A file name from a layout's name: "map-layout.pdf". */
 export const fileName = (layout, ext) =>
-  (layout.name || "layout")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 60) + "." + ext;
+  safeName((layout.name || "layout").toLowerCase(), "layout") + "." + ext;

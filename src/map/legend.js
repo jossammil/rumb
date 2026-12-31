@@ -5,25 +5,34 @@ import { h, s } from "../ui/dom.js";
 import { nestedCircles } from "./proportional.js";
 
 /**
+ * Class i's text: "< 10", "10–<20", "≥ 40". With `step` (symbology.js
+ * rangeStep), each class ends one step below the next one's start instead:
+ * "Under 10", "10 to 19.9", "40 or more".
+ */
+export function classText(i, cuts, fmt, step = null) {
+  if (!cuts.length) return "All values";
+  const last = i === cuts.length;
+  if (step == null) return i === 0 ? "< " + fmt(cuts[0]) : last ? "≥ " + fmt(cuts.at(-1)) : fmt(cuts[i - 1]) + "–<" + fmt(cuts[i]);
+  if (i === 0) return "Under " + fmt(cuts[0]);
+  if (last) return fmt(cuts.at(-1)) + " or more";
+  const from = fmt(cuts[i - 1]);
+  // Rounded first, so a break of 14.94 shown as 14.9 ends the class before it at 14.8.
+  const end = Math.round(cuts[i] / step) * step - step;
+  return end > cuts[i - 1] ? from + " to " + fmt(Number(end.toPrecision(12))) : from;
+}
+
+/**
  * Legend entries for classed colors: "< 10", "10–<20", …, "≥ 40", then
  * Unavailable. Options: `format` (a number formatter, symbology.js
- * legendNumber), `labels` (the reader's text by class) and `hidden` (classes
- * not drawn, marked hidden: true).
+ * legendNumber), `step` (classText), `labels` (the reader's text by class)
+ * and `hidden` (classes not drawn, marked hidden: true).
  */
-export function classItems(colors, cuts, na, { format, labels, hidden } = {}) {
+export function classItems(colors, cuts, na, { format, step, labels, hidden } = {}) {
   const fmt = format || ((v) => number(v, 2));
   return colors
     .map((color, i) => ({
       color,
-      text:
-        labels?.[i] ||
-        (colors.length === 1
-          ? "All values"
-          : i === 0
-            ? "< " + fmt(cuts[0])
-            : i === cuts.length
-              ? "≥ " + fmt(cuts.at(-1))
-              : fmt(cuts[i - 1]) + "–<" + fmt(cuts[i])),
+      text: labels?.[i] || (colors.length === 1 ? "All values" : classText(i, cuts, fmt, step)),
       ...(hidden?.[i] && { hidden: true }),
     }))
     .concat({ color: na, text: "Unavailable", missing: true });

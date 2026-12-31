@@ -1,5 +1,6 @@
 // Files in and out: importing data, saving a .rumb project and opening one
 // (including Field Atlas .bgis projects from before the rename).
+import { fileName } from "../core/file-name.js";
 import { normalizeState } from "../core/state.js";
 import { migrateLegacyState } from "../core/geo-layers.js";
 import { palettes } from "../map/classify.js";
@@ -26,7 +27,7 @@ export function createFiles(app) {
     const saved = { ...state, camera: app.atlas.camera() };
     const rasters = new Map([...app.rasterFiles].filter(([id]) => state.layers.some((l) => l.id === id)));
     const blob = await packProject(saved, app.ws.inputs, files, rasters);
-    saveBlob(blob, "project.rumb");
+    saveBlob(blob, fileName(app.autosave?.project?.name, "project") + ".rumb");
     app.statusbar.saved();
     app.notify("Project exported with its source data and settings.");
   }

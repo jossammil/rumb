@@ -4,6 +4,8 @@
 // adding catalog layers (facilities, districts, health rankings).
 import { number, plural } from "../catalog/format.js";
 import { describeGeoLayer } from "../core/geo-layers.js";
+import { layerUses, withoutProjectLayer } from "../core/layer-uses.js";
+import { ident } from "../data/sql.js";
 import { dropGroup, dropLayer, groupLayers, moveGroup, treeRows, ungroup, updateEntry, updateGroup } from "../core/stack.js";
 import { openMenu } from "../ui/menu.js";
 import { rankItems } from "../ui/palette.js";
@@ -63,6 +65,28 @@ function treeActions(app) {
       if (st().layers.some((x) => x.id === id)) set({ layers: st().layers.map((x) => (x.id === id ? { ...x, name } : x)) });
       else set({ stack: updateEntry(st().stack, id, { name }) });
     },
+    /** Deletes a layer that is off the map, after saying what still uses it. */
+    remove(l) {
+      const before = st();
+      const uses = layerUses(before, l);
+      const imported = [...app.ws.inputs.keys()].some((t) => l.sql === "SELECT * FROM " + ident(t));
+      const lines = [
+        "Delete “" + l.name + "” from this project?",
+        uses.length > 0 && "Still used by " + uses.join(", ") + ".",
+        imported && "Its imported table stays in the Data panel.",
+      ];
+      if (!confirm(lines.filter(Boolean).join("\n\n"))) return;
+      set(withoutProjectLayer(before, l.id));
+      app.notify("Deleted " + l.name + ".", {
+        label: "Undo",
+        action: () => {
+          const now = st();
+          if (now.layers.some((x) => x.id === l.id)) return;
+          const back = (key) => ({ ...now[key], ...(before[key]?.[l.id] && { [l.id]: before[key][l.id] }) });
+          set({ layers: [...now.layers, l], layerViews: back("layerViews"), comparisons: back("comparisons") });
+        },
+      });
+    },
     flag: (id, key) => set({ stack: updateEntry(st().stack, id, { [key]: !st().stack.find((e) => e.id === id)?.[key] || undefined }) }),
     duplicate(id) {
       const l = st().layers.find((x) => x.id === id);
@@ -76,16 +100,31 @@ function treeActions(app) {
   };
 }
 
-/** Turns a name into a text box until Enter or blur; Esc keeps the old name. */
-function renameInline(el, value, done) {
+// The name being typed now: { stale } once a redraw was asked for meanwhile.
+let renaming = null;
+/**
+ * Turns a name into a text box until Enter or blur; Esc keeps the old name.
+ * A name inside a button gives the whole button's place to the box: inside
+ * it, a space or a click would press the button and close the box. Redraws
+ * of the panel wait until the box closes.
+ */
+function renameInline(app, el, value, done) {
   const input = h("input", { class: "tree-rename", type: "text", value, "aria-label": "New name", maxlength: 80 });
-  let over = false;
+  const button = el.closest("button");
+  const shown = button || el;
+  const box = button ? h("div", { class: "layer renaming" }, button.querySelector(".layer-swatch")?.cloneNode(true), input) : input;
+  // Selecting text with the mouse must not drag the row.
+  const row = el.closest("[draggable]");
+  if (row) row.draggable = false;
+  const mine = (renaming = { stale: false });
   const finish = (keep) => {
-    if (over) return;
-    over = true;
+    if (renaming !== mine) return;
+    renaming = null;
     const next = input.value.trim();
-    if (!keep && next && next !== value) done(next);
-    else input.replaceWith(el);
+    if (!keep && next && next !== value) return done(next);
+    box.replaceWith(shown);
+    if (row) row.draggable = true;
+    if (mine.stale) renderLayers(app);
   };
   input.onkeydown = (e) => {
     e.stopPropagation();
@@ -93,7 +132,7 @@ function renameInline(el, value, done) {
     else if (e.key === "Escape") finish(true);
   };
   input.onblur = () => finish(false);
-  el.replaceWith(input);
+  shown.replaceWith(box);
   input.focus();
   input.select();
 }
@@ -102,6 +141,10 @@ function renameInline(el, value, done) {
 const halfOf = (event, row) => (event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2 ? "above" : "below");
 
 export function renderLayers(app) {
+  if (renaming) {
+    renaming.stale = true;
+    return;
+  }
   const { state } = app;
   const act = treeActions(app);
   const groups = state.groups || [];
@@ -118,7 +161,7 @@ export function renderLayers(app) {
         { label: "Properties", icon: "sliders", action: () => app.showProperties(entry.id) },
         { label: "Open attribute table", icon: "table", action: () => app.table.open(entry.id) },
         { separator: true },
-        { label: "Rename", action: () => renameInline(document.querySelector(`[data-row="${CSS.escape(entry.id)}"] .layer strong`), l.name, (n) => act.rename(entry.id, n)) },
+        { label: "Rename", action: () => renameInline(app, document.querySelector(`[data-row="${CSS.escape(entry.id)}"] .layer strong`), l.name, (n) => act.rename(entry.id, n)) },
         { label: "Duplicate", disabled: !query, hint: query ? null : "query layers only", action: () => act.duplicate(entry.id) },
         { label: "Export data…", icon: "download", action: () => import("./exports.js").then((m) => m.openExport(app, entry.id)) },
         { label: "Show feature count", checked: !!entry.count, action: () => act.flag(entry.id, "count") },
@@ -142,7 +185,7 @@ export function renderLayers(app) {
     openMenu(
       anchor,
       [
-        { label: "Rename", action: () => renameInline(document.querySelector(`[data-group="${CSS.escape(g.id)}"] .group-name`), g.name, (n) => act.renameGroup(g.id, n)) },
+        { label: "Rename", action: () => renameInline(app, document.querySelector(`[data-group="${CSS.escape(g.id)}"] .group-name`), g.name, (n) => act.renameGroup(g.id, n)) },
         { label: "Move up", icon: "up", action: () => act.moveGroup(g.id, 1) },
         { label: "Move down", icon: "down", action: () => act.moveGroup(g.id, -1) },
         { separator: true },
@@ -217,7 +260,7 @@ export function renderLayers(app) {
         {
           class: "layer" + (focus ? " active" : ""),
           "data-layer": entry.id,
-          title: focus ? "Current layer: properties, the inspector and analysis act on it" : "Make this the current layer",
+          title: (focus ? "Current layer: the inspector and analysis act on it" : "Make this the current layer") + "; double-click for its properties",
           onclick: () => {
             if (!focus) app.focusLayer(entry.id);
           },
@@ -298,7 +341,7 @@ export function renderLayers(app) {
       }),
       h(
         "span",
-        { class: "group-label", ondblclick: (e) => renameInline(e.currentTarget.querySelector(".group-name"), g.name, (n) => act.renameGroup(g.id, n)) },
+        { class: "group-label", title: "Double-click to rename the group", ondblclick: (e) => renameInline(app, e.currentTarget.querySelector(".group-name"), g.name, (n) => act.renameGroup(g.id, n)) },
         icon("folder", 15),
         h("strong", { class: "group-name", text: g.name }),
         h("small", { text: String(layers.length) }),
@@ -322,21 +365,46 @@ export function renderLayers(app) {
     );
   }
 
+  /** A layer the project keeps off the map: a click adds it, its menu can delete it. */
+  function offMapRow(x) {
+    const more = h("button", { class: "iconbtn row-more", type: "button", "aria-label": "Layer options for " + x.name, title: "Layer options", "aria-haspopup": "menu" }, icon("more", 14));
+    const menu = (anchor) =>
+      openMenu(
+        anchor,
+        [
+          { label: "Add to the map", icon: "plus", action: () => app.focusLayer(x.id) },
+          { separator: true },
+          { label: "Delete from project…", icon: "close", action: () => act.remove(x) },
+        ],
+        { label: x.name, align: "start" },
+      );
+    more.onclick = () => menu(more);
+    const row = h(
+      "div",
+      { class: "stack-row tree-row off-map-row", "data-off-map": x.id },
+      h(
+        "button",
+        { class: "layer off-map", "data-layer": x.id, title: "Add to the map", onclick: () => app.focusLayer(x.id) },
+        h("span", { class: "layer-icon" }, icon("plus", 16)),
+        h("span", { class: "layer-text" }, h("strong", { text: x.name }), h("small", { text: describeLayer(x, app.ref) })),
+      ),
+      more,
+    );
+    row.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      menu({ x: e.clientX, y: e.clientY });
+    });
+    return row;
+  }
+
   const rows = treeRows(state.stack, groups).map((r) => (r.kind === "group" ? groupRow(r) : layerRow(r.entry)));
   const offMap = state.layers.filter((l) => !state.stack.some((e) => e.id === l.id));
   const l = app.layer();
   const list = [
     h("div", { class: "layer-tree", role: "tree", "aria-label": "Layers on the map, top first" }, rows),
     kinds.size > 1 && h("p", { class: "tree-note", text: "Points draw above areas whatever the order; the order decides which areas cover which." }),
-    offMap.length > 0 && h("p", { class: "stack-note", text: "Query layers not on the map" }),
-    ...offMap.map((x) =>
-      h(
-        "button",
-        { class: "layer off-map", "data-layer": x.id, onclick: () => app.focusLayer(x.id) },
-        h("span", { class: "layer-icon" }, icon("plus", 16)),
-        h("span", { class: "layer-text" }, h("strong", { text: x.name }), h("small", { text: describeLayer(x, app.ref) })),
-      ),
-    ),
+    offMap.length > 0 && h("p", { class: "stack-note", text: "In the project, not on the map" }),
+    ...offMap.map(offMapRow),
     (l?.sql || l?.geoSql) &&
       h("button", {
         class: "plain-btn",

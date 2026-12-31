@@ -46,7 +46,7 @@ export function pageSize(page) {
 
 /** Each kind of item: its label, default size in mm, and its own settings. */
 export const ITEM_TYPES = {
-  map: { label: "Map", w: 150, h: 110, props: { name: "", scene: null, follow: true, view: null, scale: null, frame: true } },
+  map: { label: "Map", w: 150, h: 110, props: { name: "", scene: null, follow: true, view: null, scale: null, frame: true, printLabel: false } },
   inset: { label: "Locator map", w: 45, h: 35, props: { frame: true } },
   title: { label: "Title", w: 150, h: 12, props: { text: "Map title", size: 20, font: "sans", bold: true, align: "left", color: "#1d2125" } },
   subtitle: { label: "Subtitle", w: 150, h: 7, props: { text: "Subtitle", size: 11, font: "sans", bold: false, align: "left", color: "#3b4048" } },
@@ -452,6 +452,15 @@ export function normalizeScene(raw) {
   return null;
 }
 
+/** What a map frame is called: the name typed for it, its layer group's, or "Map 2". */
+export function mapLabel(layout, item, groups = []) {
+  if (item.name) return item.name;
+  const group = item.scene?.kind === "group" && groups.find((g) => g.id === item.scene.group);
+  if (group?.name) return group.name;
+  const maps = layout.items.filter((i) => i.type === "map");
+  return maps.length > 1 ? "Map " + (maps.findIndex((i) => i.id === item.id) + 1) : "Map";
+}
+
 /**
  * Resolves which layer IDs a map frame draws (bottom → top stack order), or
  * null when the frame mirrors whatever is shown on the main map. A group scene
@@ -502,6 +511,7 @@ function normalizeItem(raw) {
         ? { center: [...v.center], zoom: v.zoom, bearing: +v.bearing || 0, pitch: +v.pitch || 0 }
         : null;
     item.scale = raw.scale > 0 ? +raw.scale : null;
+    item.printLabel = raw.printLabel === true;
   }
   if ("frame" in t.props) item.frame = raw.frame !== false;
   if ("mapId" in t.props) item.mapId = typeof raw.mapId === "string" && raw.mapId ? raw.mapId.slice(0, 120) : null;

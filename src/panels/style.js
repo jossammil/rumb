@@ -4,6 +4,7 @@
 import { number } from "../catalog/format.js";
 import { gapNotes } from "../catalog/gaps.js";
 import { featureId } from "../core/features.js";
+import { layerCredit } from "../core/geo-layers.js";
 import { layerViewDefaults } from "../core/state.js";
 import { isShown } from "../core/stack.js";
 import { neutralColors } from "../map/basemap-style.js";
@@ -22,7 +23,7 @@ import {
   ramp,
   UNIFORM_COLOR,
 } from "../map/classify.js";
-import { legendNumber } from "../map/symbology.js";
+import { legendNumber, rangeStep } from "../map/symbology.js";
 import { SIZE_DEFAULTS, SIZE_SCALE_NAMES, sizeLegend as sizeSteps, sizer, sizeSettings, symbolPoint } from "../map/proportional.js";
 import { mapColors } from "../map/basemap-style.js";
 import { classItems, renderLegend, renderOthers, sizeLegend } from "../map/legend.js";
@@ -387,6 +388,7 @@ export function createStyle(app) {
       gradient,
       extents,
       format,
+      step: view.legendFormat?.ranges ? rangeStep(cuts.concat(valid), view.legendFormat) : null,
       edits,
       note: measure && !continuous ? methodNote(data, view.classification) : null,
       clustered,
@@ -442,7 +444,7 @@ export function createStyle(app) {
 
   /** A graduated layer's legend entries, with the reader's labels and number format. */
   const graduatedItems = (drawn) =>
-    classItems(drawn.colors, drawn.cuts, drawn.na, { format: drawn.format, labels: drawn.edits?.labels, hidden: drawn.edits?.hidden });
+    classItems(drawn.colors, drawn.cuts, drawn.na, { format: drawn.format, step: drawn.step, labels: drawn.edits?.labels, hidden: drawn.edits?.hidden });
 
   /** A compact legend entry for a shown layer that is not the focus. */
   function otherSection(l, drawn) {
@@ -596,7 +598,7 @@ export function createStyle(app) {
           ...(look && look.render !== "arcs"
             ? { name: l.name, kind: "polygon", colors: look.legend.colors, note: look.render === "hexbin" ? "points per hexagon" : "point density" }
             : otherSection(l, drawn)),
-          credit: l.meta?.credit,
+          credit: layerCredit(l),
         });
     }
     // 3D columns offer the tilt button; without any, the map lies flat again.
@@ -746,7 +748,7 @@ export function createStyle(app) {
           ramp,
           more: lg.more || 0,
           ...(lg.sizes && { sizes: lg.sizes }),
-          credit: l.meta?.credit || null,
+          credit: layerCredit(l) || null,
         };
       });
   }

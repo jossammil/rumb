@@ -322,7 +322,7 @@ export async function renderStoryHandoutPDF(
 /** Renders and triggers a browser download of the PDF story handout. */
 export async function saveStoryHandoutPDF(app, story, options = {}) {
   const res = await renderStoryHandoutPDF(app, story, options);
-  const name = (fileName((story.title || "story").toLowerCase()) || "story") + "-handout.pdf";
+  const name = fileName((story.title || "story").toLowerCase(), "story") + "-handout.pdf";
   saveBlob(new Blob([res.bytes], { type: "application/pdf" }), name);
   return res;
 }

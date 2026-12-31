@@ -16,6 +16,7 @@ import {
   QUALITATIVE_PALETTES,
   rampStops,
 } from "../map/classify.js";
+import { classText } from "../map/legend.js";
 import { classCounts, histogramBins, roundBreak, setCategoryEdit, setClassEdit } from "../map/symbology.js";
 import { $, fill, h, options, s } from "../ui/dom.js";
 
@@ -121,7 +122,11 @@ export function createSymbology(app) {
     const edits = st.classEdits;
     const edit = (key, value) => set({ classEdits: setClassEdit(state().classEdits, key, i, value) });
     const fmt = drawn.format;
-    const from = lower == null ? (drawn.extents ? fmt(drawn.extents[0]) : "") : fmt(lower);
+    // An end class the data never reaches says so, rather than "35 – 31.7".
+    const [min, max] = drawn.extents || [];
+    const noneBelow = lower == null && upper != null && min >= upper,
+      noneAbove = upper == null && lower != null && max < lower;
+    const from = noneBelow ? "none below" : lower == null ? (drawn.extents ? fmt(min) : "") : fmt(lower);
     return h(
       "div",
       { class: "class-row", "data-class": i },
@@ -140,10 +145,10 @@ export function createSymbology(app) {
       h(
         "span",
         { class: "class-range" },
-        h("span", { text: from }),
-        "–",
+        h("span", { text: noneAbove ? from + " or more (none)" : from }),
+        !noneBelow && !noneAbove && "–",
         upper == null
-          ? h("span", { text: drawn.extents ? fmt(drawn.extents[1]) : "" })
+          ? !noneAbove && h("span", { text: drawn.extents ? fmt(max) : "" })
           : h("input", {
               type: "text",
               inputmode: "decimal",
@@ -188,15 +193,7 @@ export function createSymbology(app) {
     }
     const counts = classCounts(drawn.data, drawn.cuts);
     // The text a label replaces, shown as its placeholder.
-    const auto = drawn.colors.map((_, i) =>
-      drawn.colors.length === 1
-        ? "All values"
-        : i === 0
-          ? "< " + drawn.format(drawn.cuts[0])
-          : i === drawn.cuts.length
-            ? "≥ " + drawn.format(drawn.cuts.at(-1))
-            : drawn.format(drawn.cuts[i - 1]) + "–<" + drawn.format(drawn.cuts[i]),
-    );
+    const auto = drawn.colors.map((_, i) => (drawn.colors.length === 1 ? "All values" : classText(i, drawn.cuts, drawn.format, drawn.step)));
     const items = auto.map((a) => ({ auto: a }));
     fill(
       el,
@@ -393,11 +390,12 @@ export function createSymbology(app) {
     const f = state().legendFormat || {};
     $("format-decimals").value = f.decimals == null ? "" : String(f.decimals);
     $("format-separator").checked = f.separator !== false;
+    $("format-ranges").checked = !!f.ranges;
     for (const k of ["prefix", "suffix"]) if (document.activeElement !== $("format-" + k)) $("format-" + k).value = f[k] || "";
   }
   const setFormat = (patch) => {
     const f = { decimals: null, separator: true, prefix: "", suffix: "", ...(state().legendFormat || {}), ...patch };
-    const plain = f.decimals == null && f.separator && !f.prefix && !f.suffix;
+    const plain = f.decimals == null && f.separator && !f.prefix && !f.suffix && !f.ranges;
     set({ legendFormat: plain ? null : f });
   };
 
@@ -418,6 +416,7 @@ export function createSymbology(app) {
   $("category-max").addEventListener("change", (e) => set({ categoryStyle: { ...(state().categoryStyle || {}), max: Number(e.target.value) } }));
   $("format-decimals").addEventListener("change", (e) => setFormat({ decimals: e.target.value === "" ? null : Number(e.target.value) }));
   $("format-separator").addEventListener("change", (e) => setFormat({ separator: e.target.checked }));
+  $("format-ranges").addEventListener("change", (e) => setFormat({ ranges: e.target.checked }));
   for (const k of ["prefix", "suffix"]) $("format-" + k).addEventListener("change", (e) => setFormat({ [k]: e.target.value }));
 
   /**

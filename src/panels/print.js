@@ -7,7 +7,7 @@
 // first time the panel shows.
 import { drawnIds } from "../core/stack.js";
 import { addShapeImages } from "../map/shapes.js";
-import { compose } from "../print/compose.js";
+import { compose, MAP_LABEL, MM_PER_PT } from "../print/compose.js";
 import {
   addItem,
   createLayout,
@@ -16,6 +16,7 @@ import {
   frameScale,
   frameView,
   ITEM_TYPES,
+  mapLabel,
   MAX_MAPS,
   moveItem,
   PAGE_SIZES,
@@ -82,6 +83,28 @@ export function createPrint(app) {
   stage.append(page, emptyEl);
   mount.replaceChildren(bar, h("div", { class: "print-body" }, stage, side));
 
+  // Pressing a button leaves the field being typed in, which saves the field and
+  // draws the panel again. Drawing the pressed part then would swap the button
+  // before its release, and the click would be lost: it waits for the release.
+  let pressed = null;
+  const late = new Set();
+  for (const part of [bar, side]) part.addEventListener("pointerdown", () => (pressed = part), true);
+  const released = () => {
+    if (!pressed) return;
+    // The click comes right after the release, in the same task.
+    setTimeout(() => {
+      pressed = null;
+      const parts = [...late];
+      late.clear();
+      const l = layout();
+      if (!l || !visible()) return;
+      if (parts.includes(bar)) renderBar(l);
+      if (parts.includes(side)) drawSide(l, drawSheet(l), true);
+    });
+  };
+  window.addEventListener("pointerup", released, true);
+  window.addEventListener("pointercancel", released, true);
+
   // ---- The layout in the project ----------------------------------------------------
   const layouts = () => app.state.layouts || [];
   const stored = () => layouts().find((l) => l.id === currentId) || layouts()[0] || null;
@@ -118,6 +141,7 @@ export function createPrint(app) {
 
   // ---- The bar ----------------------------------------------------------------------
   function renderBar(l) {
+    if (pressed === bar) return void late.add(bar);
     const add = h("button", { class: "small-btn", id: "print-add", type: "button", "aria-haspopup": "menu", title: "Add an item to the page" }, icon("plus", 16), "Add");
     add.onclick = () =>
       openMenu(
@@ -208,14 +232,12 @@ export function createPrint(app) {
   const env = (l) => ({ ...printEnv(app, l, frameInfoFor(l)), measure, encode: (t) => String(t ?? "") });
   const frameInfoFor = (l) => frameInfo(l, app.atlas);
 
-  function mapTitle(l, item) {
-    if (item.name) return item.name;
-    if (item.scene?.kind === "group") {
-      const g = (app.state.groups || []).find((x) => x.id === item.scene.group);
-      if (g?.name) return g.name;
-    }
-    const maps = l.items.filter((i) => i.type === "map");
-    return maps.length > 1 ? "Map " + (maps.findIndex((i) => i.id === item.id) + 1) : "Map";
+  const mapTitle = (l, item) => mapLabel(l, item, app.state.groups);
+  /** A map frame's grip: its name, or the label as it prints when that is on. */
+  function gripFor(l, item) {
+    const grip = h("span", { class: "print-grip" + (item.printLabel ? " printed" : ""), title: "Drag to move the map frame", text: mapTitle(l, item) });
+    if (item.printLabel) Object.assign(grip.style, { fontSize: px(MAP_LABEL.size * MM_PER_PT), padding: px(MAP_LABEL.padY) + " " + px(MAP_LABEL.padX) });
+    return grip;
   }
 
   /** Draws everything but the map frames on the sheet; returns compose's warnings. */
@@ -256,7 +278,7 @@ export function createPrint(app) {
           dataset: { item: item.id },
         });
         place(box, item);
-        if (item.type === "map") box.append(h("span", { class: "print-grip", title: "Drag to move the map frame", text: mapTitle(l, item) }));
+        if (item.type === "map") box.append(gripFor(l, item));
         if (item.id === selected && !item.locked) box.append(...HANDLES.map((handle) => h("span", { class: "print-handle h-" + handle, dataset: { handle } })));
         return box;
       }),
@@ -494,11 +516,11 @@ export function createPrint(app) {
     const box = e.target.closest(".print-item");
     if (!box) return;
     const id = box.dataset.item;
+    const handle = e.target.dataset.handle || null;
+    select(id);
     const l = stored(),
       item = itemOf(id, l);
     if (!item) return;
-    if (selected !== id) select(id);
-    const handle = e.target.dataset.handle || null;
     if (item.locked || e.button !== 0) {
       focusItem(id);
       return;
@@ -625,6 +647,8 @@ export function createPrint(app) {
   });
 
   function select(id) {
+    // Text still being typed is saved before its field goes.
+    if (side.contains(document.activeElement)) document.activeElement.blur();
     if (selected === id) return;
     selected = id;
     const l = layout();
@@ -700,7 +724,18 @@ export function createPrint(app) {
       const auto = item.type === "credits" ? "Automatic: each shown layer's source" : item.type === "date" ? "Automatic: today's date" : "";
       const text = h("textarea", { id: "print-text", rows: item.type === "text" ? "6" : "2", placeholder: auto });
       text.value = item.text ?? "";
-      text.oninput = debounce(() => set({ text: text.value === "" && auto ? null : text.value }, true), 300);
+      // Saved shortly after the last key, or at once on leaving the box: a drag starts from the saved layout.
+      let typing = 0;
+      const save = () => {
+        clearTimeout(typing);
+        typing = 0;
+        set({ text: text.value === "" && auto ? null : text.value }, true);
+      };
+      text.oninput = () => {
+        clearTimeout(typing);
+        typing = setTimeout(save, 300);
+      };
+      text.onblur = () => typing && save();
       parts.push(
         field("Text", text),
         h("div", { class: "print-row" }, field("Size, pt", num(item.size, (v) => set({ size: v }), { min: 3, max: 144, step: 0.5, id: "print-text-size" })), field("Colour", (() => {
@@ -790,6 +825,7 @@ export function createPrint(app) {
           h("button", { class: "small-btn", type: "button", id: "print-zoom-main", text: "Zoom map to frame", onclick: () => zoomMainToFrame(stored() || l, itemOf(item.id, stored()) || item) }),
         ),
         h("label", { class: "print-check" }, check(item.frame, (v) => set({ frame: v })), "Frame line"),
+        h("label", { class: "print-check" }, check(item.printLabel, (v) => set({ printLabel: v }), "print-map-label"), "Print this label"),
       );
     }
     if (item.type === "inset") parts.push(h("p", { class: "print-note", text: "The base map of the region around the map frame, with the frame outlined." }), h("label", { class: "print-check" }, check(item.frame, (v) => set({ frame: v })), "Frame line"));
@@ -958,7 +994,7 @@ export function createPrint(app) {
     placeFrames(l);
     placeInset(l);
     // Not while a field is being typed in: drawing the settings again would lose it.
-    if (!side.contains(document.activeElement)) renderSide(l, warnings);
+    if (!side.contains(document.activeElement)) drawSide(l, warnings);
   }
 
   /** Draws the panel again; keepFocus leaves the settings alone while a field in them has focus. */
@@ -980,7 +1016,13 @@ export function createPrint(app) {
     placeFrames(l);
     placeInset(l);
     if (selected && !itemOf(selected, l)) selected = null;
-    if (keepFocus && side.contains(document.activeElement)) renderPreflight(l, warnings);
+    drawSide(l, warnings, keepFocus);
+  }
+
+  /** Draws the settings, or only what to check while a field in them keeps the focus. */
+  function drawSide(l, warnings, keepFocus) {
+    if (pressed === side) late.add(side);
+    else if (keepFocus && side.contains(document.activeElement)) renderPreflight(l, warnings);
     else renderSide(l, warnings);
   }
 

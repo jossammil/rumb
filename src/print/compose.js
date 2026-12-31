@@ -28,6 +28,7 @@ const BASELINE = 0.86;
  *   encode(text) → the text the writer can draw
  *   legends: [{ id, name, kind, title, items, ramp, more }] (panels/style.js legendSpecs)
  *   frames: { map: { scale, bearing } | null, inset: … | null }
+ *   mapLabels: { [item id]: the name a map frame prints when its label is on }
  *   credits, date: text for credits and date items left empty
  */
 export function compose(layout, env) {
@@ -41,6 +42,7 @@ export function compose(layout, env) {
     if (item.type === "map" || item.type === "inset") {
       ops.push({ op: "frame", id: item.id, x: item.x, y: item.y, w: item.w, h: item.h });
       if (item.frame) ops.push({ op: "rect", x: item.x, y: item.y, w: item.w, h: item.h, stroke: INK.ink, width: 0.3 });
+      if (item.printLabel) mapLabelBox(ops, env, item);
     } else if (item.type === "legend") legend(ops, env, item, warn);
     else if (item.type === "scalebar") bar(ops, env, item, warn);
     else if (item.type === "north") north(ops, env, item);
@@ -61,6 +63,19 @@ const label = (item) => {
   const names = { map: "the map", inset: "the locator map", title: "the title", subtitle: "the subtitle", text: "a text box", legend: "the legend", scalebar: "the scale bar", north: "the north arrow", image: "an image", credits: "the credits", date: "the date" };
   return names[item.type] || item.type;
 };
+
+/** A map frame's label: bold text on paper in the frame's top-left corner. Sizes in points and mm. */
+export const MAP_LABEL = { size: 9, padX: 1.5, padY: 0.7 };
+function mapLabelBox(ops, env, item) {
+  const st = { font: "sans", bold: true, size: MAP_LABEL.size };
+  const text = fitText(env.encode(env.mapLabels?.[item.id] || item.name || "Map"), item.w - 2 * MAP_LABEL.padX, (t) => env.measure(t, st));
+  if (!text) return;
+  const pt = st.size * MM_PER_PT;
+  const w = env.measure(text, st) + 2 * MAP_LABEL.padX,
+    h = pt * 1.2 + 2 * MAP_LABEL.padY;
+  ops.push({ op: "rect", x: item.x, y: item.y, w, h, fill: INK.paper, stroke: INK.ink, width: 0.2 });
+  ops.push({ op: "text", x: item.x + MAP_LABEL.padX, y: item.y + MAP_LABEL.padY + pt * BASELINE, text, ...st, color: INK.ink });
+}
 
 /** Wrapped text in a box; true when some of it did not fit. */
 function textBlock(ops, env, box, text, style) {

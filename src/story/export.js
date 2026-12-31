@@ -332,7 +332,7 @@ export async function exportStory(app, story, { progress = () => {}, notes = fal
 
   progress("Assembling the story file…");
   const parts = { title: story.title, playerJs, playerCss, story: exportedStory, assets, tileOrigins, thirdParty, made };
-  const name = fileName((story.title || "story").toLowerCase()) || "story";
+  const name = fileName((story.title || "story").toLowerCase(), "story");
   const about = {
     name,
     sceneCount: story.scenes.length,
