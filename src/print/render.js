@@ -7,6 +7,7 @@
 // compose.js's operations: on a canvas here (PNG), or by print/pdf.js.
 import { mapColors } from "../map/basemap-style.js";
 import { addShapeImages } from "../map/shapes.js";
+import { fileName as safeName } from "../core/file-name.js";
 import { drawnIds } from "../core/stack.js";
 import { saveBlob } from "../ui/dom.js";
 import { compose, MM_PER_PT } from "./compose.js";
@@ -350,8 +351,4 @@ export async function savePNG(app, layout, dpi, options) {
 
 /** A file name from a layout's name: "map-layout.pdf". */
 export const fileName = (layout, ext) =>
-  (layout.name || "layout")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 60) + "." + ext;
+  safeName((layout.name || "layout").toLowerCase(), "layout") + "." + ext;
