@@ -24,7 +24,9 @@ import {
   removeScene,
   sceneLabel,
   updateScene,
+  statText,
   updateStory,
+  withoutNotes,
 } from "../src/story/core/model.js";
 import {
   ANNOTATION_KINDS,
@@ -481,6 +483,26 @@ test("model supports text slides, video stages, scene annotations, and live-pres
   assert.equal(keyAction("w"), "blank-white");
   assert.equal(keyAction("c"), "captions");
   assert.equal(keyAction("m"), "mute");
+});
+
+test("a slide can carry one big number, checked, named and printed", () => {
+  const stat = { value: " 1 in 4 ", label: "children live in poverty", size: 900 };
+  const slide = normalizeScene({ id: "s1", title: "", narrative: "**Since** 2020.", stage: { type: "text", stat } });
+  assert.deepEqual(slide.stage, { type: "text", align: "left", stat: { value: "1 in 4", label: "children live in poverty" } });
+  assert.equal(statText(slide.stage), "1 in 4 children live in poverty");
+  assert.equal(sceneLabel(slide, 0), "1 in 4 children live in poverty");
+  assert.equal(normalizeScene({ id: "s2", stage: { type: "text", stat: { value: "9".repeat(90), label: 4 } } }).stage.stat.value.length, 40);
+  assert.equal("stat" in normalizeScene({ id: "s3", stage: { type: "text", stat: "24%" } }).stage, false);
+  assert.equal(sceneLabel(normalizeScene({ id: "s4", stage: { type: "text", stat: {} } }), 0), "Slide");
+  const story = { title: "T", scenes: [slide] };
+  assert.equal(makePresenterState(story, 0).current.narrative, "1 in 4 children live in poverty · Since 2020.");
+  assert.equal(planHandoutPages(story).pages[0].slots[0].stat, "1 in 4 children live in poverty");
+});
+
+test("a story without its notes keeps everything else, and the story itself is not changed", () => {
+  const story = { title: "T", scenes: [{ id: "a", title: "A", notes: "Say this" }, { id: "b", title: "B", notes: "" }] };
+  assert.deepEqual(withoutNotes(story), { title: "T", scenes: [{ id: "a", title: "A", notes: "" }, { id: "b", title: "B", notes: "" }] });
+  assert.equal(story.scenes[0].notes, "Say this");
 });
 
 test("captions.js parses, formats and looks up WebVTT cues safely", () => {

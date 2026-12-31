@@ -5779,6 +5779,26 @@ await check("bridge-peers", async () => {
     const note = await p.locator("#dialog-content form").textContent();
     expect(/scratchy can't take layers/.test(note) === !takesLayers, "note with " + name + " paired: " + note.slice(0, 200));
   }
+  // The DENR paired above never answers (it only said hello), so a new tab takes its place within seconds.
+  const room = "55555555-6666-7777-8888-999999999999";
+  await p.evaluate((r) => {
+    window.__late = new BroadcastChannel("rumb-denr-v1-" + r);
+    window.__late.postMessage({ type: "hello", side: "denr", id: crypto.randomUUID(), capabilities: { version: 1, app: "scratchy", actions: [] } });
+  }, room);
+  await p.locator("#dialog [role=status]", { hasText: "scratchy connected" }).waitFor({ timeout: 6000 });
+  // A second rumb in that room is told who has DENR's place.
+  const second = await p.context().newPage();
+  const other = "66666666-7777-8888-9999-000000000000";
+  await second.goto(base + "?bridge=" + other);
+  await ready(second);
+  await second.evaluate((r) => {
+    window.__denr = new BroadcastChannel("rumb-denr-v1-" + r);
+    window.__denr.onmessage = ({ data: m }) =>
+      m.type === "hello" && window.__denr.postMessage({ type: "busy", side: "denr", id: "11111111-1111-1111-1111-111111111111", to: m.id, app: "DENR", peer: "Story Studio" });
+    window.__denr.postMessage({ type: "busy", side: "denr", id: "11111111-1111-1111-1111-111111111111", app: "DENR", peer: "Story Studio" });
+  }, other);
+  await second.evaluate(() => window.rumb.runCommand("connect-denr"));
+  await second.locator("#dialog [role=status]", { hasText: "DENR is paired with Story Studio. Disconnect Story Studio first." }).waitFor();
   await p.context().close();
 });
 
@@ -5900,6 +5920,167 @@ await check("story-export", async () => {
     await ctx.close();
     await rm(tmpDir, { recursive: true, force: true });
   }
+});
+
+/** A story of slides, pictures and tables, exported and opened from its file: `read(page)` looks at it. */
+async function openExported(stories, { before, name = "story", password } = {}, read) {
+  const p = await openPage();
+  await p.evaluate((list) => window.rumb.app.store.set({ stories: list }), stories);
+  await p.evaluate(() => window.rumb.runCommand("story"));
+  await p.click("#story-export");
+  await p.locator("#story-export-size").waitFor({ timeout: 30000 });
+  if (before) await before(p);
+  if (password) {
+    await p.locator("#story-export-protect summary").click();
+    await p.fill("#story-export-pass", password);
+  }
+  const [download] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-download")]);
+  const dir = await mkdtemp(path.join(tmpdir(), "rumb-story-"));
+  const file = path.join(dir, download.suggestedFilename());
+  await download.saveAs(file);
+  await p.context().close();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const sp = await ctx.newPage();
+    sp.on("pageerror", (err) => errors.push(name + ": " + err.message));
+    await sp.goto(pathToFileURL(file).href, { waitUntil: "domcontentloaded" });
+    return await read(sp, await readFile(file, "utf8"), download.suggestedFilename());
+  } finally {
+    await ctx.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+const pictureOf = (w, h) =>
+  "data:image/svg+xml;base64," +
+  Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#2f6fde"/></svg>`).toString("base64");
+const sceneOf = (id, title, stage, rest = {}) => ({ id, title, stage, narrative: "", notes: "", transition: { kind: "jump", ms: 0 }, advance: { kind: "click", seconds: 8 }, annotations: [], ...rest });
+
+await check("story-stages", async () => {
+  const story = {
+    id: "story1",
+    title: "Stages",
+    subtitle: "",
+    author: "",
+    layout: "tour",
+    scenes: [
+      sceneOf("s1", "Tall", { type: "image", src: pictureOf(900, 2400), alt: "Tall", source: "DENR" }, { narrative: "Beside it." }),
+      sceneOf("s2", "Wide", { type: "image", src: pictureOf(3200, 900), alt: "Wide", source: "DENR" }),
+      sceneOf("s3", "Counties", {
+        type: "table",
+        columns: ["County", "Total population", "Median household income", "People below the poverty level", "People without health insurance", "Adults with high blood pressure", "Adults with diabetes"],
+        rows: Array.from({ length: 40 }, (_, i) => ["County " + (i + 1), 10000 + i, 41000 + i, 21.5, 12.4, 41.2, 14.9]),
+        caption: "Counties",
+        source: "DENR",
+      }, { narrative: "Seven columns beside the text." }),
+      sceneOf("s4", "The slide", { type: "text", align: "left" }, { narrative: "# First\n\nText.\n\n## Second\n\nText.\n\n### Third\n\nText." }),
+    ],
+  };
+  await openExported([story], { name: "story-stages" }, async (sp) => {
+    const fits = (selector) =>
+      sp.evaluate((sel) => {
+        const img = document.querySelector(sel).getBoundingClientRect();
+        const bar = document.querySelector(".sp-bar").getBoundingClientRect();
+        const card = document.querySelector(".sp-card");
+        return { top: img.top, bottom: img.bottom, left: img.left, right: img.right, ratio: img.width / img.height, bar: bar.top, card: card.offsetParent ? card.getBoundingClientRect().left : innerWidth, cardWidth: card.offsetWidth };
+      }, selector);
+    await sp.locator('.sp-figure img[alt="Tall"]').waitFor();
+    const tall = await fits(".sp-figure img");
+    expect(tall.top >= 0 && tall.bottom <= tall.bar && Math.abs(tall.ratio - 0.375) < 0.01, "the tall picture does not fit: " + JSON.stringify(tall));
+    expect(tall.cardWidth === 416, "the card is " + tall.cardWidth + " px wide, 416 in rumb");
+    await shot("story-stages-tall", sp);
+    await sp.keyboard.press("ArrowRight");
+    await sp.locator('.sp-figure img[alt="Wide"]').waitFor();
+    const wide = await fits(".sp-figure img");
+    expect(wide.left >= 0 && wide.right <= wide.card && Math.abs(wide.ratio - 3200 / 900) < 0.02, "the wide picture does not fit: " + JSON.stringify(wide));
+    await sp.keyboard.press("ArrowRight");
+    await sp.locator(".sp-table th").first().waitFor();
+    const table = await sp.evaluate(() => {
+      const box = document.querySelector(".sp-table-scroll");
+      const names = [...document.querySelectorAll(".sp-table tbody td:first-child")];
+      return { over: box.scrollWidth - box.clientWidth, tallest: Math.max(...names.map((td) => td.offsetHeight)), text: document.querySelector(".sp-table-card").textContent };
+    });
+    await shot("story-stages-table", sp);
+    expect(table.over <= 0, "seven columns run " + table.over + " px past the table");
+    expect(table.tallest < 34, "a short county name takes two lines: " + table.tallest + " px");
+    expect(!table.text.includes("DENR"), "the table names the app it came from");
+    await sp.keyboard.press("ArrowRight");
+    await sp.locator(".sp-slide h3").waitFor();
+    const sizes = await sp.evaluate(() => ["h1", "h3", "h4", "h5", "p"].map((t) => parseFloat(getComputedStyle(document.querySelector(".sp-slide-inner " + t)).fontSize)));
+    await shot("story-stages-slide", sp);
+    expect(sizes.every((v, i) => !i || v < sizes[i - 1]) && sizes[1] > 1.5 * sizes[4], "heading sizes: " + sizes);
+  });
+});
+
+await check("story-big-number", async () => {
+  const p = await openPage();
+  await p.evaluate(() => window.rumb.runCommand("story"));
+  await p.click("#story-start");
+  await p.click("#story-add-more");
+  await p.locator('[role="menuitem"]', { hasText: "Big number slide" }).click();
+  // The number is chosen, ready to be typed over.
+  await p.waitForFunction(() => document.activeElement?.id === "story-stat-value");
+  await p.keyboard.type("24.8%");
+  await p.fill("#story-stat-label", "of children live in poverty");
+  await p.fill("#story-scene-text", "Up from 22% in 2020.");
+  const scene = await p.evaluate(() => window.rumb.state.stories[0].scenes[1]);
+  expect(scene.stage.stat.value === "24.8%" && scene.stage.stat.label === "of children live in poverty", "saved: " + JSON.stringify(scene.stage));
+  expect((await p.locator(".story-scene-label").nth(1).textContent()) === "24.8% of children live in poverty", "the scene list does not name the number");
+  await p.click("#story-present");
+  await p.locator(".story-player .sp-count", { hasText: "1 / 2" }).waitFor();
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-stat-value", { hasText: "24.8%" }).waitFor({ state: "visible" });
+  await shot("story-big-number", p);
+  const seen = async () => p.evaluate(() => {
+    const v = document.querySelector(".sp-stat-value"), r = document.createRange();
+    r.selectNodeContents(v);
+    const text = r.getBoundingClientRect(), box = document.querySelector(".sp-slide-inner").getBoundingClientRect();
+    return { size: parseFloat(getComputedStyle(v).fontSize), lines: Math.round(v.offsetHeight / parseFloat(getComputedStyle(v).lineHeight)), over: Math.round(text.right - box.right), body: parseFloat(getComputedStyle(document.querySelector(".sp-slide-inner")).fontSize) };
+  });
+  const short = await seen();
+  expect(short.size > 5 * short.body && short.lines === 1 && short.over <= 0, "a short number: " + JSON.stringify(short));
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(() => !document.querySelector(".story-player"));
+  await p.fill("#story-stat-value", "$41,234,567,890");
+  await p.click("#story-present");
+  await p.locator(".story-player .sp-count", { hasText: "1 / 2" }).waitFor();
+  await p.keyboard.press("ArrowRight");
+  await p.locator(".sp-stat-value", { hasText: "$41,234" }).waitFor({ state: "visible" });
+  const long = await seen();
+  expect(long.lines === 1 && long.over <= 0 && long.size > 2 * long.body, "a long number: " + JSON.stringify(long));
+  await p.context().close();
+});
+
+await check("story-notes", async () => {
+  const secret = "Say it slowly, then pause";
+  const story = { id: "story1", title: "Notes", subtitle: "", author: "", layout: "tour", scenes: [sceneOf("s1", "One", { type: "title" }, { notes: secret }), sceneOf("s2", "Two", { type: "text", align: "left" })] };
+  const notesIn = (sp) => sp.evaluate(() => ({ button: document.querySelector(".sp-notes-btn").offsetParent !== null, text: document.querySelector(".sp-notes").textContent + document.querySelector(".sp-scroll").textContent }));
+  await openExported([story], { name: "story-notes" }, async (sp, html) => {
+    expect(!html.includes(secret), "the exported file holds the presenter notes");
+    await sp.locator(".story-player").waitFor();
+    expect(!(await notesIn(sp)).button, "a story without notes shows the notes button");
+  });
+  // A passphrase does not hide them from the people it is given to.
+  await openExported([story], { name: "story-notes", password: "delta" }, async (sp) => {
+    await sp.fill("#sm-pass", "delta");
+    await sp.click("#sm-unlock");
+    await sp.locator(".story-player").waitFor();
+    const seen = await notesIn(sp);
+    expect(!seen.button && !seen.text.includes(secret), "the protected file holds the presenter notes");
+  });
+  const before = async (p) => {
+    expect((await p.locator("#story-export-dialog").textContent()).includes("Include presenter notes (1 scene)"), "the dialog does not count the notes");
+    const [zip] = await Promise.all([p.waitForEvent("download"), p.click("#story-export-folder")]);
+    const { ZipReader, Uint8ArrayReader, TextWriter } = await import("@zip.js/zip.js");
+    const files = await new ZipReader(new Uint8ArrayReader(new Uint8Array(await readFile(await zip.path())))).getEntries();
+    for (const f of files) if (/\.(html|json|js|txt|md)$/.test(f.filename)) expect(!(await f.getData(new TextWriter())).includes(secret), f.filename + " in the folder holds the presenter notes");
+    await p.check("#story-export-notes");
+  };
+  await openExported([story], { name: "story-notes", before }, async (sp, html) => {
+    expect(html.includes(secret), "the notes were asked for and are missing");
+    await sp.locator(".story-player").waitFor();
+    await sp.click(".sp-notes-btn");
+    await sp.locator(".sp-notes", { hasText: secret }).waitFor({ state: "visible" });
+  });
 });
 
 await check("story-annotations", async () => {

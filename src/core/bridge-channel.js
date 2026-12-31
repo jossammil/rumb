@@ -12,6 +12,11 @@
 // side "map" (it receives layers and story scenes: rumb, Story Studio), the
 // other "denr" (it sends them: DENR, scratchy). hello and ack carry each side's
 // capabilities; then either side may send a request and gets one reply.
+//
+// A pair stays a pair. A third tab's hello makes the paired tab ask its peer
+// whether it is still there: if it answers, the third tab hears `busy`, with
+// both apps' names; if not (it crashed, or its tab sleeps), the third takes its
+// place. A version from before `busy` ignores it.
 
 export const BRIDGE_VERSION = 1;
 export const BRIDGE_CHANNEL_PREFIX = "rumb-denr-v1-";
@@ -22,6 +27,8 @@ export const BRIDGE_MAX_PARQUET_BYTES = 128 * 1024 * 1024;
 /** How long a silent peer, or a request without a reply, is waited for. */
 const PATIENCE = 150000;
 const HELLO_EVERY = 7000;
+/** How long the peer has to answer when another tab asks for its place. */
+const CHECK = 3000;
 
 /* ---------- rooms and links ---------- */
 
@@ -54,6 +61,10 @@ export const peerName = (caps, fallback) => (typeof caps?.app === "string" && ca
 
 /** Whether the peer answers `action`. One from before the list is asked as before. */
 export const peerTakes = (caps, action) => !Array.isArray(caps?.actions) || caps.actions.includes(action);
+
+/** What to say when the tab at the other end is paired already (see `onBusy`). */
+export const busyText = ({ app, peer, same }) =>
+  app + " is paired with " + (same ? "another " + peer + " tab. Disconnect that tab first." : peer + ". Disconnect " + peer + " first.");
 
 /* ---------- transfer limits ---------- */
 
@@ -144,20 +155,34 @@ export function storyScenePayload(scene = {}, caps = {}) {
  * other side. `receive(action, value)` answers the peer's requests, one at a
  * time; `onChange(online, capabilities)` hears when the peer comes and goes.
  * `capabilities` is what this app tells the peer about itself: its name (`app`),
- * the `actions` it answers, and whatever those need.
+ * the `actions` it answers, and whatever those need. `onBusy(who)` hears that the
+ * other side is paired with another tab (`who` for busyText), and null once that
+ * is over.
  */
-export function openBridgeChannel(room, side, receive, onChange = () => {}, { Channel = globalThis.BroadcastChannel, capabilities = {} } = {}) {
+export function openBridgeChannel(
+  room,
+  side,
+  receive,
+  onChange = () => {},
+  { Channel = globalThis.BroadcastChannel, capabilities = {}, onBusy = () => {} } = {},
+) {
   if (!isBridgeRoom(room)) throw new Error("Open a fresh bridge link.");
   if (typeof Channel !== "function") throw new Error("This browser does not support BroadcastChannel.");
   const ch = new Channel(BRIDGE_CHANNEL_PREFIX + room);
   const id = crypto.randomUUID();
   const own = { version: BRIDGE_VERSION, ...capabilities };
-  const fallback = side === "map" ? "DENR" : "RUMB";
+  const fallback = side === "map" ? "DENR" : "RUMB",
+    self = side === "map" ? "RUMB" : "DENR";
   let peer = null,
     peerCaps = {},
     lastSeen = 0,
-    working = false;
+    working = false,
+    checking = null,
+    busy = null,
+    quiet = 0;
   const pending = new Map();
+  // Tabs that said hello while this one was paired, by id.
+  const callers = new Map();
   const post = (type, rest = {}) => ch.postMessage({ type, side, id, ...rest });
   function disconnect() {
     const was = !!peer;
@@ -170,24 +195,71 @@ export function openBridgeChannel(room, side, receive, onChange = () => {}, { Ch
   }
   function hello() {
     if (peer && Date.now() - lastSeen > PATIENCE && !pending.size && !working) disconnect();
+    // The busy tab repeats itself while this one asks; silence means it has gone.
+    if (busy && ++quiet > 2) hearBusy(null);
+    post("hello", { to: peer, capabilities: own });
+  }
+  function hearBusy(who) {
+    const changed = busy?.app !== who?.app || busy?.peer !== who?.peer;
+    busy = who;
+    quiet = 0;
+    if (changed) onBusy(busy);
+  }
+  /** Pairs with the tab that sent `m` (a hello or an ack), or hears from it again. */
+  function meet(m) {
+    lastSeen = Date.now();
+    if (m.capabilities && typeof m.capabilities === "object") peerCaps = m.capabilities;
+    const met = !peer;
+    peer = m.id;
+    // Answer first: onChange may send a request at once, and the other side
+    // drops one that comes before it knows its peer.
+    if (m.type === "hello") post("ack", { to: peer, capabilities: own });
+    if (!met) return;
+    hearBusy(null);
+    onChange(true, peerCaps);
+  }
+  /** Answers the tabs waiting for the peer's place: the first gets it if it is `free`, the others hear who has it. */
+  function settle(free) {
+    clearTimeout(checking);
+    checking = null;
+    const waiting = [...callers.values()];
+    callers.clear();
+    if (free && waiting.length) {
+      // A peer that only slept learns that it was replaced.
+      if (peer) post("bye", { to: peer });
+      disconnect();
+      meet(waiting.shift());
+    }
+    for (const m of waiting) post("busy", { to: m.id, app: own.app, peer: peerName(peerCaps, fallback) });
+  }
+  /** A message from a tab that is not the peer, while there is one. */
+  function heardOther(m) {
+    if (m.type === "bye") return callers.delete(m.id);
+    // It takes this tab for its peer: two tabs answered one hello, or it slept while another took its place.
+    if (m.to) return m.type === "busy" || m.type === "reply" || post("bye", { to: m.id });
+    if (m.type !== "hello") return;
+    callers.set(m.id, m);
+    if (checking) return;
+    // During a transfer the peer keeps its place: it may be too occupied to answer.
+    checking = setTimeout(() => settle(!pending.size && !working), CHECK);
     post("hello", { to: peer, capabilities: own });
   }
   ch.onmessage = async ({ data: m }) => {
-    if (!m || m.side !== (side === "map" ? "denr" : "map") || (m.to && m.to !== id) || (peer && peer !== m.id)) return;
-    if (m.type === "hello" || m.type === "ack") {
-      lastSeen = Date.now();
-      if (m.capabilities && typeof m.capabilities === "object") peerCaps = m.capabilities;
-      const met = !peer;
-      peer = m.id;
-      // Answer first: onChange may send a request at once, and the other side
-      // drops one that comes before it knows its peer.
-      if (m.type === "hello") post("ack", { to: peer, capabilities: own });
-      if (met) onChange(true, peerCaps);
-      return;
+    if (!m || m.side !== (side === "map" ? "denr" : "map") || (m.to && m.to !== id)) return;
+    if (peer && peer !== m.id) return void heardOther(m);
+    if (m.type === "busy") {
+      disconnect();
+      const holder = peerName({ app: m.peer }, self);
+      return hearBusy({ app: peerName(m, fallback), peer: holder, same: holder === peerName(own, self) });
     }
+    if (peer && m.type === "bye") {
+      disconnect();
+      return settle(true);
+    }
+    if (checking) settle(false);
+    if (m.type === "hello" || m.type === "ack") return meet(m);
     if (!peer) return;
     lastSeen = Date.now();
-    if (m.type === "bye") return disconnect();
     if (m.type === "reply") {
       const wait = pending.get(m.req);
       if (wait) {
@@ -212,6 +284,7 @@ export function openBridgeChannel(room, side, receive, onChange = () => {}, { Ch
   const onHide = () => close();
   function close() {
     clearInterval(timer);
+    clearTimeout(checking);
     try {
       post("bye", { to: peer });
       ch.close();
@@ -229,6 +302,10 @@ export function openBridgeChannel(room, side, receive, onChange = () => {}, { Ch
     },
     get peerCapabilities() {
       return peerCaps;
+    },
+    /** Who has the other side's place, for busyText, or null. */
+    get busy() {
+      return busy;
     },
     request(action, value) {
       if (!peer) return Promise.reject(new Error("The other tab is disconnected. Open both in the same browser and connect them."));

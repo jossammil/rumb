@@ -3,7 +3,7 @@
 // app.bridge, and lets the user send the active layer (or selection) to DENR
 // as a data frame or sf object using binary Parquet+WKB or JSON.
 import { BRIDGE_CAPABILITIES } from "../core/bridge.js";
-import { bridgeUrl, isBridgeRoom, openBridgeChannel, parseBridgeRoom, peerName, peerTakes } from "../core/bridge-channel.js";
+import { bridgeUrl, busyText, isBridgeRoom, openBridgeChannel, parseBridgeRoom, peerName, peerTakes } from "../core/bridge-channel.js";
 import { $, h, options } from "../ui/dom.js";
 
 let session = null;
@@ -48,7 +48,7 @@ export function connectBridge(app, room = crypto.randomUUID(), onState = () => {
       app.notify(online ? "Connected to " + paired + "." : paired + " disconnected.");
       notifyState(online, caps);
     },
-    { capabilities: BRIDGE_CAPABILITIES },
+    { capabilities: BRIDGE_CAPABILITIES, onBusy: () => notifyState(channel.connected, channel.peerCapabilities) },
   );
   session = { room, channel, listeners };
   return session;
@@ -162,8 +162,11 @@ export function openBridge(app) {
 
   function syncState(online, caps) {
     const takesLayers = peerTakes(caps, "object");
+    const { busy } = active.channel;
     statusEl.textContent = !online
-      ? "Waiting for a DENR tab in this browser profile. Open DENR connected or paste the link into DENR."
+      ? busy
+        ? busyText(busy)
+        : "Waiting for a DENR tab in this browser profile. Open DENR connected or paste the link into DENR."
       : takesLayers
         ? nameOf(caps) + " connected" + (caps?.parquet ? " · binary Parquet ready" : " · JSON mode")
         : nameOf(caps) + " connected. It can add scenes to your stories.";

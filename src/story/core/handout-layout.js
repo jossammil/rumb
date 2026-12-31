@@ -3,7 +3,7 @@
 // 1-up ("slides", landscape) and 2-up ("two-up", portrait) handouts.
 // Pure (no DOM): unit-tested in tests/story.test.js.
 import { plainText } from "./markdown.js";
-import { sceneLabel } from "./model.js";
+import { sceneLabel, statText } from "./model.js";
 
 export const HANDOUT_PAPERS = {
   letter: { w: 215.9, h: 279.4, label: "US Letter" },
@@ -50,6 +50,7 @@ export function planHandoutPages(story, { mode = "slides", paper = "letter", inc
         sceneIndex,
         scene,
         label: sceneLabel(scene, sceneIndex),
+        stat: statText(scene.stage),
         narrative: plainText(scene.narrative || ""),
         notes: notesText,
         box: { x: margin, y: top, w: innerW, h: slotH },

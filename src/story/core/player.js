@@ -56,6 +56,14 @@ export function stepIndex(action, i, n) {
 /** "Scene 2 of 5: The coast", for screen readers. */
 export const announcement = (scene, i, n) => "Scene " + (i + 1) + " of " + n + ": " + sceneLabel(scene, i);
 
+/** A slide's big number over what it counts. Longer ones are drawn smaller, to stay on one line. */
+function statEl(stat) {
+  if (!stat?.value) return stat?.label ? h("p", { class: "sp-stat-label", text: stat.label }) : null;
+  const value = h("strong", { class: "sp-stat-value", text: stat.value });
+  value.style.setProperty("--sp-stat-length", String(Math.max(3, stat.value.length)));
+  return h("p", { class: "sp-stat" }, value, stat.label ? h("span", { class: "sp-stat-label", text: stat.label }) : null);
+}
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const markdown = (text) => toNodes(parseMarkdown(text || ""), h);
 const rumbHref = (scene) => (typeof scene?.stage?.rumbUrl === "string" && SAFE_HTTP.test(scene.stage.rumbUrl) ? scene.stage.rumbUrl : null);
@@ -200,6 +208,8 @@ export function createPlayer(
   const prevBtn = button("sp-prev", "Previous scene", "chevron-left", () => go(index - 1), "←");
   const nextBtn = button("sp-next", "Next scene", "chevron-right", () => go(index + 1), "→");
   const notesBtn = button("sp-notes-btn", "Presenter notes", "list", () => toggleNotes(), "S");
+  // An export leaves the notes out unless its author keeps them.
+  notesBtn.hidden = !scenes.some((s) => s.notes);
   const presenterBtn = h("button", {
     class: "sp-btn sp-presenter-btn",
     type: "button",
@@ -633,7 +643,11 @@ export function createPlayer(
           h(
             "tr",
             null,
-            row.map((cell) => h("td", { text: cell == null ? "" : String(cell) })),
+            // Headings wrap, so a short name in the first column is kept on one line.
+            row.map((cell, i) => {
+              const text = cell == null ? "" : String(cell);
+              return h("td", { class: !i && text.length <= 24 ? "sp-td-name" : null, text });
+            }),
           ),
         ),
       );
@@ -647,13 +661,12 @@ export function createPlayer(
         "div",
         { class: "sp-table-meta" },
         stageData.caption ? h("span", { class: "sp-table-caption", text: stageData.caption }) : null,
-        stageData.source ? h("span", { class: "sp-table-source", text: stageData.source }) : null,
         countEl,
       ),
       search,
     );
     tableWrap.replaceChildren(
-      h("div", { class: "sp-table-card" }, headBar, h("div", { class: "sp-table-scroll" }, h("table", { class: "sp-table" }, thead, tbody))),
+      h("div", { class: "sp-table-card" }, headBar, h("div", { class: "sp-table-scroll" }, h("table", { class: "sp-table" + (stageData.columns.length > 5 ? " sp-table-many" : "") }, thead, tbody))),
     );
   }
 
@@ -814,6 +827,7 @@ export function createPlayer(
           "div",
           { class: "sp-slide-inner" },
           scene.title ? h("h1", { text: scene.title }) : null,
+          statEl(scene.stage.stat),
           ...markdown(text),
         ),
       );

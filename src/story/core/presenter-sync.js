@@ -3,7 +3,7 @@
 // fallback so dual-screen presenting also works from exported .story.html
 // files opened over file://. Pure (no DOM): unit-tested in tests/story.test.js.
 import { plainText } from "./markdown.js";
-import { sceneLabel } from "./model.js";
+import { sceneLabel, statText } from "./model.js";
 
 export const PRESENTER_CHANNEL_PREFIX = "rumb-story-presenter-";
 
@@ -54,7 +54,7 @@ export function makePresenterState(
           label: sceneLabel(cur, i),
           stageType: cur.stage?.type || "map",
           notes: cur.notes || "",
-          narrative: plainText(cur.narrative || "").slice(0, 600),
+          narrative: [statText(cur.stage), plainText(cur.narrative || "")].filter(Boolean).join(" · ").slice(0, 600),
         }
       : null,
     next: next

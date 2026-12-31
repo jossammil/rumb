@@ -4,7 +4,7 @@
 // link, deduplicates shared GeoJSON geometry and per-scene style columns
 // (looks.js), compresses assets (media.js), and packs with the standalone
 // player bundle (vendor/story-*, pack.js).
-import { STORY_FORMAT, STORY_VERSION } from "./core/model.js";
+import { STORY_FORMAT, STORY_VERSION, withoutNotes } from "./core/model.js";
 import { encryptPayload } from "./core/crypto.js";
 import { base64ToBytes, bytesToBase64, gzipBytes } from "./core/media.js";
 import { packFolder, packSingleFile, STORY_FOLDER_BYTES, STORY_NOTE_BYTES } from "./core/pack.js";
@@ -54,12 +54,21 @@ async function restore(app, before, camera) {
   app.atlas.map.jumpTo(camera);
 }
 
+/** An export's files: with the presenter notes, or (unless `notes`) without a trace of them. */
+function packStory(parts, notes) {
+  const pack = { ...parts, story: notes ? parts.story : withoutNotes(parts.story) };
+  const html = packSingleFile(pack);
+  const bytes = new TextEncoder().encode(html).length;
+  return { html, folder: packFolder(pack), bytes, noteLarge: bytes > STORY_NOTE_BYTES, suggestFolder: bytes > STORY_FOLDER_BYTES, _pack: pack };
+}
+
 /**
  * Exports `story` as both a single self-contained `.story.html` and a folder
- * structure ready to zip.
- * → { name, html, folder, bytes, noteLarge, suggestFolder, sceneCount, layers, left, online, tileOrigins }
+ * structure ready to zip. Presenter notes are left out unless `notes`: anyone
+ * with the file can read them. `withNotes(on)` packs the same export again.
+ * → { name, html, folder, bytes, noteLarge, suggestFolder, sceneCount, layers, left, online, tileOrigins, withNotes }
  */
-export async function exportStory(app, story, { progress = () => {} } = {}) {
+export async function exportStory(app, story, { progress = () => {}, notes = false } = {}) {
   if (!story?.scenes?.length) throw new Error("Add at least one scene before exporting.");
   const release = app.autosave?.hold() || (() => {});
   const before = { ...app.state };
@@ -322,42 +331,18 @@ export async function exportStory(app, story, { progress = () => {} } = {}) {
   );
 
   progress("Assembling the story file…");
-  const html = packSingleFile({
-    title: story.title,
-    playerJs,
-    playerCss,
-    story: exportedStory,
-    assets,
-    tileOrigins,
-    thirdParty,
-  });
-  const folder = packFolder({
-    title: story.title,
-    playerJs,
-    playerCss,
-    story: exportedStory,
-    assets,
-    tileOrigins,
-    thirdParty,
-    made,
-  });
-
-  const bytes = new TextEncoder().encode(html).length;
+  const parts = { title: story.title, playerJs, playerCss, story: exportedStory, assets, tileOrigins, thirdParty, made };
   const name = fileName((story.title || "story").toLowerCase(), "story");
-  return {
+  const about = {
     name,
-    html,
-    folder,
-    bytes,
-    noteLarge: bytes > STORY_NOTE_BYTES,
-    suggestFolder: bytes > STORY_FOLDER_BYTES,
     sceneCount: story.scenes.length,
     layers: [...allLayerNames],
     left: [...leftSet],
     online: [...onlineSet],
     tileOrigins,
-    _pack: { title: story.title, playerJs, playerCss, story: exportedStory, assets, tileOrigins, thirdParty },
   };
+  const withNotes = (on) => ({ ...about, ...packStory(parts, on), withNotes });
+  return withNotes(notes);
 }
 
 /**
