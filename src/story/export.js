@@ -343,7 +343,7 @@ export async function exportStory(app, story, { progress = () => {} } = {}) {
   });
 
   const bytes = new TextEncoder().encode(html).length;
-  const name = fileName((story.title || "story").toLowerCase()) || "story";
+  const name = fileName((story.title || "story").toLowerCase(), "story");
   return {
     name,
     html,

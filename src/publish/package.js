@@ -3,23 +3,19 @@
 // viewer (src/viewer/viewer.js) with no DuckDB and nothing of rumb's site.
 // This module turns the map's style (map.js printStyle) into map.json and
 // the data files beside it. Pure: tests/publish.test.js.
+import { fileName } from "../core/file-name.js";
 
 /** What map.json says it is; the viewer refuses other formats and newer versions. */
 export const PACKAGE_FORMAT = "rumb-map";
 export const PACKAGE_VERSION = 1;
+export { fileName };
+
 /** Packages larger than this get a warning before they are saved. */
 export const LARGE_PACKAGE = 100 * 1024 * 1024;
 /** GeoJSON larger than this goes to a file of its own; smaller stays in map.json. */
 const INLINE_LIMIT = 4096;
 /** Sources that are working marks in rumb, not part of the map. */
 const WORKING = new Set(["cmp", "selection", "sketch", "locate"]);
-
-/** A file name from an id: letters, digits, dots, dashes and underscores. */
-export const fileName = (id) =>
-  String(id)
-    .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/^[-.]+|-+$/g, "")
-    .slice(0, 60) || "layer";
 
 /** A data file's path for a source: layers by their id, the backdrop under basemap-. */
 function dataPath(sourceId, used) {

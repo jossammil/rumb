@@ -411,6 +411,11 @@
   border-color: transparent;
   background: none;
 }
+.stack-row .layer.renaming {
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
 .stack-row .layer:hover {
   border-color: transparent;
   background: var(--hover);
@@ -1031,6 +1036,14 @@
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.data-source {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+}
+.data-source p {
+  margin: 0;
 }
 .source-sql {
   max-height: 180px;

@@ -10,6 +10,7 @@ import {
   frameScale,
   frameView,
   ITEM_TYPES,
+  mapLabel,
   MAX_MAPS,
   moveItem,
   niceLength,
@@ -431,4 +432,26 @@ test("multi-map scenes resolve hidden layer groups and link legends and scale ba
   assert.ok(texts.includes("Hospitals"));
   assert.ok(!texts.includes("Counties"));
   assert.ok(texts.includes("1:100,000"));
+});
+
+test("a map frame's label prints when asked, inside the frame", () => {
+  const l = createLayout("twoMaps", []);
+  const [a, b] = l.items.filter((i) => i.type === "map");
+  assert.equal(mapLabel(l, { ...a, name: "" }), "Map 1");
+  assert.equal(mapLabel(l, { ...b, name: "", scene: { kind: "group", group: "g" } }, [{ id: "g", name: "Clinics" }]), "Clinics");
+  assert.equal(mapLabel(l, { ...b, name: "Typed" }), "Typed");
+  const env = { measure: (t) => t.length * 1.8, encode: (t) => t, legends: [], frames: {}, credits: "", date: "", mapLabels: { [a.id]: "Poverty rate" } };
+  const texts = (layout) => compose(layout, env).ops.filter((o) => o.op === "text" && o.text === "Poverty rate");
+  assert.equal(texts(l).length, 0, "off unless asked");
+  const on = updateItem(l, a.id, { printLabel: true });
+  const [text] = texts(on);
+  assert.ok(text.x > a.x && text.y > a.y && text.y < a.y + 8, "in the frame's top-left corner");
+  // Drawn after its frame, so the map does not cover it; a long name is cut to the frame.
+  const ops = compose(on, env).ops;
+  assert.ok(ops.indexOf(ops.find((o) => o.op === "text" && o.text === "Poverty rate")) > ops.findIndex((o) => o.op === "frame" && o.id === a.id));
+  const long = compose(on, { ...env, mapLabels: { [a.id]: "x".repeat(400) } }).ops.find((o) => o.op === "text" && o.text.startsWith("xx"));
+  assert.ok(env.measure(long.text) <= a.w, "cut to the frame");
+  // Kept in a saved project, and off for anything else.
+  assert.equal(normalizeLayouts([on])[0].items.find((i) => i.id === a.id).printLabel, true);
+  assert.equal(normalizeLayouts([updateItem(l, a.id, { printLabel: "yes" })])[0].items.find((i) => i.id === a.id).printLabel, false);
 });

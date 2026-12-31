@@ -116,7 +116,7 @@ export async function makePackage(app, { progress = () => {} } = {}) {
     out.filter((f) => f.text != null).map((f) => f.text),
     out.filter((f) => f.blob).map((f) => f.blob),
   );
-  return { name: fileName(title.toLowerCase()) || "map", entries: out, bytes, large: bytes > LARGE_PACKAGE, layers: map.layers.map((l) => l.name), left, links };
+  return { name: fileName(title.toLowerCase(), "map"), entries: out, bytes, large: bytes > LARGE_PACKAGE, layers: map.layers.map((l) => l.name), left, links };
 }
 
 /** The package as a .zip, its files in one folder named after the map. */

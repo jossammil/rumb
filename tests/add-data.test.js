@@ -6,6 +6,9 @@ import {
   defaultCountySpec,
   describeGeoLayer,
   geoLayerCredit,
+  layerCredit,
+  queryLabelField,
+  queryLayerMeta,
   geoLayerId,
   migrateLegacyState,
   normalizeGeoSpec,
@@ -195,4 +198,61 @@ test("defaultCountySpec picks a default county choropleth indicator and populati
     assert.ok(starter.measure);
     assert.ok(starter.geo.vars.some((v) => v.var === starter.measure));
   }
+});
+
+test("a query layer keeps only what its result has from the boundary it is drawn on", () => {
+  const vars = [
+    { var: "v085_rawvalue", year: 2025 },
+    { var: "census_density", year: 2020 },
+  ];
+  const boundary = {
+    geo: { kind: "geo", level: "county", vars },
+    meta: {
+      id: "county",
+      name: "Counties",
+      geometry: "polygon",
+      idField: "geoid",
+      labelField: "name",
+      groupField: "region",
+      populationField: "census_total_population",
+      vintage: "2020, 2025",
+      credit: "everything",
+      bbox: [0, 0, 1, 1],
+      popupFields: ["name", "v085_rawvalue", "census_density"],
+      measures: ["v085_rawvalue", "census_density"],
+      fields: { name: { label: "County" }, v085_rawvalue: { label: "Uninsured" }, census_density: { label: "Density" } },
+    },
+  };
+  const col = (name, type = "DOUBLE") => ({ name, type });
+
+  // Only the ID and the reader's own columns: nothing of the boundary's data is claimed.
+  const own = queryLayerMeta(msGeo, boundary, {
+    columns: [col("geoid", "VARCHAR"), col("clinic", "VARCHAR"), col("visits", "BIGINT")],
+    sql: "SELECT geoid, clinic, visits FROM mine",
+    name: "Visits",
+    count: 3,
+  });
+  assert.equal(own.labelField, "clinic");
+  assert.deepEqual(own.popupFields, ["visits"]);
+  assert.deepEqual(own.measures, []);
+  assert.deepEqual(own.fields, {});
+  assert.equal(own.count, 3);
+  assert.equal(own.name, "Visits");
+  for (const gone of ["vintage", "bbox", "id", "groupField", "populationField"]) assert.ok(!(gone in own), gone);
+  assert.ok(own.credit.includes("U.S. Census Bureau"), "the boundary keeps its credit");
+  assert.ok(!own.credit.includes("County Health Rankings"), "a source the query never read is not credited");
+
+  // A variable the query returns, or only computes from, is credited.
+  for (const [columns, sql] of [
+    [[col("geoid", "VARCHAR"), col("name", "VARCHAR"), col("v085_rawvalue")], "SELECT * FROM county"],
+    [[col("geoid", "VARCHAR"), col("name", "VARCHAR"), col("pct")], "SELECT geoid, name, v085_rawvalue * 100 AS pct FROM county"],
+  ]) {
+    const kept = queryLayerMeta(msGeo, boundary, { columns, sql, name: "Q", count: 82 });
+    assert.equal(kept.labelField, "name");
+    assert.ok(kept.credit.includes("County Health Rankings"));
+  }
+
+  assert.equal(queryLabelField([col("GEOID", "VARCHAR"), col("county_fips", "VARCHAR"), col("n", "BIGINT")], { idField: "geoid" }), null);
+  assert.equal(layerCredit({ dataSource: "MSDH 2024", meta: { credit: "MARIS" } }), "MSDH 2024 · MARIS");
+  assert.equal(layerCredit({ dataSource: "", meta: null }), "");
 });

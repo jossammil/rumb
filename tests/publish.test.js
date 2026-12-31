@@ -78,6 +78,10 @@ test("a package holds the drawn map: data in files, working marks and the camera
 test("file names are safe and unique", () => {
   assert.equal(fileName("../a b/c?"), "a-b-c");
   assert.equal(fileName(""), "layer");
+  assert.equal(fileName("Río: north / south"), "Rio-north-south");
+  assert.equal(fileName("???", "project"), "project");
+  assert.equal(fileName(null, "project"), "project");
+  assert.equal(fileName("x".repeat(59) + " end"), "x".repeat(59), "a cut name does not end in a dash");
   const { files } = packageMap({
     style: { version: 8, sources: { "lyr-a b": { type: "geojson", data: fc(100) }, "lyr-a-b": { type: "geojson", data: fc(100) } }, layers: [{ id: "x", source: "lyr-a b" }, { id: "y", source: "lyr-a-b" }] },
     layers: [],

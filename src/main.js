@@ -25,7 +25,7 @@ import { groupLayers, isShown, moveLayer, setVisible, stackEntry, withLayer, wit
 import { isTyping, SHORTCUTS, shortcutFor } from "./core/keys.js";
 import { overlaysHidden, THEMES, toggledOverlays } from "./core/settings.js";
 import { defaults, LAYER_VIEW_KEYS, layerViewDefaults, stateFields } from "./core/state.js";
-import { addVarsToGeoSpec, defaultCountySpec, geoLayerId, removeVarFromGeoSpec } from "./core/geo-layers.js";
+import { addVarsToGeoSpec, defaultCountySpec, geoLayerId, joinCredits, layerCredit, removeVarFromGeoSpec } from "./core/geo-layers.js";
 import { callStats } from "./stats/client.js";
 import { poolOf } from "./stats/pool.js";
 import { RATE_METHODS, rateFields } from "./stats/rates.js";
@@ -228,7 +228,7 @@ async function start() {
     searchFields(l) {
       if (l?.geo && l.meta) return { labelField: l.meta.labelField, groupField: l.meta.groupField || null, idField: l.meta.idField };
       if (l?.meta) return { labelField: l.meta.labelField, groupField: l.meta.placeField, idField: null };
-      return { labelField: ws.ref.labelField, groupField: ws.ref.groupField, idField: ws.ref.idField };
+      return { labelField: l?.labelField ?? ws.ref.labelField, groupField: ws.ref.groupField, idField: ws.ref.idField };
     },
     fieldList: (l) => [...ws.fieldList(l), ...(l?.countFields || []), ...(l?.derivedFields || [])],
     allLayers: () => {
@@ -772,15 +772,15 @@ async function start() {
           ? {
               title: l.name,
               subtitle: describeLayer(l, ref, ws.geoCatalogNow()),
-              credit: l.meta.credit,
-              context: l.meta.credit,
+              credit: layerCredit(l),
+              context: layerCredit(l),
             }
         : l.meta
           ? {
               title: l.name,
               subtitle: describeLayer(l, ref) + " · " + l.meta.group,
-              credit: l.meta.credit,
-              context: l.meta.credit,
+              credit: layerCredit(l),
+              context: layerCredit(l),
             }
           : {
             title: l.name,
@@ -791,8 +791,8 @@ async function start() {
                 : l.flows
                   ? " flows · from the imported table " + l.flows
                   : " features · " + (l.reference ? ref.name : l.editable ? "editable layer" : l.source ? (l.source.startsWith("Toolbox: ") ? "Made by " + l.source.slice(9) : "Imported " + l.source) : "Local query layer")),
-            credit: l.name,
-            context: l.name,
+            credit: l.dataSource || l.name,
+            context: l.dataSource || l.name,
           },
     );
     app.idleStatus();
@@ -1201,7 +1201,7 @@ async function start() {
         { class: "map-popup", "data-popup": layerId },
         h("h3", { text: featureTitle(props, id, fields.labelField) }),
         h("p", { class: "subtle", text: [l.name, l.meta?.vintage].filter(Boolean).join(" · ") }),
-        rows.length &&
+        rows.length > 0 &&
           h(
             "dl",
             null,
@@ -2309,9 +2309,7 @@ function wire(app) {
           (clustered
             ? state.result.studyName + " · " + basisOf(state.result, state.rule) + " · " + method.rule(state.result) + " · "
             : "") +
-          [app.layer().meta?.credit, ...app.style.legendOthers().map((o) => o.credit), app.catalog.region.credit]
-            .filter((c, i, all) => c && all.indexOf(c) === i)
-            .join(" · "),
+          joinCredits([layerCredit(app.layer()), ...app.style.legendOthers().map((o) => o.credit), app.catalog.region.credit]),
       });
     }),
   );

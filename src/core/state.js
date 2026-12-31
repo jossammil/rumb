@@ -166,6 +166,7 @@ export function normalizeState(saved, catalog, isLibraryLayer = () => false) {
       ...(layer.web && { web: normalizeWeb(layer.web) }),
       ...(layer.raster && { raster: normalizeRaster(layer.raster) }),
       ...(layer.geo && { geo: normalizeGeoSpec(layer.geo) }),
+      ...(layer.dataSource != null && { dataSource: String(layer.dataSource).trim().slice(0, 300) }),
     }))
     .filter((l) => l.web !== null && l.raster !== null && l.geo !== null);
   state.layerViews ||= {};

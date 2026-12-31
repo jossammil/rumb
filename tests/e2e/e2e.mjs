@@ -1683,6 +1683,113 @@ await check("layer-tree", async () => {
   await p.context().close();
 });
 
+// Names are typed in a box outside the row's button, so spaces and clicks stay in the box.
+await check("layer-rename", async () => {
+  const p = await openPage();
+  await addLibrary(p, "fire_stations_2020");
+  await p.click('[data-layer="tracts"]');
+  await p.click('[data-row="fire_stations_2020"] .layer', { button: "right" });
+  await p.click('.menu .menu-item:has-text("Rename")');
+  await p.keyboard.type("Fire ho", { delay: 40 });
+  // A redraw while typing (a layer finishing its load, say) leaves the box alone.
+  await p.evaluate(() => window.rumb.app.renderAll());
+  await p.keyboard.type("uses near me", { delay: 40 });
+  await p.click(".tree-rename", { timeout: 3000 });
+  // Safari's End key scrolls: put the caret at the end by hand.
+  await p.evaluate(() => {
+    const box = document.querySelector(".tree-rename");
+    box.setSelectionRange(box.value.length, box.value.length);
+  });
+  await p.keyboard.type("!");
+  expect((await p.inputValue(".tree-rename")) === "Fire houses near me!", "typed name " + (await p.inputValue(".tree-rename")));
+  await p.keyboard.press("Enter");
+  await waitText('[data-row="fire_stations_2020"] .layer strong', "Fire houses near me!", p);
+  expect(await p.evaluate(() => window.rumb.state.active === "tracts"), "renaming does not change the current layer");
+  // Escape keeps the name and brings the row back.
+  await p.click('[data-row="fire_stations_2020"] .layer', { button: "right" });
+  await p.click('.menu .menu-item:has-text("Rename")');
+  await p.keyboard.type("Nope");
+  await p.keyboard.press("Escape");
+  await waitText('[data-row="fire_stations_2020"] .layer strong', "Fire houses near me!", p);
+  // Double-click: a layer's properties, a group's name, as their tooltips say.
+  expect((await p.getAttribute('[data-row="fire_stations_2020"] .layer', "title")).includes("double-click for its properties"), "layer tooltip");
+  await p.dblclick('[data-row="fire_stations_2020"] .layer');
+  await p.locator("#sec-style").waitFor();
+  await p.context().close();
+});
+
+// End classes with nothing in them, and classes written as ranges.
+await check("legend-ranges", async () => {
+  const p = await openPage();
+  const max = await p.evaluate(() => {
+    const { app, state } = window.rumb;
+    const values = app.layer().collection.features.map((f) => f.properties[state.measure]).filter(Number.isFinite);
+    const top = Math.ceil(Math.max(...values));
+    app.store.set({ classification: "manual", breaks: [-5, 20, 25, top + 5], count: 5, legendFormat: { decimals: 1, separator: true, prefix: "", suffix: "" } });
+    app.renderAll();
+    return top;
+  });
+  const range = (i) => p.locator(`#class-table [data-class="${i}"] .class-range`);
+  await range(4).waitFor();
+  await p.waitForFunction((t) => document.querySelector('#class-table [data-class="4"] .class-range')?.textContent.startsWith(t), max + 5 + ".0");
+  expect((await range(4).innerText()).trim() === max + 5 + ".0 or more (none)", "empty top class: " + (await range(4).innerText()));
+  expect((await range(0).innerText()).trim() === "none below", "empty bottom class: " + (await range(0).innerText()));
+  expect((await range(0).locator("input").count()) === 1, "the bottom class keeps its break to edit");
+  await revealFor(p, "#format-ranges");
+  await p.evaluate(() => (document.querySelector("#format-ranges").closest("details").open = true));
+  await p.check("#format-ranges");
+  await p.waitForFunction(() => [...document.querySelectorAll("#legend .legend-bar i")].some((x) => x.title === "20.0 to 24.9"));
+  const spec = await p.evaluate(() => window.rumb.app.style.legendSpecs(["tracts"])[0].items.map((x) => x.text));
+  expect(spec[0] === "Under -5.0" && spec[2] === "20.0 to 24.9" && spec[4] === max + 5 + ".0 or more", "printed legend " + spec);
+  await shot("legend-ranges", p);
+  await p.context().close();
+});
+
+// A layer taken off the map can be deleted from the project, and brought back.
+await check("layer-delete", async () => {
+  const p = await openPage();
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", "SELECT * FROM tracts LIMIT 5");
+  await p.click("#map-query");
+  await toMap(p);
+  await waitText("#map-title", "Query result", p);
+  const id = await p.evaluate(() => window.rumb.state.active);
+  await p.evaluate(() => window.rumb.runCommand("story-add-scene"));
+  await p.locator(".story-scene").first().waitFor();
+  await p.evaluate((x) => window.rumb.app.removeFromStack(x), id);
+  await revealFor(p, `[data-off-map="${id}"]`);
+  const row = p.locator(`[data-off-map="${id}"]`);
+  const ask = (accept) => new Promise((done) => p.once("dialog", (d) => (done(d.message()), accept ? d.accept() : d.dismiss())));
+  const del = async (accept) => {
+    const said = ask(accept);
+    await row.click({ button: "right" });
+    await p.click('.menu .menu-item:has-text("Delete from project")');
+    return said;
+  };
+  const said = await del(false);
+  expect(said.includes("Query result") && said.includes("1 scene in the story"), "what uses the layer: " + said);
+  expect((await row.count()) === 1, "Cancel keeps the layer");
+  await del(true);
+  await row.waitFor({ state: "detached" });
+  expect(!(await p.evaluate((x) => window.rumb.state.layers.some((l) => l.id === x), id)), "the layer left the project");
+  await p.click("#toast button");
+  await row.waitFor();
+  await p.context().close();
+});
+
+// A new project's Data panel lists the new project's tables.
+await check("new-project-tables", async () => {
+  const p = await openPage();
+  await p.setInputFiles("#file-picker", fixture("stations.xlsx"));
+  await p.waitForFunction(() => window.rumb.state.stack.length === 2 && !window.rumb.app.busy());
+  await openPanel(p, "data");
+  await p.locator('#table-list [data-table="stations"]').waitFor();
+  await p.evaluate(() => window.rumb.runCommand("new-project"));
+  await waitText("#toast", "New project", p);
+  await p.waitForFunction(() => !document.querySelector('#table-list [data-table="stations"]'), null, { timeout: 5000 });
+  await p.context().close();
+});
+
 await check("categorized", async () => {
   const p = await openPage();
   await p.keyboard.press("n");
@@ -4291,6 +4398,72 @@ await check("layout-template", async () => {
   await p.context().close();
 });
 
+// Every live map frame sits exactly on its item.
+await check("layout-frames", async () => {
+  const p = await openPage();
+  await printLayout(p, "twoMaps");
+  await p.waitForFunction(() => document.querySelectorAll("#print-maps .print-map canvas.maplibregl-canvas").length === 2);
+  const off = await p.evaluate(() =>
+    [...document.querySelectorAll("#print-maps .print-map")].map((el) => {
+      const a = el.getBoundingClientRect(),
+        b = document.querySelector(`.print-item[data-item="${el.dataset.mapId}"]`).getBoundingClientRect();
+      return Math.round(Math.max(Math.abs(a.top - b.top), Math.abs(a.left - b.left), Math.abs(a.width - b.width)));
+    }),
+  );
+  expect(off.length === 2 && off.every((d) => d <= 1), "map frames away from their items, in px: " + off);
+  // A label prints when asked: the grip shows it as it prints, and the PDF holds its text.
+  await p.locator(".print-item.is-map .print-grip").first().click();
+  await p.fill("#print-map-name", "Poverty rate");
+  await p.check("#print-map-label");
+  await p.locator(".print-grip.printed", { hasText: "Poverty rate" }).waitFor();
+  await shot("layout-frames", p);
+  const pdf = await PDFDocument.load(await download("#print-pdf", p));
+  expect(pdf.getPageCount() === 1, "one page");
+  await p.context().close();
+});
+
+// The press that leaves a field also has to land on what was pressed.
+await check("layout-first-click", async () => {
+  const p = await openPage();
+  await printLayout(p, "portrait");
+  const press = async (selector) => {
+    const [x, y] = await middleOf(p, selector);
+    await p.mouse.move(x, y);
+    await p.mouse.down();
+    await p.waitForTimeout(60);
+    await p.mouse.up();
+  };
+  // A button in the bar.
+  await p.fill("#print-name", "Handout");
+  await press("#print-add");
+  await p.locator(".menu .menu-item", { hasText: "Text" }).first().waitFor({ timeout: 3000 });
+  await p.keyboard.press("Escape");
+  expect((await shownLayout(p)).name === "Handout", "the typed name was kept");
+  // Another setting: one click ticks it.
+  await p.click('.print-item[data-item="map"] .print-grip');
+  await p.fill("#print-map-name", "Poverty");
+  await press(".print-check:has-text('Frame line') input");
+  await p.waitForFunction(() => window.__print.layout().items.find((i) => i.id === "map").frame === false, null, { timeout: 3000 });
+  expect((await layoutItem(p, "map")).name === "Poverty", "the typed map name was kept");
+  // An item on the page: it is selected, and the typed text is not lost.
+  await p.click('.print-item[data-item="title"]');
+  await p.fill("#print-text", "Where help is far away");
+  await press('.print-item[data-item="legend"]');
+  await p.locator('.print-item[data-item="legend"].selected').waitFor({ timeout: 3000 });
+  expect((await layoutItem(p, "title")).text === "Where help is far away", "the typed title was lost: " + (await layoutItem(p, "title")).text);
+  // Dragging the item straight after typing its text moves it and keeps the text.
+  await p.click('.print-item[data-item="title"]');
+  await p.fill("#print-text", "Typed, then dragged");
+  const [x, y] = await middleOf(p, '.print-item[data-item="title"]');
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.move(x, y + 30, { steps: 3 });
+  await p.waitForTimeout(400);
+  await p.mouse.up();
+  expect((await layoutItem(p, "title")).text === "Typed, then dragged", "the drag brought back the old title: " + (await layoutItem(p, "title")).text);
+  await p.context().close();
+});
+
 // Typing a title in the layout's settings stays in the text box: digits and
 // letters never reach the single-key shortcuts (2 → Compare, c → radius filter).
 await check("layout-title-typing", async () => {
@@ -4506,6 +4679,73 @@ await check("county-data-targets", async () => {
   const counts = await p.evaluate(() => window.rumb.app.layer().collection.features.map((f) => f.properties.point_count));
   const total = counts.reduce((a, b) => a + b, 0);
   expect(counts.length === 82 && total === 1, "point count with county geometry: " + counts.length + " areas, total " + total);
+  await ctx.close();
+});
+
+await check("query-layer", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 }, start: "counties", acceptDownloads: true });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(35000);
+  watchErrors(p);
+  await p.goto(base);
+  await ready(p);
+  const before = await p.textContent("#map-credit");
+  expect(before === "MARIS · U.S. Census Bureau · County Health Rankings & Roadmaps 2025", "the county layer credits its variables: " + before);
+  await openPanel(p, "sql");
+  const sql = `SELECT GEOID, 'Clinic ' || right(GEOID, 3) AS clinic, CAST(right(GEOID, 3) AS INTEGER) AS visits FROM geo_county`;
+  await p.fill("#sql-input", sql);
+  await p.click("#map-query");
+  await toMap(p);
+  await waitText("#map-title", "Query result", p);
+  const first = await p.evaluate(() => ({ id: window.rumb.state.active, meta: window.rumb.app.layer().meta }));
+  expect(first.meta.labelField === "clinic" && first.meta.popupFields.join() === "visits", "query title and fields " + JSON.stringify(first.meta));
+  // The credit is the boundary's alone, and the subtitle has no years the query did not use.
+  expect((await p.textContent("#map-credit")) === "U.S. Census Bureau", "query credit " + (await p.textContent("#map-credit")));
+  expect(!/\b20\d\d\b/.test(await p.textContent("#map-subtitle")), "query subtitle " + (await p.textContent("#map-subtitle")));
+  // The reader says where the data came from; it reaches the map, the print credits and a reload.
+  await p.click("#ptab-source");
+  await p.fill("#data-source", "Clinic survey 2024");
+  await p.press("#data-source", "Tab");
+  await waitText("#map-credit", "Clinic survey 2024 · U.S. Census Bureau", p);
+  // A second result gets its own name.
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", sql + " LIMIT 5");
+  await p.click("#map-query");
+  await toMap(p);
+  await waitText("#map-title", "Query result 2", p);
+  await p.evaluate((id) => window.rumb.app.removeFromStack(id), await p.evaluate(() => window.rumb.state.active));
+  // Clicking the query layer while the counties have the focus: its own title and values, and no stray 0.
+  await p.evaluate(() => window.rumb.app.focusLayer("county"));
+  await viewAt(p, [-90.44, 32.27], 9);
+  const box = await p.locator("#map").boundingBox();
+  await clickMap(p, [box.x + box.width / 2, box.y + box.height / 2]);
+  await waitText(".map-popup h3", "Clinic 049", p);
+  expect((await p.locator(".map-popup dl").innerText()).replace(/\s+/g, " ") === "visits 49", "popup rows " + (await p.locator(".map-popup dl").innerText()));
+  // A result with only an ID and numbers it hides shows no "0" where the rows would be.
+  await p.evaluate((id) => {
+    const app = window.rumb.app;
+    app.store.set({ stack: window.rumb.state.stack.map((e) => (e.id === id ? { ...e, fields: { hidden: ["visits"] } } : e)) });
+    app.atlas.closePopup();
+  }, first.id);
+  await clickMap(p, [box.x + box.width / 2, box.y + box.height / 2]);
+  await waitText(".map-popup h3", "Clinic 049", p);
+  expect(!/(^|\n)0(\n|$)/.test(await p.locator(".map-popup").innerText()), "stray 0 in " + (await p.locator(".map-popup").innerText()));
+  // Files are named after the project (accents and punctuation included) and the query layer.
+  await p.evaluate(() => window.rumb.app.autosave.save());
+  const rename = (name) => p.evaluate((n) => window.rumb.app.autosave.rename(window.rumb.app.autosave.project.id, n), name);
+  await rename("Río: north / south");
+  await download("#save-project", p);
+  expect(lastDownloadName === "Rio-north-south.rumb", "project file " + lastDownloadName);
+  await rename("Second map");
+  await download("#save-project", p);
+  expect(lastDownloadName === "Second-map.rumb", "renamed project file " + lastDownloadName);
+  await openPanel(p, "sql");
+  await p.fill("#sql-input", sql);
+  await download("#export-query", p);
+  expect(lastDownloadName === "Query-result.csv", "layer query file " + lastDownloadName);
+  await p.fill("#sql-input", "SELECT 1 AS one");
+  await download("#export-query", p);
+  expect(lastDownloadName === "Second-map-query-results.csv", "other query file " + lastDownloadName);
   await ctx.close();
 });
 
