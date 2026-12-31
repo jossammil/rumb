@@ -425,7 +425,9 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `catalog/popup.js` | yes | Popup rows from a layer's popup fields, formatted | `popupRows`, `formatValue` |
 | `catalog/geo-catalog.js` | yes | The geo catalog (`geo/catalog.json`): loading and checking it; levels, sources, variables and their `(level, year)` availability; search; companion columns (MOE, CI, counts); DuckDB SQL for a boundary view and a layer's joined variables (`<var>_<year>` when two years are loaded); legacy layer ids to levels | `loadGeoCatalog`, `validateGeoCatalog`, `variablesForLevel`, `searchCatalogVariables`, `geoTableSQL`, `boundaryViewSQL`, `migrateLegacyLayer` |
 | `catalog/gaps.js` | yes | Notes for areas a source reports few measures for (`meta.gaps`, such as Connecticut's planning regions in County Health Rankings) | `gapNotes` |
-| `core/geo-layers.js` | yes | Boundary layers `{ kind: "geo", level, vars: [{ var, year }] }`: the starting county layer, ids, adding and removing variables (at most 80), subtitles and credits, migrating old projects and links | `defaultCountySpec`, `normalizeGeoSpec`, `geoLayerId`, `addVarsToGeoSpec`, `removeVarFromGeoSpec`, `migrateLegacyState` |
+| `core/geo-layers.js` | yes | Boundary layers `{ kind: "geo", level, vars: [{ var, year }] }`: the starting county layer, ids, adding and removing variables (at most 80), subtitles and credits, what a query layer keeps from the boundary it is drawn on, migrating old projects and links | `defaultCountySpec`, `normalizeGeoSpec`, `geoLayerId`, `addVarsToGeoSpec`, `removeVarFromGeoSpec`, `queryLayerMeta`, `layerCredit`, `joinCredits`, `migrateLegacyState` |
+| `core/layer-uses.js` | yes | What in a project uses a layer (stories, print layouts, other layers' SQL), and the project without it | `layerUses`, `withoutProjectLayer` |
+| `core/file-name.js` | yes | File names from a title or id: letters, digits, dots, dashes and underscores, accents dropped | `fileName` |
 | `core/bridge.js` | yes | The versioned `window.rumb.bridge` contract for paired tabs: what rumb offers (`BRIDGE_CAPABILITIES`), layers out and in as Parquet+WKB or GeoJSON, joins, stories | `createBridge`, `decodeBridgeParquet`, `joinBridgeTable`, `BRIDGE_CAPABILITIES` |
 | `core/bridge-channel.js` | yes (BroadcastChannel) | The protocol between paired tabs, shared with denr, Story Studio and scratchy, which copy this file: rooms and links, transfer limits, story requests, the channel. No imports | `openBridgeChannel`, `parseBridgeRoom`, `bridgeUrl`, `peerName`, `peerTakes`, `storyScenePayload`, `BRIDGE_VERSION` |
 | `core/stack.js` | yes | The layer stack and its groups: add, remove, move, drag drops, group visibility, the tree as rows, normalize | `withLayer`, `moveLayer`, `dropLayer`, `dropGroup`, `groupLayers`, `treeRows`, `isShown`, `normalizeStack` |
@@ -450,10 +452,10 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `map/flows.js` | yes | Neighbor links, access links and origin–destination rows as arcs | `neighborLinks`, `accessLinks`, `odFeatures`, `idLookup` |
 | `map/basemap-style.js` | no | Style JSON from tokens: backdrop, roads, anchors, overlays | `buildStyle`, `mapColors`, `neutralColors` |
 | `map/classify.js` | yes | Palettes and their groups (OKLab ramps, reversed or custom, unclassed colors), category colors and palettes, quantile, equal, Jenks, SD, pretty (R's `pretty()`), geometric and manual breaks | `palettes`, `PALETTE_GROUPS`, `classify`, `jenks`, `pretty`, `categories`, `ramp`, `continuousColor` |
-| `map/symbology.js` | yes | The reader's symbology choices (reverse, custom ramp, unclassed, class and category edits, legend numbers): their defaults and checks, legend number formats, class counts and histogram bins | `SYMBOLOGY_DEFAULTS`, `normalizeSymbology`, `legendNumber`, `setClassEdit`, `setCategoryEdit`, `histogramBins` |
+| `map/symbology.js` | yes | The reader's symbology choices (reverse, custom ramp, unclassed, class and category edits, legend numbers): their defaults and checks, legend number formats, class counts and histogram bins | `SYMBOLOGY_DEFAULTS`, `normalizeSymbology`, `legendNumber`, `rangeStep`, `setClassEdit`, `setCategoryEdit`, `histogramBins` |
 | `map/shapes.js` | yes (+ map images) | Nine point shapes as signed distance fields | `SHAPES`, `shapeImage`, `addShapeImages` |
 | `map/sketch.js` | no | Click-to-draw for measuring and the polygon filter | `createSketch` |
-| `map/legend.js` | no | One legend renderer (map and Compare), and nested circles for sizes (also the published viewer) | `renderLegend`, `classItems`, `sizeLegend` |
+| `map/legend.js` | no | One legend renderer (map and Compare), and nested circles for sizes (also the published viewer) | `renderLegend`, `classItems`, `classText`, `sizeLegend` |
 | `map/export-png.js` | no | PNG with title, legend and credits | `exportMapImage` |
 | `data/database.js` | no | DuckDB-Wasm: views, SELECT checks, map and CSV queries, joins | `openDatabase` |
 | `data/project.js` | no | `.rumb` ZIP reading and writing | `packProject`, `unpackProject` |
@@ -522,13 +524,13 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `panels/bridge.js` | no | Analysis ▸ Connect to DENR…: opens or joins a bridge room (`?bridge=<uuid>`), answers DENR's requests, sends the current layer or selection as a data frame or sf object | `openBridge`, `connectBridge` |
 | `panels/compare.js` | no | Compare: rank areas on two or three weighted indicators with a linked map, scatterplot and table | `createCompare` |
 | `panels/find.js` | no | Find a feature by name, group or id; also feeds the palette | `findFeatures`, `openFind` |
-| `panels/layers.js` | no | The layer tree: rows, groups, drag and drop, the layer and group menus, rename in place, legends under rows | `renderLayers`, `fillLegends`, `openLibrary` |
+| `panels/layers.js` | no | The layer tree: rows, groups, drag and drop, the layer and group menus, rename in place, legends under rows, and the project's layers that are off the map, which can be deleted there | `renderLayers`, `fillLegends`, `openLibrary` |
 | `panels/properties.js` | no | Layer Properties tabs: the rules editor, Labels, Rendering's zoom range, Fields, Source | `createProperties` |
 | `panels/table.js` | no | The attribute table: tabs per layer, the windowed grid, column popovers, selection sync, stepping, CSV | `createTable` |
 | `panels/methods/*.js` | no | Controls a method adds under the Method menu (loaded when chosen) | `render` |
 | `panels/access.js`, `panels/density.js`, `panels/smooth.js`, `panels/flows.js` | no | The access, density surface, smoothing and flows dialogs (loaded when used) | `openAccess`, `openDensity`, `openSmooth`, `openFlows` |
 | `report/report.js` | no | The quick report (loaded when used) | `openReport`, `buildReport` |
-| `print/layout.js` | yes | Print layouts in mm, y down from the page's top-left: page sizes, item types, the five templates (portrait, landscape, two maps side by side, poster, report), up to six map frames each with its own scene (follow the main map, one layer group, or chosen layers) and legends, scale bars and north arrows tied to a frame by `mapId`, add, move, resize and order items, snapping to margins, centres and other items, a frame's view and scale (and its zoom on screen), scale-bar lengths, the north arrow's turn, saved layouts checked | `createLayout`, `addItem`, `moveItem`, `snapRect`, `resizeRect`, `frameView`, `frameScale`, `screenZoom`, `scaleBar`, `normalizeLayouts`, `normalizeScene`, `sceneLayerIds`, `TEMPLATES`, `MAX_MAPS` |
+| `print/layout.js` | yes | Print layouts in mm, y down from the page's top-left: page sizes, item types, the five templates (portrait, landscape, two maps side by side, poster, report), up to six map frames each with its own scene (follow the main map, one layer group, or chosen layers) and legends, scale bars and north arrows tied to a frame by `mapId`, add, move, resize and order items, snapping to margins, centres and other items, a frame's view and scale (and its zoom on screen), scale-bar lengths, the north arrow's turn, what a frame is called, saved layouts checked | `createLayout`, `addItem`, `moveItem`, `snapRect`, `resizeRect`, `frameView`, `frameScale`, `screenZoom`, `scaleBar`, `normalizeLayouts`, `normalizeScene`, `sceneLayerIds`, `mapLabel`, `TEMPLATES`, `MAX_MAPS` |
 | `print/compose.js` | yes (given a text measure) | A layout as drawing operations (rectangles, lines, polygons, circles, text, frames, images) and warnings, which the PNG and PDF writers both draw: wrapped text, the legend in columns, the scale bar, the north arrow | `compose`, `fitText` |
 | `print/text.js` | yes | Text the PDF's standard fonts can encode (WinAnsi): ≥ as ">=", accents dropped where needed, else "?", and what was lost; word wrapping | `printable`, `wrapText`, `winAnsi` |
 | `print/paper.js` | yes | Paper colours for maps and the page's ink (Workstation light's map tokens; a test checks them against `tokens.css`) | `PAPER_COLORS`, `INK` |
@@ -541,7 +543,7 @@ tokens, `src/map/basemap-style.js`) and redraws the data layer, because
 | `viewer/viewer.js` | no | A package's viewer: reads map.json, draws it with MapLibre (PMTiles for linked tiles), title, legend, layer list, popups through `viewer/parts.js` | — |
 | `print/render.js` | no | A frame drawn by a second, hidden MapLibre map at the print size and dpi (the paper or theme style, deck.gl looks, up to the GPU's limit), each frame's own layers, the locator map's bounds, the page's credits (from the layers drawn on the page) and date, the canvas writer and PNG export | `renderFrame`, `renderFrames`, `creditsText`, `drawOps`, `renderPNG`, `canvasLimit` |
 | `print/pdf.js` | no | The PDF writer: pdf-lib, standard fonts, shapes as vectors, frames as PNG or JPEG pictures (lazy) | `renderPDF`, `savePDF` |
-| `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy) | `createPrint` |
+| `panels/print.js` | no | The Print layout panel: the page at screen scale, item boxes with handles, guides, the live map frame and the locator picture, page and item settings, the check before printing, exports (lazy). Leaving a field redraws the panel, so a pressed bar or settings pane is redrawn only after the release | `createPrint` |
 | `story/core/model.js` | yes | The story format (`rumb-story` v1): stories (`layout`: `tour` / `scroll` / `narrated`), scenes (`map`, `title`, `text` slide, `image`, `video`, `table`, `sketch`, `html` stages, `annotations`, `narration`, `captions`, Markdown text, presenter notes, transition, advance, thumbnail), validation and immutable edits | `normalizeStories`, `createStory`, `makeScene`, `addScene`, `addSourceScene`, `moveScene`, `duplicateScene`, `removeScene`, `updateScene`, `sceneLabel`, `TRANSITIONS`, `LAYOUTS` |
 | `story/core/annotations.js` | yes | Scene annotations (callout, arrow, highlight circle/box, text label) with clean vector and deterministic hand-drawn (`sketch`) SVG strokes, anchored to stage or projected map coordinates | `normalizeAnnotations`, `renderAnnotations`, `sketchLinePath`, `sketchRectPath`, `sketchEllipsePath` |
 | `story/core/captions.js` | yes | Pure WebVTT & SRT captions parser, formatter, cue editing (`updateCue`, `splitCue`, `mergeCueWithNext`, `deleteCue`, `shiftCues`) and active cue lookup (`MM:SS.mmm` and `HH:MM:SS.mmm`, strips HTML cue tags) | `parseVtt`, `parseSubtitles`, `formatVtt`, `formatSrt`, `activeCue`, `normalizeVtt`, `splitCue`, `mergeCueWithNext` |
@@ -745,7 +747,7 @@ never changes type: a point layer switches between `-point` (circles) and
 | `picks` | more selected features |
 | `category`, `breaks` | a field to color by; manual class breaks |
 | `reverse`, `customRamp`, `continuous` | a reversed ramp; the Custom palette's colors; unclassed colors |
-| `classEdits`, `categoryStyle`, `legendFormat` | the reader's class colors, labels and hidden classes; category palette, count, colors, labels, hidden and merged values; legend numbers (`map/symbology.js`) |
+| `classEdits`, `categoryStyle`, `legendFormat` | the reader's class colors, labels and hidden classes; category palette, count, colors, labels, hidden and merged values; legend numbers, and classes written "20 to 24.9" with `ranges` (`map/symbology.js`) |
 | `roads`, `graticule` | the backdrop options |
 | `styles` | saved styles, `[{ name, style }]` (`map/styles.js`), never in a share link |
 | `layers[].geo` | a boundary layer's level and variables, `{ kind: "geo", level, vars }` (`core/geo-layers.js`) |
@@ -1168,7 +1170,8 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       (`histogram-breaks`); reversed ColorBrewer ramps, pretty and geometric
       classes, a custom ramp and unclassed colors (`ramps`); 45 categories
       from SQL with colors, labels, hidden and merged values
-      (`categories-50`); legend numbers (`legend-format`); dotted
+      (`categories-50`); legend numbers (`legend-format`); end classes with
+      nothing in them and classes written as ranges (`legend-ranges`); dotted
       outlines, a rotated star with a red outline, kept on reload
       (`symbols`); proportional circles on tracts, radius scaling and sizes
       with graduated colors (`proportional`); "and" and "or" rule conditions
@@ -1177,7 +1180,9 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       (`copy-style`);
     - **layers and tables:** the layer tree (`layer-tree`: drag into and
       out of groups, group and current-layer hiding, rename, feature count,
-      a link round trip); categorized and rule-based colors, aliases, zoom
+      a link round trip); names typed with spaces, clicks and a redraw
+      meanwhile (`layer-rename`); a layer deleted from the project and
+      brought back (`layer-delete`); categorized and rule-based colors, aliases, zoom
       ranges and Source (`categorized`); label templates, size, placement
       and zoom (`labels`); the attribute table (`attribute-table`: sort,
       column filter, search, selection both ways, CSV, zoom to, in view);
@@ -1192,7 +1197,9 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       1440 and 390 px wide with no sideways scrolling (`add-data-width`);
     - **county start:** a fresh workspace on Counties with its lead
       indicator (`start-counties`); a CSV joined to the county layer and
-      points counted by county from Data (`county-data-targets`); the tract start when counties fail
+      points counted by county from Data (`county-data-targets`); a query
+      layer's own title, fields, credits and file names (`query-layer`); a
+      new project's tables (`new-project-tables`); the tract start when counties fail
       (`county-start-fallback`); the county start offline
       (`offline-county-start`);
     - **DENR bridge:** `window.rumb.bridge`'s version and targets, a layer
@@ -1256,7 +1263,9 @@ Build constants: `__RUMB_VERSION__`, `__RUMB_DEV__`, `__DUCKDB_FOLDER__`,
       (two frames drawing different layer groups, the legend, scale bar and
       north arrow tied to Map 2, credits from the drawn layers only, two map
       pictures in the PDF); `layout-title-typing` (focus kept
-      while typing a title);
+      while typing a title); `layout-frames` (each live frame exactly on its
+      item, and a frame's label printed); `layout-first-click` (one click
+      works right after typing in a field, and the text is kept);
     - **stories:** `story-scenes` (two map scenes with different variables
       and a title card, the title card moved to the front with Alt+↑;
       presenting from the start: the map on the stage, each scene's
@@ -1409,7 +1418,9 @@ In the browser console, `window.rumb` has:
   numerators and denominators, not by averaging rates.
 - **Query layer:** a map layer made from SQL. It is "on the reference" when
   keyed by the reference ID, which gives it the reference geometry and
-  weights.
+  weights. Drawn on a boundary layer, it keeps the boundary's label, fields
+  and credits only for what the query returns or names; the reader enters
+  its data source in Properties ▸ Source.
 - **Queen / rook:** neighbors share any boundary point / a boundary segment.
 - **LISA:** Local Indicators of Spatial Association (local Moran's I).
 - **Shell:** the files that make the app run, as opposed to data and the
