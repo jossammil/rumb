@@ -724,7 +724,18 @@ export function createPrint(app) {
       const auto = item.type === "credits" ? "Automatic: each shown layer's source" : item.type === "date" ? "Automatic: today's date" : "";
       const text = h("textarea", { id: "print-text", rows: item.type === "text" ? "6" : "2", placeholder: auto });
       text.value = item.text ?? "";
-      text.oninput = debounce(() => set({ text: text.value === "" && auto ? null : text.value }, true), 300);
+      // Saved shortly after the last key, or at once on leaving the box: a drag starts from the saved layout.
+      let typing = 0;
+      const save = () => {
+        clearTimeout(typing);
+        typing = 0;
+        set({ text: text.value === "" && auto ? null : text.value }, true);
+      };
+      text.oninput = () => {
+        clearTimeout(typing);
+        typing = setTimeout(save, 300);
+      };
+      text.onblur = () => typing && save();
       parts.push(
         field("Text", text),
         h("div", { class: "print-row" }, field("Size, pt", num(item.size, (v) => set({ size: v }), { min: 3, max: 144, step: 0.5, id: "print-text-size" })), field("Colour", (() => {

@@ -1695,7 +1695,11 @@ await check("layer-rename", async () => {
   await p.evaluate(() => window.rumb.app.renderAll());
   await p.keyboard.type("uses near me", { delay: 40 });
   await p.click(".tree-rename", { timeout: 3000 });
-  await p.keyboard.press("End");
+  // Safari's End key scrolls: put the caret at the end by hand.
+  await p.evaluate(() => {
+    const box = document.querySelector(".tree-rename");
+    box.setSelectionRange(box.value.length, box.value.length);
+  });
   await p.keyboard.type("!");
   expect((await p.inputValue(".tree-rename")) === "Fire houses near me!", "typed name " + (await p.inputValue(".tree-rename")));
   await p.keyboard.press("Enter");
@@ -4447,6 +4451,16 @@ await check("layout-first-click", async () => {
   await press('.print-item[data-item="legend"]');
   await p.locator('.print-item[data-item="legend"].selected').waitFor({ timeout: 3000 });
   expect((await layoutItem(p, "title")).text === "Where help is far away", "the typed title was lost: " + (await layoutItem(p, "title")).text);
+  // Dragging the item straight after typing its text moves it and keeps the text.
+  await p.click('.print-item[data-item="title"]');
+  await p.fill("#print-text", "Typed, then dragged");
+  const [x, y] = await middleOf(p, '.print-item[data-item="title"]');
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  await p.mouse.move(x, y + 30, { steps: 3 });
+  await p.waitForTimeout(400);
+  await p.mouse.up();
+  expect((await layoutItem(p, "title")).text === "Typed, then dragged", "the drag brought back the old title: " + (await layoutItem(p, "title")).text);
   await p.context().close();
 });
 
