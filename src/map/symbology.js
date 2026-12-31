@@ -92,8 +92,9 @@ export function normalizeSymbology(w = {}) {
       separator: f.separator !== false,
       prefix: text(f.prefix, 12) || "",
       suffix: text(f.suffix, 12) || "",
+      ...(f.ranges === true && { ranges: true }),
     };
-    if (fmt.decimals != null || !fmt.separator || fmt.prefix || fmt.suffix) out.legendFormat = fmt;
+    if (fmt.decimals != null || !fmt.separator || fmt.prefix || fmt.suffix || fmt.ranges) out.legendFormat = fmt;
   }
   return out;
 }
@@ -112,6 +113,22 @@ export function legendNumber(format) {
     !Number.isFinite(v)
       ? "Unavailable"
       : prefix + v.toLocaleString("en-US", { ...opts, useGrouping: separator }) + suffix;
+}
+
+/**
+ * The smallest step between values as the legend shows them, for classes
+ * written "20 to 24.9" (legendFormat.ranges): 1 for whole numbers, 0.1 or
+ * 0.01 for the decimals the data has, or the count of decimals the reader set.
+ */
+export function rangeStep(values, format) {
+  if (format?.decimals != null) return 10 ** -format.decimals;
+  let decimals = 0;
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue;
+    while (decimals < 2 && Math.abs(v * 10 ** decimals - Math.round(v * 10 ** decimals)) > 1e-6) decimals++;
+    if (decimals === 2) break;
+  }
+  return 10 ** -decimals;
 }
 
 /** One class edit: what the reader set for class i, or null. */

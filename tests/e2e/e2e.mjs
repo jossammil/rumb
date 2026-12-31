@@ -1714,6 +1714,33 @@ await check("layer-rename", async () => {
   await p.context().close();
 });
 
+// End classes with nothing in them, and classes written as ranges.
+await check("legend-ranges", async () => {
+  const p = await openPage();
+  const max = await p.evaluate(() => {
+    const { app, state } = window.rumb;
+    const values = app.layer().collection.features.map((f) => f.properties[state.measure]).filter(Number.isFinite);
+    const top = Math.ceil(Math.max(...values));
+    app.store.set({ classification: "manual", breaks: [-5, 20, 25, top + 5], count: 5, legendFormat: { decimals: 1, separator: true, prefix: "", suffix: "" } });
+    app.renderAll();
+    return top;
+  });
+  const range = (i) => p.locator(`#class-table [data-class="${i}"] .class-range`);
+  await range(4).waitFor();
+  await p.waitForFunction((t) => document.querySelector('#class-table [data-class="4"] .class-range')?.textContent.startsWith(t), max + 5 + ".0");
+  expect((await range(4).innerText()).trim() === max + 5 + ".0 or more (none)", "empty top class: " + (await range(4).innerText()));
+  expect((await range(0).innerText()).trim() === "none below", "empty bottom class: " + (await range(0).innerText()));
+  expect((await range(0).locator("input").count()) === 1, "the bottom class keeps its break to edit");
+  await revealFor(p, "#format-ranges");
+  await p.evaluate(() => (document.querySelector("#format-ranges").closest("details").open = true));
+  await p.check("#format-ranges");
+  await p.waitForFunction(() => [...document.querySelectorAll("#legend .legend-bar i")].some((x) => x.title === "20.0 to 24.9"));
+  const spec = await p.evaluate(() => window.rumb.app.style.legendSpecs(["tracts"])[0].items.map((x) => x.text));
+  expect(spec[0] === "Under -5.0" && spec[2] === "20.0 to 24.9" && spec[4] === max + 5 + ".0 or more", "printed legend " + spec);
+  await shot("legend-ranges", p);
+  await p.context().close();
+});
+
 // A layer taken off the map can be deleted from the project, and brought back.
 await check("layer-delete", async () => {
   const p = await openPage();

@@ -23,7 +23,7 @@ import {
   ramp,
   UNIFORM_COLOR,
 } from "../map/classify.js";
-import { legendNumber } from "../map/symbology.js";
+import { legendNumber, rangeStep } from "../map/symbology.js";
 import { SIZE_DEFAULTS, SIZE_SCALE_NAMES, sizeLegend as sizeSteps, sizer, sizeSettings, symbolPoint } from "../map/proportional.js";
 import { mapColors } from "../map/basemap-style.js";
 import { classItems, renderLegend, renderOthers, sizeLegend } from "../map/legend.js";
@@ -388,6 +388,7 @@ export function createStyle(app) {
       gradient,
       extents,
       format,
+      step: view.legendFormat?.ranges ? rangeStep(cuts.concat(valid), view.legendFormat) : null,
       edits,
       note: measure && !continuous ? methodNote(data, view.classification) : null,
       clustered,
@@ -443,7 +444,7 @@ export function createStyle(app) {
 
   /** A graduated layer's legend entries, with the reader's labels and number format. */
   const graduatedItems = (drawn) =>
-    classItems(drawn.colors, drawn.cuts, drawn.na, { format: drawn.format, labels: drawn.edits?.labels, hidden: drawn.edits?.hidden });
+    classItems(drawn.colors, drawn.cuts, drawn.na, { format: drawn.format, step: drawn.step, labels: drawn.edits?.labels, hidden: drawn.edits?.hidden });
 
   /** A compact legend entry for a shown layer that is not the focus. */
   function otherSection(l, drawn) {
